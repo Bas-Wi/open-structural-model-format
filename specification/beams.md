@@ -27,6 +27,7 @@ Every element (Beam, Shell, Solid, Spring, Ground Spring, Constraint) has the co
 | `beam_property` | UUID → Beam Property | no | Without it the Beam has no stiffness and no mass [B4]. |
 | `arc_point` | array of 3 numbers | no | A point on the arc [B15], global `[x, y, z]` in m. Without it the Beam is straight [B2]. |
 | `arc_segmentation` | Arc Segmentation | no | Mesh instruction for an arc [B3]; see §2.2. |
+| `cable` | Cable | no | Only for a Beam whose Beam Property has `element_type` `cable`: its unstressed length or pretension [B29]; see §3.5. |
 
 Rules:
 
@@ -87,12 +88,13 @@ Enum values for B6 [B17]:
 | `bar` | Axial force only |
 | `strut` | Axial force only, compression-only |
 | `tie` | Axial force only, tension-only |
+| `cable` | Cable with sag under its own weight, tension-only, §3.5 [B28] |
 
-For `bar`, `strut` and `tie`, releases are ignored with a `warning`, because these types carry only axial force. This includes a release of `x`, so the member keeps its axial stiffness [B21].
+For `bar`, `strut`, `tie` and `cable`, releases are ignored with a `warning`, because these types carry only axial force. This includes a release of `x`, so the member keeps its axial stiffness [B21].
 
 ### 3.2 Offsets
 
-An offset is the vector from the Node to the actual member end (end = node + offset), in the local y and z axes of the node line I→J [B10]. There are no axial offsets. Offsets at I and J are independent. Node geometry is unchanged. Section alignments (such as "top flush") are converted to explicit offsets on input [B10].
+An offset is the vector from the Node to the actual member end (end = node + offset), in the local y and z axes of the node line I→J [B10]. These are the local axes after the Section `rotation` ([`conventions.md`](conventions.md) §4), as in GSA: with `rotation` = 90, an offset `[0, -0.5]` lies 0.5 m along the original +y [B27]. The centroid and the shear centre of the Section are in the same axes, so a Section and its offsets turn together. There are no axial offsets. Offsets at I and J are independent. Node geometry is unchanged. Section alignments (such as "top flush") are converted to explicit offsets on input [B10].
 
 Beam Loads and self-weight act on the member axis, the line between the member ends (node + offset), not on the node line [B26]. A load at position s acts at the point s of the node line ([`loads.md`](loads.md) §2.3), moved by the offset interpolated linearly between `offset_i` and `offset_j`. Relative to the node line, each load therefore has an extra moment: the offset × the load. A program that applies Beam Loads on the node line adds this moment.
 
@@ -136,6 +138,45 @@ Tapering follows B13:
 - Explicit properties: values vary linearly.
 - Profile library Sections cannot taper. Convert them to parametric first.
 - Non-linear haunches: split the member.
+
+### 3.5 Cable
+
+A Beam with `element_type` `cable` is a cable: an elastic catenary between Node I and Node J [B28]. It has axial stiffness E·A from its Material and `section_i`, no bending, shear or torsional stiffness, and it carries tension only. Under its own weight it sags, so the force differs between I and J. A cable is the element for stays, hangers and suspension cables. A `tie` is a straight tension-only bar without sag.
+
+A Cable object on the Beam gives its length or its force, with exactly one of [B29]:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `unstressed_length` | number > 0 | The length L0 of the cable without force, in m |
+| `pretension` | number > 0 | The mean of the tensions at I and J in the reference state, in N |
+
+The **reference state** is the cable alone, with its ends at the positions of Node I and Node J and only its own weight acting: w = ρ·A·|g| per m of unstressed length, along the project gravity [U4, M3]. A `pretension` defines L0 as the unstressed length that gives this mean tension in the reference state. The tension decreases as L0 grows, so L0 is unique. Without `cable`, L0 is the chord length l between the Nodes.
+
+Rules [B28, B29]:
+
+- A cable is straight: `arc_point` on a cable is invalid (`error`). It is one analysis element, never subdivided ([`analysis-model.md`](analysis-model.md) §4.4) [AM16].
+- `cable` on a Beam whose Beam Property is not a `cable` is ignored with a `warning`. A Cable object with both keys or neither is invalid (`error`).
+- Releases, offsets, `section_j` and `rotation` are ignored with a `warning` on a cable.
+- Loads on a cable:
+  - Self-weight, as for every element.
+  - A Beam Line Load with forces only, uniform over the full length. Its total is the value times the chord length l, and a program spreads it uniformly along the cable. Other Beam Line Loads and Beam Point Loads are ignored with a `warning`; to load a cable at a point, split it at a Node.
+  - A Beam Thermal Load `dt` and the `ex` of a Beam Strain Load change L0 by L0·(α·`dt` + `ex`) in a nonlinear calculation, and act as that strain in a linear one.
+  - A Beam Initial Force Load `n` acts in a linear calculation as the strain −`n`/(E_eq·A), so a fully restrained cable gets the force `n`. In a nonlinear calculation it is ignored with a `warning`, because L0 gives the force there.
+  - The other components of these Loads are ignored with a `warning`.
+- The mass of a cable is ρ·A·L0.
+
+Behaviour per calculation [B28]:
+
+- In `linear_static`, `modal`, `linear_buckling`, `response_spectrum` and a linear stage, the cable is a straight bar between I and J with axial stiffness E_eq·A/l, linear in tension and compression, because its result is an increment on the force of the reference state. E_eq is the Ernst modulus at the mean tension T0 of the reference state:
+
+  E_eq = E / (1 + (w·l_h)²·E·A / (12·T0³))
+
+  with l_h the length of the chord projected on the plane normal to gravity. The pretension is not a load in these calculations, and the results do not include T0. A cable with T0 = 0 (weightless and not taut) has no stiffness, with a `warning`. With an `initial_case`, the cable acts with the tangent stiffness of the catenary at the end of that Case in place of E_eq ([`calculations.md`](calculations.md) §2.1). To include the pretension in a linear Case, model it as a Beam Initial Force Load ([`loads.md`](loads.md) §3.4) in a Loadcase of that Case.
+- In `nonlinear_static` and in a nonlinear stage, the cable is an exact elastic catenary with unstressed length L0, whatever `geometric` is: tension-only, slack without stiffness, and its force follows from L0 and the positions of its ends. L0 acts from the start of the Case, at λ = 0; the self-weight and the loads on the cable follow λ like all other loads (§3.2.1 of [`calculations.md`](calculations.md)). A program MAY approximate the catenary, for example with several bar elements or with the Ernst modulus at the current tension, and reports that with an `info`.
+- `beam_force` of a cable has only `n`; the other components are 0. At relative position ξ, `n` is the tension at the unstressed arc length ξ·L0 from I. The optional quantity `cable_geometry` gives its sag and length ([`results.md`](results.md) §4) [P29].
+- In a Structural State, the delta `change_cable` gives a cable a new length or force, for example to shim a stay in a construction stage ([`structural-states.md`](structural-states.md) §3.6) [T12].
+
+*Example:* a stay with `"cable": { "pretension": 4.5e6 }` from a pylon top at 60 m height to the deck at 120 m from the pylon, in a Beam Property with `element_type` `cable`, a steel Material and a Section of 0.0075 m². In a linear traffic Case it acts as a bar with the Ernst modulus at 4.5 MN; in the staged calculation it pulls with its unstressed length from the stage in which it is added.
 
 ## 4. Example
 

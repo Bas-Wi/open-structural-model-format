@@ -400,6 +400,7 @@ ANALYSIS_DELTA_TARGETS = {
     "remove": {"AnalysisElement", "AnalysisCoupling"},
     "replace": {"AnalysisElement"},
     "change_support": {"AnalysisNode"},
+    "change_cable": {"AnalysisElement"},
 }
 ANALYSIS_OBJECT_TYPES = {"AnalysisElement", "AnalysisCoupling", "AnalysisNode"}
 
@@ -643,6 +644,167 @@ def check_section_lines(model: Model, report: Report) -> None:
                     )
 
 
+# ---------------------------------------------------------------------------
+# Cables [B28, B29, AM16, T12]
+
+
+def _is_cable_property(model: Model, pid) -> bool:
+    prop = model.objects.get(pid) if isinstance(pid, str) else None
+    return prop is not None and prop.type == "BeamProperty" and prop.data.get("element_type") == "cable"
+
+
+def _is_cable(model: Model, obj) -> bool:
+    if obj is None:
+        return False
+    if obj.type == "Beam":
+        return _is_cable_property(model, obj.data.get("beam_property"))
+    if obj.type == "AnalysisElement":
+        return obj.data.get("shape") == "beam2" and _is_cable_property(model, obj.data.get("property"))
+    return False
+
+
+def check_cables(model: Model, report: Report) -> None:
+    for prop in model.of_type("BeamProperty"):
+        if prop.data.get("element_type") != "cable":
+            continue
+        d = prop.data
+        ignored = [k for k in ("releases_i", "releases_j") if d.get(k)]
+        ignored += [k for k in ("offset_i", "offset_j") if d.get(k) not in (None, [0, 0])]
+        if d.get("section_j") not in (None, d.get("section_i")):
+            ignored.append("section_j")
+        if d.get("rotation"):
+            ignored.append("rotation")
+        if ignored:
+            report.warning(
+                "CABLE_IGNORED",
+                f"{', '.join(ignored)} on a cable Beam Property is ignored [B28]",
+                file=prop.file, path=prop.path, uuids=[prop.id],
+            )
+    split: dict[str, int] = {}
+    for e in model.of_type("AnalysisElement"):
+        d = e.data
+        where = dict(file=e.file, path=e.path, uuids=[e.id])
+        cable = _is_cable(model, e)
+        if "cable" in d and d.get("shape") == "beam2" and not cable:
+            report.error("CABLE_NOT_CABLE", "'cable' is only for a beam2 with a cable Beam Property [AM16]", **where)
+        if cable and d.get("source"):
+            split[d["source"]] = split.get(d["source"], 0) + 1
+    for b in model.of_type("Beam"):
+        where = dict(file=b.file, path=b.path, uuids=[b.id])
+        cable = _is_cable(model, b)
+        if "cable" in b.data and not cable:
+            report.warning("CABLE_NOT_CABLE", "'cable' on a Beam that is not a cable is ignored [B29]", **where)
+        if not cable:
+            continue
+        if "arc_point" in b.data:
+            report.error("CABLE_ARC", "a cable is straight; it has no 'arc_point' [B28]", **where)
+        if split.get(b.id, 0) > 1:
+            report.error("CABLE_SPLIT", f"a cable is one beam2, not {split[b.id]} [AM16]", **where)
+    for load in model.of_type("BeamPointLoad", "BeamLineLoad"):
+        beam = model.objects.get(load.data.get("beam"))
+        if not _is_cable(model, beam):
+            continue
+        d = load.data
+        ok = load.type == "BeamLineLoad"
+        if ok:
+            vs, ve = d.get("values_start") or {}, d.get("values_end")
+            full = d.get("start", 0) == 0 and (
+                "end" not in d or d.get("positions", "relative") == "absolute" or d["end"] == 1)
+            ok = full and (ve is None or ve == vs) and not any(vs.get(k) for k in ("mx", "my", "mz"))
+        if not ok:
+            report.warning(
+                "CABLE_LOAD",
+                "a cable carries only uniform Beam Line Loads with forces over its full length; this Load is ignored [B28]",
+                file=load.file, path=load.path, uuids=[load.id],
+            )
+    for st in model.of_type("StructuralState"):
+        for i, delta in enumerate(st.data.get("deltas") or []):
+            if not isinstance(delta, dict) or delta.get("kind") != "change_cable":
+                continue
+            target = model.objects.get(delta.get("object"))
+            if target is not None and not _is_cable(model, target):
+                report.error(
+                    "STATE_DELTA_TYPE",
+                    f"a 'change_cable' delta acts on a cable, not on this {target.type} [T12]",
+                    file=st.file, path=f"{st.path}/deltas/{i}", uuids=[st.id],
+                )
+
+
+# ---------------------------------------------------------------------------
+# Influence and traffic [TR2, TR4, TR8]
+
+
+def _case_users(data, key="case"):
+    """All Case UUIDs referenced under `key` in nested terms or members."""
+    if isinstance(data, dict):
+        for k, v in data.items():
+            if k == key and isinstance(v, str):
+                yield v
+            else:
+                yield from _case_users(v, key)
+    elif isinstance(data, list):
+        for v in data:
+            yield from _case_users(v, key)
+
+
+def check_traffic(model: Model, report: Report) -> None:
+    kind_of_case: dict[str, str] = {}
+    plane_of_task: dict[str, object] = {}
+    for task in model.of_type("AnalysisTask"):
+        at = task.data.get("analysis_type") or {}
+        kind = at.get("kind")
+        for c in task.data.get("cases") or []:
+            kind_of_case[c] = kind
+        if kind not in ("influence", "traffic"):
+            continue
+        where = dict(file=task.file, path=f"{task.path}/analysis_type", uuids=[task.id])
+        cases = task.data.get("cases") or []
+        if len(cases) != 1:
+            report.error("TRAFFIC_ONE_CASE", f"an '{kind}' Task has exactly one Case, not {len(cases)} [TR2, TR8]", **where)
+        for c in cases:
+            case = model.objects.get(c)
+            if case is not None and case.data.get("loads"):
+                report.warning("TRAFFIC_CASE_LOADS", f"the loads of the Case of an '{kind}' Task are ignored [TR2, TR8]",
+                               file=case.file, path=case.path, uuids=[case.id])
+        if kind == "influence":
+            plane_of_task[task.id] = at.get("load_plane")
+            if task.data.get("initial_case"):
+                report.error("INFLUENCE_INITIAL_CASE", "an 'influence' Task has no initial_case [TR2]", **where)
+            d = at.get("direction")
+            if isinstance(d, list) and len(d) == 3 and abs(sum(x * x for x in d) ** 0.5 - 1) > 1e-6:
+                report.error("INFLUENCE_DIRECTION", "direction is not a unit vector within 1e-6 [TR2]", **where)
+        else:
+            planes = {(model.objects.get(c).data.get("load_plane") if model.objects.get(c) else None)
+                      for c in at.get("carriageways") or []}
+            planes.discard(None)
+            if len(planes) > 1:
+                report.error("TRAFFIC_LOAD_PLANE", "the Carriageways of a 'traffic' Task are on different Load Planes [TR8]", **where)
+            ic = at.get("influence_case")
+            if ic:
+                src = next((t for t in model.of_type("AnalysisTask") if ic in (t.data.get("cases") or [])), None)
+                sat = (src.data.get("analysis_type") or {}) if src else {}
+                if src is not None and (sat.get("kind") != "influence" or (planes and sat.get("load_plane") not in planes)):
+                    report.error("TRAFFIC_INFLUENCE_CASE",
+                                 "influence_case is not a Case of an 'influence' Task on the same Load Plane [TR8]", **where)
+    for cw in model.of_type("Carriageway"):
+        width = cw.data.get("width") or 0
+        spans = []
+        for i, lane in enumerate(cw.data.get("lanes") or []):
+            o, w = lane.get("offset", 0), lane.get("width", 0)
+            where = dict(file=cw.file, path=f"{cw.path}/lanes/{i}", uuids=[cw.id])
+            if abs(o) + w / 2 > width / 2 + 1e-9:
+                report.error("LANE_OUTSIDE", "the lane does not lie within the Carriageway [TR4]", **where)
+            for j, (a, b) in enumerate(spans):
+                if o - w / 2 < b - 1e-9 and o + w / 2 > a + 1e-9:
+                    report.error("LANE_OVERLAP", f"the lane overlaps lane {j} [TR4]", **where)
+            spans.append((o - w / 2, o + w / 2))
+    for obj in model.of_type("Combination", "Envelope"):
+        for c in _case_users(obj.data.get("terms") if obj.type == "Combination" else obj.data.get("members")):
+            if kind_of_case.get(c) == "influence":
+                report.error("INFLUENCE_IN_COMBINATION",
+                             f"an 'influence' Case cannot be in a {obj.type} [TR3]", file=obj.file, path=obj.path, uuids=[obj.id, c])
+
+
 def run(model: Model, report: Report) -> None:
     check_materials(model, report)
     check_plate_stiffness(model, report)
@@ -653,3 +815,5 @@ def run(model: Model, report: Report) -> None:
     check_combination_models(model, report)
     check_section_lines(model, report)
     check_path_following(model, report)
+    check_cables(model, report)
+    check_traffic(model, report)

@@ -36,6 +36,7 @@ Every Delta has a `kind` and an `object` [T6]:
 
 Without a Structural Model, the `object` is an analysis object; see §3.5 [T11].
 | `change_support` | a Node | `support` | The Node gets this Simple Support from this State on [T3]. |
+| `change_cable` | a cable Beam | `cable` | The cable gets this length or force from this State on [T12]. |
 
 ### 3.1 Add and remove
 
@@ -74,6 +75,17 @@ A Node is active in a State when at least one active element in that State uses 
 
 Without a Structural Model, deltas act on the analysis objects: `add` and `remove` on analysis elements and couplings, `replace` with `field` = `property` on an analysis element, and `change_support` on an analysis node [T11]. See [`analysis-model.md`](analysis-model.md) §9.1.
 
+### 3.6 Change cable
+
+`change_cable` gives a Beam with a `cable` Beam Property a new `cable` from this State on [T12]. It replaces the `cable` of the Beam completely. `cable` is a Cable object ([`beams.md`](beams.md) §3.5), or an object with only `length_change`: a change of the current unstressed length L0 in m, positive for a longer cable.
+
+- A `pretension` in a `change_cable` uses the reference state of [`beams.md`](beams.md) §3.5: the cable alone with its ends at the Node positions. It is not a target force in the structure of that stage. Tuning a cable to a target force in the structure is a task of the application before it writes the model.
+- A `length_change` adds to the L0 of the parent State, or to the L0 of the base model.
+- In a staged calculation, the new L0 acts from the start of the stage of this State. The change of force that follows is part of the results of that stage.
+- `change_cable` on an element that is not a cable is invalid (`error`).
+
+*Example:* shimming a stay by 25 mm in stage 4: `{ "kind": "change_cable", "object": "<stay>", "cable": { "length_change": -0.025 } }`.
+
 ## 4. Loads and Mass in a State
 
 - A Load or a Mass on an element or a Node that does not exist or is not active in the State is skipped with an `info` [T9]. In a staged model this is normal, so it is not a `warning`.
@@ -87,7 +99,8 @@ The following are invalid (`error`) [T5]:
 - a `remove`, `replace` or `change_support` on an object that does not exist in that State;
 - two deltas of the same `kind` on the same `object` (and the same `field`, for `replace`) within one State;
 - an `add` and a `remove` of the same element within one State;
-- a delta whose `object` has the wrong type for its `kind`.
+- a delta whose `object` has the wrong type for its `kind`;
+- a `change_cable` on a Beam that is not a cable, or with a `cable` that does not have exactly one of `unstressed_length`, `pretension` and `length_change`.
 
 ## 6. Example
 

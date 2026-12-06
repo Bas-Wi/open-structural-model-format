@@ -104,6 +104,43 @@
       ],
       "additionalProperties": false
     },
+    "ChangeCableDelta": {
+      "description": "The cable Beam (or beam2 cable element) gets this cable from this State on: a Cable, or length_change in m added to the L0 of the parent State [T12].",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "change_cable"
+        },
+        "object": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "cable": {
+          "oneOf": [
+            {
+              "$ref": "beams.schema.json#/$defs/Cable"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "length_change": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "length_change"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "object",
+        "cable"
+      ],
+      "additionalProperties": false
+    },
     "Delta": {
       "oneOf": [
         {
@@ -117,6 +154,9 @@
         },
         {
           "$ref": "#/$defs/ChangeSupportDelta"
+        },
+        {
+          "$ref": "#/$defs/ChangeCableDelta"
         }
       ]
     },

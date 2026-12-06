@@ -54,6 +54,16 @@
       },
       "additionalProperties": false
     },
+    "Cable": {
+      "description": "Unstressed length (m) or pretension (N, mean of the tensions at I and J in the reference state) of a cable [B29].",
+      "type": "object",
+      "properties": {
+        "unstressed_length": { "type": "number", "exclusiveMinimum": 0 },
+        "pretension": { "type": "number", "exclusiveMinimum": 0 }
+      },
+      "oneOf": [{ "required": ["unstressed_length"] }, { "required": ["pretension"] }],
+      "additionalProperties": false
+    },
     "Beam": {
       "allOf": [{ "$ref": "core.schema.json#/$defs/ElementBase" }],
       "properties": {
@@ -68,7 +78,8 @@
         "node_j": { "$ref": "core.schema.json#/$defs/Uuid" },
         "beam_property": { "$ref": "core.schema.json#/$defs/Uuid" },
         "arc_point": { "$ref": "#/$defs/Point" },
-        "arc_segmentation": { "$ref": "#/$defs/ArcSegmentation" }
+        "arc_segmentation": { "$ref": "#/$defs/ArcSegmentation" },
+        "cable": { "$ref": "#/$defs/Cable" }
       },
       "required": ["node_i", "node_j"],
       "unevaluatedProperties": false
@@ -81,7 +92,7 @@
         "number": true,
         "name": true,
         "extensions": true,
-        "element_type": { "enum": ["beam", "beam_no_shear", "bar", "strut", "tie"] },
+        "element_type": { "enum": ["beam", "beam_no_shear", "bar", "strut", "tie", "cable"] },
         "material": { "$ref": "core.schema.json#/$defs/Uuid" },
         "section_i": { "$ref": "core.schema.json#/$defs/Uuid" },
         "section_j": { "$ref": "core.schema.json#/$defs/Uuid" },

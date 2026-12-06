@@ -57,10 +57,19 @@ def test_unpacked_folder(validator, tmp_path):
     folder = tmp_path / "zip" / "unpacked"
     with zipfile.ZipFile(smf) as zf:
         zf.extractall(folder)
-    (tmp_path / "zip" / "minimal.smr").rename(tmp_path / "zip" / "unpacked" / "minimal.smr")
     report = validator.validate_paths([folder])
-    # The .smr now sits inside the folder, where the manifest does not list it.
-    assert not report.has_errors, report.to_text()
+    # G17: the .smr stays next to the folder, so the manifest path is the same as for the .smf
+    assert report.findings == [], report.to_text()
+
+
+def test_unpacked_folder_smr_inside_is_missing(validator, tmp_path):
+    smf = mm.build_package(tmp_path / "zip")
+    folder = tmp_path / "zip" / "unpacked"
+    with zipfile.ZipFile(smf) as zf:
+        zf.extractall(folder)
+    (tmp_path / "zip" / "minimal.smr").rename(folder / "minimal.smr")
+    report = validator.validate_paths([folder])
+    assert "EXTERNAL_MISSING" in {f.code for f in report.findings}, report.to_text()
 
 
 def test_cli_exit_codes(tmp_path, capsys):
@@ -668,3 +677,143 @@ def test_material_angle_on_beam_element(validator, tmp_path):
 
     report = run(validator, tmp_path, edited(edit))
     assert "ANALYSIS_KEY_SHAPE" in errors(report)
+
+
+# ---------------------------------------------------------------------------
+# Cables [B28, B29, AM16, T12, P29]
+
+
+def _cable(d, cable=None):
+    s = d["structural/model.json"]
+    s["beam_properties"][0]["element_type"] = "cable"
+    if cable is not None:
+        s["beams"][0]["cable"] = cable
+    s["loads"] = []
+    a = d[f"analysis/{mm.AM}.json"]
+    a["loads"] = []
+    el = a["analysis_elements"]
+    for k in el:
+        el[k] = el[k][:1]
+    el["nodes"] = [[mm.AN1, mm.AN2]]
+    el["number"] = [1]
+    el["positions"] = [[0, 1]]
+    a["analysis_nodes"]["position"][2] = [5, 0, 1]  # leave the middle node unused, off the cable
+
+
+def test_cable_is_clean(validator, tmp_path):
+    def edit(d):
+        _cable(d, {"pretension": 4.5e5})
+        d[f"analysis/{mm.AM}.json"]["analysis_elements"]["cable"] = [{"pretension": 4.5e5}]
+    report = run(validator, tmp_path, edited(edit), with_smr=False)
+    assert not errors(report), [f.message for f in report.findings]
+    assert not {c for c in warnings(report) if c.startswith("CABLE")}
+
+
+def test_cable_with_both_keys_is_a_schema_error(validator, tmp_path):
+    report = run(validator, tmp_path, edited(lambda d: _cable(d, {"pretension": 1e5, "unstressed_length": 10})),
+                 with_smr=False)
+    assert errors(report) == {"SCHEMA"}
+
+
+def test_cable_split_and_arc(validator, tmp_path):
+    def edit(d):
+        d["structural/model.json"]["beam_properties"][0]["element_type"] = "cable"
+        d["structural/model.json"]["beams"][0]["arc_point"] = [5, 0, 1]
+    assert {"CABLE_SPLIT", "CABLE_ARC"} <= errors(run(validator, tmp_path, edited(edit)))
+
+
+def test_cable_on_non_cable_and_point_load(validator, tmp_path):
+    def edit(d):
+        d["structural/model.json"]["beams"][0]["cable"] = {"unstressed_length": 10}
+    assert "CABLE_NOT_CABLE" in warnings(run(validator, tmp_path, edited(edit)))
+
+    def edit2(d):
+        _cable(d)
+        d["structural/model.json"]["loads"] = mm.contents()["structural/model.json"]["loads"]
+        d["structural/model.json"]["beam_properties"][0]["releases_j"] = {"yy": "released"}
+    w = warnings(run(validator, tmp_path, edited(edit2)))
+    assert {"CABLE_LOAD", "CABLE_IGNORED"} <= w
+
+
+def test_change_cable_delta(validator, tmp_path):
+    def state(d, obj, cable):
+        d["structural/model.json"]["structural_states"] = [
+            {"id": "80000000-0000-4000-8000-000000000001", "type": "StructuralState", "number": 1,
+             "deltas": [{"kind": "change_cable", "object": obj, "cable": cable}]}]
+
+    def ok(d):
+        _cable(d)
+        state(d, mm.BEAM, {"length_change": -0.025})
+    report = run(validator, tmp_path, edited(ok), with_smr=False)
+    assert not errors(report), [f.message for f in report.findings]
+    assert "STATE_DELTA_TYPE" in errors(run(validator, tmp_path, edited(lambda d: state(d, mm.BEAM, {"pretension": 1e5}))))
+
+
+# ---------------------------------------------------------------------------
+# Influence and traffic [TR2-TR8]
+
+LP = "80000000-0000-4000-8000-0000000000a1"
+CW = "80000000-0000-4000-8000-0000000000a2"
+VEH = "80000000-0000-4000-8000-0000000000a3"
+TLM = "80000000-0000-4000-8000-0000000000a4"
+ITASK = "80000000-0000-4000-8000-0000000000a5"
+ICASE = "80000000-0000-4000-8000-0000000000a6"
+TTASK = "80000000-0000-4000-8000-0000000000a7"
+TCASE = "80000000-0000-4000-8000-0000000000a8"
+
+
+def _traffic(d):
+    s = d["structural/model.json"]
+    s["load_planes"] = [{"id": LP, "type": "LoadPlane", "number": 1, "points": [[0, -1, 0], [10, -1, 0], [0, 1, 0]],
+                         "depth": 0.5, "distribution": "two_way"}]
+    s["carriageways"] = [{"id": CW, "type": "Carriageway", "number": 1, "load_plane": LP, "axis": [[0, 0, 0], [10, 0, 0]],
+                          "width": 7.0, "lanes": [{"offset": 1.75, "width": 3.5}, {"offset": -1.75, "width": 3.5}]}]
+    s["vehicles"] = [{"id": VEH, "type": "Vehicle", "number": 1,
+                      "axles": [{"position": 0, "wheels": [{"offset": 1, "load": 1e5}, {"offset": -1, "load": 1e5}]}]}]
+    s["traffic_load_models"] = [{"id": TLM, "type": "TrafficLoadModel", "number": 1,
+                                 "lanes": [{"vehicle": VEH, "udl": 9000}, {"udl": 2500}], "remaining_udl": 2500}]
+    c = d["calculations/calculations.json"]
+    c["analysis_tasks"] += [
+        {"id": ITASK, "type": "AnalysisTask", "number": 2, "analysis_model": mm.AM,
+         "analysis_type": {"kind": "influence", "load_plane": LP,
+                           "load_points": {"line": {"points": [[0, 0, 0], [10, 0, 0]], "spacing": 0.5}}},
+         "cases": [ICASE]},
+        {"id": TTASK, "type": "AnalysisTask", "number": 3, "analysis_model": mm.AM,
+         "analysis_type": {"kind": "traffic", "carriageways": [CW], "load_model": TLM, "influence_case": ICASE},
+         "cases": [TCASE]},
+    ]
+    c["analysis_cases"] += [
+        {"id": ICASE, "type": "AnalysisCase", "number": 2, "loads": []},
+        {"id": TCASE, "type": "AnalysisCase", "number": 3, "loads": []},
+    ]
+
+
+def test_traffic_is_clean(validator, tmp_path):
+    report = run(validator, tmp_path, edited(_traffic))
+    assert not errors(report), [f.message for f in report.findings]
+
+
+def test_traffic_rules(validator, tmp_path):
+    def edit(d):
+        _traffic(d)
+        d["structural/model.json"]["carriageways"][0]["lanes"][1]["offset"] = 0.0      # overlaps lane 0
+        d["structural/model.json"]["carriageways"][0]["lanes"].append({"offset": 3.0, "width": 3.5})   # outside
+        c = d["calculations/calculations.json"]
+        c["analysis_tasks"][1]["cases"].append(mm.CASE)   # influence Task with two Cases
+        c["analysis_tasks"][0]["cases"] = []
+        c["analysis_tasks"][1]["analysis_type"]["direction"] = [0, 0, -2]
+        c["combinations"][0]["terms"].append({"case": ICASE, "factor": 1.0})
+    e = errors(run(validator, tmp_path, edited(edit)))
+    assert {"LANE_OVERLAP", "LANE_OUTSIDE", "TRAFFIC_ONE_CASE", "INFLUENCE_DIRECTION", "INFLUENCE_IN_COMBINATION"} <= e
+
+
+def test_traffic_influence_case_must_be_influence(validator, tmp_path):
+    def edit(d):
+        _traffic(d)
+        d["calculations/calculations.json"]["analysis_tasks"][2]["analysis_type"]["influence_case"] = mm.CASE
+    assert "TRAFFIC_INFLUENCE_CASE" in errors(run(validator, tmp_path, edited(edit)))
+
+
+def test_influence_case_in_smr_needs_load_points(validator, tmp_path):
+    report = run(validator, tmp_path, smr_options={"analysis_type": "influence"})
+    assert "SMR_LOAD_POINTS" in errors(report)

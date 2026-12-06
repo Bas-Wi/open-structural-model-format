@@ -104,6 +104,7 @@ An analysis node without `source` was created by meshing. It gets a number above
 | `x_axis`, `y_axis` | array of 3 numbers | for elements with local axes | Unit vectors of local x and y in global axes. Local z = x × y [AM4]. |
 | `source` | UUID → element | no | The Beam, Shell, Solid, Spring, Ground Spring or Constraint it was generated from [AM1] |
 | `positions` | array of 2 numbers | no | Only `beam2`: relative start and end position along the source Beam, 0 to 1 [AM8] |
+| `cable` | Cable | no | Only `beam2` with a `cable` Beam Property: as the Beam `cable` of [`beams.md`](beams.md) §3.5; §4.4 [AM16] |
 | `releases_i`, `releases_j` | Release | no | Only `beam2`: as [`beams.md`](beams.md) §3.3, at the ends that coincide with the source Beam ends [AM8]. Only `connected` and `released`; a DOF Behaviour becomes a `spring2`, §4.3 [B24]. |
 | `thickness` | array of numbers | no | Only shell shapes: thickness in m at each node, evaluated from the Thickness Field [H7, AM9] |
 | `material_angle` | number | no, default 0 | Only shell shapes: angle in degrees about local z from the stored `x_axis` to material axis 1, for an orthotropic Material or a `stiffness`; §4.2 [AM14] |
@@ -135,6 +136,8 @@ A wrong number of nodes for the shape is invalid (`error`).
 - Local axes are generated with the rules of the Structural Model [B8, H10, K9], and then stored. A solver uses the stored axes [AM4].
 - In an Analysis Model without Structural Model, the stored axes are authoritative and MAY be the axes of the program the mesh comes from, also where they differ from [B25] [AM12]. The offsets and releases of the Beam Property, the local Loads and the results are then in these axes, and a Section rotation is usually 0. An importer stores the axes of the program, including an orientation node or angle, and converts nothing. The conversion rules of the importer guide apply only to an import as a Structural Model.
 - A Beam section rotation, offsets and releases stay on the Beam Property; they are applied in the stored local axes.
+- The columns `releases_i` and `releases_j` are authoritative where they have a value [AM15]. Where a `beam2` has no value in a column (the column is missing or the entry is `null`), the releases of its Beam Property apply at each end that coincides with an end of the source Beam: at the I end when the first entry of `positions` is 0, at the J end when the second is 1. Without `positions`, or without `source`, both ends coincide.
+- *Example:* a Beam with a pin at J (`releases_j` on the Beam Property), meshed into three `beam2` without release columns: only the third element, with `positions` [0.667, 1], has the pin, at its J end.
 - A `spring2` has exactly one of `property` and `dofs` (`error`).
 - The material axes of a shell or solid element are stored on the element, so that a solver needs no Structural Model to find them [AM14]. Material axis 1 of a shell element is its stored `x_axis` rotated about its local z by `material_angle`; axis 3 is local z. A solid element uses `material_axes`, or else the global axes. A solver uses these values and does not follow `source` to the Shell or the Solid.
 - Generation fills them so that the material axes are those of the Structural Model ([`materials-sections.md`](materials-sections.md) §2.2.1): `material_angle` is the `material_angle` of the Shell plus the angle about local z from the element `x_axis` to the local x of the Shell at the element. Where the element axes are the Shell axes, it is the `material_angle` of the Shell. `material_axes` is the `material_axes` of the Solid.
@@ -152,6 +155,13 @@ Some springs of the Structural Model are not one element each, and are worked ou
 | Constraint with a DOF Behaviour [C12] | One `spring2` per pair of source and target node (source is node I), with `dofs` holding only the DOF Behaviours, the axes of the Constraint, `factor` the length of target Line that the target node carries (1 for a Point target), and `source` the Constraint. The coupled DOFs become an `equal` coupling, §5. |
 
 The sum of the `factor` values of one line or face is its length or area, within the accuracy of the mesh.
+
+### 4.4 Cables
+
+A Beam with a `cable` Beam Property becomes exactly one `beam2`, also when the generation would split it, for example at a Node or a meshing size on it [AM16]. A Node on a cable that is not one of its ends is invalid (`error`); split the cable there into two Beams. Generation copies the `cable` of the Beam to the `cable` column. Without a value, L0 is the chord length between the two analysis nodes.
+
+- `cable` on a `beam2` whose Property is not a `cable`, or on another shape, is invalid (`error`).
+- The rules of [`beams.md`](beams.md) §3.5 apply to the element; `positions` of a cable is `[0, 1]`.
 
 ## 5. Coupling
 
@@ -238,6 +248,7 @@ An imported Analysis Model can have construction stages too, for example a mesh 
 | `replace` | an analysis element, with `field` = `property` | The element uses the Property in `value` from this State on; same Property type (`error`) |
 | `replace` | a Property, with `field` `material`, `section_i` or `section_j` | As [T10] |
 | `change_support` | an analysis node | The node gets this Simple Support from this State on |
+| `change_cable` | a `beam2` cable element | The element gets this `cable` from this State on [T12] |
 
 - An analysis node is active when an active analysis element or coupling uses it [T8].
 - A mass or a Load is active when the analysis objects it acts on are active [T9].

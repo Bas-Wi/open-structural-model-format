@@ -61,7 +61,7 @@ An External File is:
 
 | Key | Type | Required | Description |
 |---|---|---|---|
-| `path` | string | yes | Path relative to the package file, with `/` |
+| `path` | string | yes | Path relative to the folder that holds the package, with `/`; see the rules [G17] |
 | `kind` | enum | yes | `results` for an `.smr` file, `geometry_source` for an imported source file such as an IFC file [GM2]; other kinds may be added in a minor version |
 | `sha256` | string | yes | SHA-256 checksum of the file [G12] |
 | `cases` | array of UUID | for `results` | The Cases, Combinations with choices, Envelopes and Scaled Modes in the file [G4a]. A plain Combination is never in a file [P15]. |
@@ -71,6 +71,8 @@ Rules:
 - Cases may be distributed over `.smr` files in any way. By default there is one file per Analysis Task, but several Tasks in one file is allowed [G4a, G12]. Each Case, Combination, Envelope or Scaled Modes is in at most one file (`error`).
 - A checksum that does not match is reported with a `warning` [G12].
 - A missing external file is reported with a `warning`. The rest of the package stays readable [G12].
+- `path` is relative to the folder that holds the package: the folder of the `.smf` file, or for an unpacked package the parent of the package folder. The path therefore stays the same when the folder is packed into a `.smf` next to it [G17]. *Example:* `bridge.smf` and the folder `bridge/`, both in `projects/`, refer to `projects/bridge_task1.smr` with `path` = `bridge_task1.smr`.
+- The recommended name of the result file of a Task is `<package>_task<number>.smr`: the package name without extension and the `number` of the Task, for example `bridge_task1.smr` [G17].
 - A reader MUST refuse a package with a higher major `format_version` than it supports [G8].
 - An extension namespace that is used but not declared is reported with a `warning` [G7].
 

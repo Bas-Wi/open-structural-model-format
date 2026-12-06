@@ -57,7 +57,7 @@ An optional preferred-units setting in the Project Core MAY record display prefe
   - local y is horizontal: y = (Z × x) / ‖Z × x‖, with Z the unit vector of Global Z [B25];
   - when ‖Z × x‖ < 1e-6 (a vertical member), local y is Global +Y [B8, B25];
   - local z = x × y, so the axes are right-handed. For a non-vertical member z lies in the vertical plane through x and points up;
-  - Section rotation is an extra rotation about local x.
+  - Section rotation is an extra rotation about local x. The local y and z of a Beam are the axes after this rotation: offsets, the Section axes and `beam_force` with `element_local` use them [B27].
 - The **reference-switch tolerance** is 1e-6 in the projection/parallelism test [B8].
 - Nodes have no local orientation [N1].
 

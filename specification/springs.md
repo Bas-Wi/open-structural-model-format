@@ -79,11 +79,10 @@ A DOF Behaviour is an object with a `behaviour` and its parameters [K4, K10]:
 | `compression_only` | `k` | Stiffness only under compression |
 | `tension_only` | `k` | Stiffness only under tension |
 | `gap` | `k`, `gap_pos`, `gap_neg` | No stiffness until the gap closes, then `k` |
-| `lockup` | `k`, `travel_pos`, `travel_neg` | Free travel, then `k` |
-| `elastic_plastic` | `k`, `yield_pos`, `yield_neg` | Linear up to the yield force or moment, then constant |
+| `elastic_plastic` | `k`, `yield_pos`, `yield_neg`, optional `history` | Linear up to the yield force or moment, then constant; with `history` true, unloading with `k` [K15] |
 | `curve` | `curve` (UUID → Spring Curve) | Piecewise-linear curve [K5] |
 
-Units: `k` in N/m for `x`, `y`, `z` and N·m/rad for `xx`, `yy`, `zz`. Gap and travel in m or rad. Yield in N or N·m. For a Ground Spring Property with `distribution` `line`, `k`, yield and the force or moment of a Spring Curve are per m of length; with `area`, per m² [N10]. *Example:* a bedding modulus of 50 MN/m³ is `"z": { "behaviour": "compression_only", "k": 5.0e7 }` with `distribution` `area`. `gap_pos`, `gap_neg`, `travel_pos`, `travel_neg`, `yield_pos` and `yield_neg` are magnitudes (≥ 0); the sign follows from the name [K11].
+Units: `k` in N/m for `x`, `y`, `z` and N·m/rad for `xx`, `yy`, `zz`. Gap in m or rad. Yield in N or N·m. For a Ground Spring Property with `distribution` `line`, `k`, yield and the force or moment of a Spring Curve are per m of length; with `area`, per m² [N10]. *Example:* a bedding modulus of 50 MN/m³ is `"z": { "behaviour": "compression_only", "k": 5.0e7 }` with `distribution` `area`. `gap_pos`, `gap_neg`, `yield_pos` and `yield_neg` are magnitudes (≥ 0); the sign follows from the name [K11].
 
 *Example:* an elastomeric bearing that is stiff vertically and only acts in compression:
 
@@ -98,6 +97,12 @@ Units: `k` in N/m for `x`, `y`, `z` and N·m/rad for `xx`, `yy`, `zz`. Gap and t
 - Spring deformation is u_J − u_I in local axes; positive is elongation [K6].
 - Ground Spring deformation is the Node displacement along the local axis [K6].
 - Compression is negative deformation [K12]. For a Ground Spring with local z up, a Node moving down compresses it. `compression_only` therefore acts when the deformation is negative, and `tension_only` when it is positive. The direction of the local axis therefore matters: a Ground Spring with local z pointing down would see tension when the Node moves down.
+
+A `gap` has no force between −`gap_neg` and +`gap_pos`, and beyond that `k` times the deformation past the limit. It serves both a contact that closes and a device with a free travel, such as the stroke of a bearing; there is no separate `lockup` behaviour [K14]. A `lockup` behaviour is invalid (`error`); a reader MAY read it as a `gap` with `travel_pos` and `travel_neg` as `gap_pos` and `gap_neg`, with a `warning`. Speed-dependent behaviour, such as a shock transmission unit that locks under fast loads, is outside the base format and MAY be stored in an extension [K7].
+
+By default `elastic_plastic` and `curve` have no history [K15]. The force follows the relation on the total deformation, and unloading follows the same line, so no permanent deformation remains, also over load steps, stages and an `initial_case` ([`calculations.md`](calculations.md) §3.1) [R32].
+
+An `elastic_plastic` DOF with `history` = `true` (default `false`) is elastic–perfectly plastic with history [K15]. It has a plastic deformation d_p, 0 at the start. The force is k (d − d_p), limited to `yield_pos` and −`yield_neg`; while the force is at a limit and the deformation grows past it, d_p grows so that the force stays at the limit. Unloading follows the slope k, so d_p remains as a permanent deformation. d_p is carried over the load steps of a Case, from stage to stage, and from the `initial_case` to the Case that starts from it. Within one step, and so in `linear_static` without `initial_case`, the result is the same as without history. `history` on another behaviour is invalid (`error`). *Example:* a friction bearing modelled as `elastic_plastic` with the friction force as yield: after a temperature stage it keeps its slip, so the next stage starts from the shifted position.
 
 Friction and hysteresis are outside the base format [K7].
 

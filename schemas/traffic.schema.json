@@ -1,0 +1,285 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/traffic.schema.json",
+  "title": "OSMF Carriageways, Vehicles and Traffic Load Models",
+  "description": "Traffic objects in structural/model.json. See specification/traffic.md. Rules that need geometry or the whole model (lanes within the width, overlaps, references) are checked by validators.",
+  "type": "object",
+  "properties": {
+    "carriageways": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Carriageway"
+      }
+    },
+    "vehicles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Vehicle"
+      }
+    },
+    "traffic_load_models": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TrafficLoadModel"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "Point": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "Lane": {
+      "description": "Physical lane [TR4].",
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "loaded": {
+          "type": "boolean",
+          "default": true
+        },
+        "direction": {
+          "enum": [
+            "positive",
+            "negative"
+          ],
+          "default": "positive"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "offset",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "Carriageway": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Carriageway"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "load_plane": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "axis": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Point"
+          },
+          "minItems": 2
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Lane"
+          }
+        }
+      },
+      "required": [
+        "number",
+        "load_plane",
+        "axis",
+        "width"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Wheel": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "number"
+        },
+        "load": {
+          "type": "number",
+          "minimum": 0
+        },
+        "contact": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "offset",
+        "load"
+      ],
+      "additionalProperties": false
+    },
+    "Axle": {
+      "type": "object",
+      "properties": {
+        "position": {
+          "type": "number"
+        },
+        "wheels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Wheel"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "position",
+        "wheels"
+      ],
+      "additionalProperties": false
+    },
+    "Vehicle": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Vehicle"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "axles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Axle"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "number",
+        "axles"
+      ],
+      "unevaluatedProperties": false
+    },
+    "LaneLoad": {
+      "type": "object",
+      "properties": {
+        "vehicle": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "udl": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "NotionalLanes": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 3.0
+        },
+        "rule": {
+          "enum": [
+            "en_1991_2",
+            "fixed"
+          ],
+          "default": "en_1991_2"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TrafficLoadModel": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        },
+        {
+          "if": {
+            "properties": {
+              "placement": {
+                "const": "anywhere"
+              }
+            },
+            "required": [
+              "placement"
+            ]
+          },
+          "then": {
+            "required": [
+              "vehicle"
+            ]
+          },
+          "else": {
+            "required": [
+              "lanes"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "TrafficLoadModel"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "placement": {
+          "enum": [
+            "lanes",
+            "anywhere"
+          ],
+          "default": "lanes"
+        },
+        "lanes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LaneLoad"
+          },
+          "minItems": 1
+        },
+        "remaining_udl": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "notional_lanes": {
+          "$ref": "#/$defs/NotionalLanes"
+        },
+        "vehicle": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

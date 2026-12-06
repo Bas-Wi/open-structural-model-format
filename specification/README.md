@@ -22,5 +22,6 @@ Normative specification documents for format version 0.9.0 (see [`../CHANGELOG.m
 | [calculations.md](calculations.md) | Analysis Tasks, Analysis Cases, Combinations, Envelopes and Design Checks | Draft |
 | [constraints-mass.md](constraints-mass.md) | Constraints and Mass | Draft |
 | [prestress.md](prestress.md) | Tendons: path, steel, jacking force and short-term losses | Draft |
+| [traffic.md](traffic.md) | Influence lines and surfaces, Carriageways, Vehicles, Traffic Load Models and the traffic envelope | Draft |
 
 Machine-readable schemas are in [`../schemas/`](../schemas/), examples in [`../examples/`](../examples/).

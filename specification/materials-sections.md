@@ -241,6 +241,7 @@ Parts, lines and bars of a geometry Section MAY be activated in a later construc
 
 - The keys are the Section Property keys `area`, `i_y`, `i_z`, `i_yz`, `i_t`, `i_w`, `shear_area_y` and `shear_area_z`. Another key is invalid (`error`). `i_yz` only takes a `value`, because 0 times a factor stays 0.
 - A modifier acts on the property as given (`explicit`, `library`) or as computed from the shape or geometry (`parametric`, `geometry`), for every `definition`. The shape, the geometry and the other properties stay as they are. The centroid and the shear centre are not changed.
+- Modifiers change the stiffness only. Self-weight and mass follow from the unmodified `area` (`properties`, or the shape or geometry), so a modifier on `area` does not change them [M22]. Extra mass is added as masses, extra self-weight as a Load. *Example:* an `area` factor of 10 on a stiff link member gives 10 times the axial stiffness, not 10 times the weight.
 - `properties` stores the values before modifiers. A reader applies `modifiers` to them.
 - A modifier with `value` on `shear_area_y` or `shear_area_z` gives that shear area, also for an `explicit` or `library` Section without it [M12].
 - A tapered Beam [B13] applies the modifiers at every position: a `factor` scales the interpolated value, a `value` is the same along the Beam.

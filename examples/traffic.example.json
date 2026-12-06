@@ -1,0 +1,325 @@
+{
+  "carriageways": [
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01",
+      "type": "Carriageway",
+      "number": 1,
+      "name": "Carriageway",
+      "load_plane": "2e3f4a5b-6c7d-4e8f-9a0b-c1d2e3f4a501",
+      "axis": [
+        [
+          0,
+          5,
+          0
+        ],
+        [
+          40,
+          5,
+          0
+        ]
+      ],
+      "width": 7.0,
+      "lanes": [
+        {
+          "offset": 1.75,
+          "width": 3.5,
+          "name": "Lane left"
+        },
+        {
+          "offset": -1.75,
+          "width": 3.5,
+          "name": "Lane right"
+        }
+      ]
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c11",
+      "type": "Vehicle",
+      "number": 1,
+      "name": "TS lane 1 (LM1, alpha_Q = 1)",
+      "axles": [
+        {
+          "position": 0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 150000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 150000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        },
+        {
+          "position": -0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 150000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 150000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c12",
+      "type": "Vehicle",
+      "number": 2,
+      "name": "TS lane 2 (LM1, alpha_Q = 1)",
+      "axles": [
+        {
+          "position": 0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 100000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 100000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        },
+        {
+          "position": -0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 100000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 100000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c13",
+      "type": "Vehicle",
+      "number": 3,
+      "name": "TS lane 3 (LM1, alpha_Q = 1)",
+      "axles": [
+        {
+          "position": 0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 50000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 50000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        },
+        {
+          "position": -0.6,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 50000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 50000,
+              "contact": [
+                0.4,
+                0.4
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c14",
+      "type": "Vehicle",
+      "number": 4,
+      "name": "LM2 single axle (beta_Q = 1)",
+      "axles": [
+        {
+          "position": 0.0,
+          "wheels": [
+            {
+              "offset": 1.0,
+              "load": 200000,
+              "contact": [
+                0.6,
+                0.35
+              ]
+            },
+            {
+              "offset": -1.0,
+              "load": 200000,
+              "contact": [
+                0.6,
+                0.35
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "traffic_load_models": [
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c21",
+      "type": "TrafficLoadModel",
+      "number": 1,
+      "name": "LM1 (EN 1991-2, alpha = 1)",
+      "placement": "lanes",
+      "lanes": [
+        {
+          "vehicle": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c11",
+          "udl": 9000
+        },
+        {
+          "vehicle": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c12",
+          "udl": 2500
+        },
+        {
+          "vehicle": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c13",
+          "udl": 2500
+        },
+        {
+          "udl": 2500
+        }
+      ],
+      "remaining_udl": 2500,
+      "notional_lanes": {
+        "width": 3.0,
+        "rule": "en_1991_2"
+      }
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c22",
+      "type": "TrafficLoadModel",
+      "number": 2,
+      "name": "LM2",
+      "placement": "anywhere",
+      "vehicle": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c14"
+    }
+  ],
+  "analysis_tasks": [
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c31",
+      "type": "AnalysisTask",
+      "number": 8,
+      "name": "Influence surfaces",
+      "analysis_model": "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c01",
+      "analysis_type": {
+        "kind": "influence",
+        "load_plane": "2e3f4a5b-6c7d-4e8f-9a0b-c1d2e3f4a501",
+        "load_points": {
+          "carriageways": {
+            "carriageways": [
+              "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01"
+            ],
+            "spacing": [
+              1.0,
+              0.5
+            ]
+          }
+        },
+        "quantities": [
+          "beam_force",
+          "node_reaction"
+        ]
+      },
+      "cases": [
+        "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c41"
+      ]
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c32",
+      "type": "AnalysisTask",
+      "number": 9,
+      "name": "LM1 envelope",
+      "analysis_model": "2a3b4c5d-6e7f-4a8b-9c0d-1e2f3a4b5c01",
+      "analysis_type": {
+        "kind": "traffic",
+        "carriageways": [
+          "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01"
+        ],
+        "load_model": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c21",
+        "spacing": [
+          1.0,
+          0.5
+        ],
+        "influence_case": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c41"
+      },
+      "cases": [
+        "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c42"
+      ]
+    }
+  ],
+  "analysis_cases": [
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c41",
+      "type": "AnalysisCase",
+      "number": 10,
+      "name": "Influence surfaces",
+      "loads": []
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c42",
+      "type": "AnalysisCase",
+      "number": 11,
+      "name": "LM1",
+      "loads": []
+    }
+  ]
+}

@@ -20,5 +20,6 @@ JSON Schemas (draft 2020-12), normative together with the specification text.
 | [calculations.schema.json](calculations.schema.json) | [calculations.md](../specification/calculations.md) |
 | [constraints-mass.schema.json](constraints-mass.schema.json) | [constraints-mass.md](../specification/constraints-mass.md) |
 | [prestress.schema.json](prestress.schema.json) | [prestress.md](../specification/prestress.md) |
+| [traffic.schema.json](traffic.schema.json) | [traffic.md](../specification/traffic.md) |
 
 Schemas check the structure of single objects. Rules that need the whole model, such as uniqueness, reference resolution and List cycles, are checked by validators.

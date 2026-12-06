@@ -32,15 +32,17 @@ QUANTITIES = {
     "solid_stress": ("sx sy sz txy tyz tzx s1 s2 s3 von_mises tmax", "element"),
     "solid_strain": ("ex ey ez gxy gyz gzx", "element"),
     "coupling_force": ("fx fy fz mx my mz", "node"),  # on the target node of a coupling [P25]
+    "cable_geometry": ("sag length", "element"),  # cable elements only [P29]
 }
 COORDINATE_SYSTEMS = {"global", "element_local", "element_deformed", "node_local"}
 LOCATION_TYPES = {"node", "element_node", "element_centroid", "beam_position", "evaluation_point"}
 
-# ASSUMPTION: results.md G4 lists the root attributes by meaning only. These
-# names follow the manifest.
+# results.md §1 [P28]
 ROOT_ATTRIBUTES = ("format_version", "project", "file", "generator", "created")
 CASE_ATTRIBUTES = {"label", "task", "analysis_model", "structural_state", "analysis_type",
                    "completion", "load_factor", "max_load_factor", "springs_nonlinear"}
+# traffic.md 1.1: an influence Case group [TR3]
+INFLUENCE_ATTRIBUTES = {"unit_load", "direction"}
 # results.md 2: how far a static Case came [P26]
 COMPLETIONS = {"complete", "limit_point", "incomplete", "not_converged"}
 QUANTITY_ATTRIBUTES = {"components", "units", "coordinate_system", "location_type", "entities"}
@@ -147,7 +149,7 @@ def _check_root(f, report, name, model, supported_major):
 
 
 def _check_entities(f, report, name, model) -> dict[str, list[str]]:
-    """ASSUMPTION: entities/<UUID> is a dataset of 36-character text, or a group holding one dataset."""
+    """entities/<UUID> is a dataset of 36-character text [P28]; a group holding one dataset is also read."""
     out: dict[str, list[str]] = {}
     grp = f.get("entities")
     if grp is None:
@@ -229,7 +231,7 @@ def _quantity_groups(grp):
             yield None, key, item
 
 
-def _check_quantity(qname, q, report, name, entities, envelope=False):
+def _check_quantity(qname, q, report, name, entities, envelope=False, lead=False):
     known = QUANTITIES.get(qname)
     if known is None:
         report.warning("SMR_UNKNOWN_QUANTITY", f"unknown quantity '{qname}' is kept", file=name, path=q.name)
@@ -257,7 +259,7 @@ def _check_quantity(qname, q, report, name, entities, envelope=False):
     if "units" in q.attrs and components is not None and len(_texts(q.attrs["units"])) != len(components):
         report.warning("SMR_UNITS", "attribute 'units' does not have one unit per component", file=name, path=q.name)
 
-    shape = values.shape
+    shape = values.shape[1:] if lead else values.shape   # lead: a load-point axis first [TR3]
     n_comp = len(components) if components is not None else None
     comp_axis = -2 if envelope else -1
     if envelope and (len(shape) < 3 or shape[-1] != 2):
@@ -322,8 +324,9 @@ def _check_case(case_id, grp, report, name, model, entities):
     for attr in ("label", "task", "analysis_model", "analysis_type"):
         if attr not in grp.attrs:
             report.error("SMR_ATTRIBUTE_MISSING", f"Case attribute '{attr}' is missing [G4]", **where)
-    _check_unknown_attributes(grp, CASE_ATTRIBUTES, report, name)
     analysis_type = _text(grp.attrs["analysis_type"]) if "analysis_type" in grp.attrs else None
+    _check_unknown_attributes(grp, CASE_ATTRIBUTES | (INFLUENCE_ATTRIBUTES if analysis_type == "influence" else set()),
+                              report, name)
     _check_completion(case_id, grp, analysis_type, report, name, model)
     for key, sub in grp.items():
         if isinstance(sub, h5py.Group) and key.isdigit():
@@ -350,9 +353,26 @@ def _check_case(case_id, grp, report, name, model, entities):
                     f"Case attribute {attr} = {_text(grp.attrs[attr])} differs from the snapshot {snap[attr]} [R19]",
                     **where,
                 )
+    if analysis_type == "traffic":
+        rows = _check_configurations(grp, report, name, where, {"lanes", "vehicles"})
+        for sub, qname, q in _quantity_groups(grp):
+            _check_extreme_quantity(qname, q, report, name, entities, rows)
+        return
+    lead = analysis_type == "influence"
+    if lead:
+        lp = grp.get("load_points")
+        if not isinstance(lp, h5py.Dataset) or lp.ndim != 2 or lp.shape[1] != 3:
+            report.error("SMR_LOAD_POINTS", "an influence Case has no 'load_points' dataset of n x 3 [TR3]", **where)
+            lp = None
+        for attr in INFLUENCE_ATTRIBUTES:
+            if attr not in grp.attrs:
+                report.error("SMR_ATTRIBUTE_MISSING", f"influence Case attribute '{attr}' is missing [TR3]", **where)
     by_sub: dict = {}
     for sub, qname, q in _quantity_groups(grp):
-        values = _check_quantity(qname, q, report, name, entities)
+        values = _check_quantity(qname, q, report, name, entities, lead=lead)
+        if lead and lp is not None and values is not None and (values.ndim < 1 or values.shape[0] != lp.shape[0]):
+            report.error("SMR_SHAPE", f"values have {values.shape[0] if values.ndim else 0} load points, "
+                         f"load_points has {lp.shape[0]} [TR3]", file=name, path=values.name)
         by_sub.setdefault(sub, {})[qname] = (q, values)
     for sub, quantities in by_sub.items():
         _check_same_positions(quantities, report, name)
@@ -523,38 +543,52 @@ def _check_envelope(env_id, grp, report, name, model, entities):
                 "a plain Combination is a sum and MUST NOT be stored [P15]",
                 **where,
             )
-    conf = grp.get("configurations")
-    rows = None
-    if not isinstance(conf, h5py.Dataset):
-        report.error("SMR_CONFIGURATIONS", "envelope has no 'configurations' dataset [P10]", **where)
-    elif conf.ndim != 1:
-        report.error("SMR_CONFIGURATIONS", "'configurations' is not one-dimensional [P13]", **where)
-    else:
-        rows = conf.shape[0]
-        for i, text in enumerate(conf[()]):
-            try:
-                row = json.loads(_text(text))
-            except ValueError:
-                report.error("SMR_CONFIGURATIONS", f"configurations row {i} is not JSON text [P13]", **where)
-                break
-            if not isinstance(row, dict) or not ({"case", "terms", "sub_index"} & set(row)):
-                report.error("SMR_CONFIGURATIONS", f"configurations row {i} has an unknown form [P10]", **where)
-                break
+    rows = _check_configurations(grp, report, name, where, {"case", "terms", "sub_index"})
     for sub, qname, q in _quantity_groups(grp):
-        values = _check_quantity(qname, q, report, name, entities, envelope=True)
-        gov = q.get("governing")
-        if not isinstance(gov, h5py.Dataset):
-            report.error("SMR_GOVERNING", "envelope quantity has no 'governing' dataset [R5]", file=name, path=q.name)
-            continue
-        _check_dataset_storage(gov, report, name, integer=True)
-        if values is not None and gov.shape != values.shape:
-            report.error("SMR_GOVERNING", f"'governing' {gov.shape} differs from 'values' {values.shape}", file=name, path=gov.name)
-        elif rows is not None and gov.size and gov.size <= 5_000_000:
-            g = gov[()]
-            if g.min() < 0 or g.max() >= rows:
-                report.error(
-                    "SMR_GOVERNING",
-                    f"'governing' points outside the {rows} configurations rows",
-                    file=name,
-                    path=gov.name,
-                )
+        _check_extreme_quantity(qname, q, report, name, entities, rows)
+
+
+def _check_configurations(grp, report, name, where, keys):
+    """`configurations`: one-dimensional JSON text, each row an object with one of `keys` [P10, P13, TR8]."""
+    conf = grp.get("configurations")
+    if not isinstance(conf, h5py.Dataset):
+        report.error("SMR_CONFIGURATIONS", "no 'configurations' dataset [P10]", **where)
+        return None
+    if conf.ndim != 1:
+        report.error("SMR_CONFIGURATIONS", "'configurations' is not one-dimensional [P13]", **where)
+        return None
+    for i, text in enumerate(conf[()]):
+        try:
+            row = json.loads(_text(text))
+        except ValueError:
+            report.error("SMR_CONFIGURATIONS", f"configurations row {i} is not JSON text [P13]", **where)
+            break
+        if not isinstance(row, dict) or not (keys & set(row)):
+            report.error("SMR_CONFIGURATIONS", f"configurations row {i} has an unknown form [P10]", **where)
+            break
+    return conf.shape[0]
+
+
+def _check_extreme_quantity(qname, q, report, name, entities, rows):
+    """Maximum and minimum with `governing` [R5]; optional `accompanying` for traffic [TR8]."""
+    values = _check_quantity(qname, q, report, name, entities, envelope=True)
+    gov = q.get("governing")
+    if not isinstance(gov, h5py.Dataset):
+        report.error("SMR_GOVERNING", "extreme quantity has no 'governing' dataset [R5]", file=name, path=q.name)
+        return
+    _check_dataset_storage(gov, report, name, integer=True)
+    if values is not None and gov.shape != values.shape:
+        report.error("SMR_GOVERNING", f"'governing' {gov.shape} differs from 'values' {values.shape}", file=name, path=gov.name)
+    elif rows is not None and gov.size and gov.size <= 5_000_000:
+        g = gov[()]
+        if g.min() < 0 or g.max() >= rows:
+            report.error(
+                "SMR_GOVERNING",
+                f"'governing' points outside the {rows} configurations rows",
+                file=name,
+                path=gov.name,
+            )
+    acc = q.get("accompanying")
+    if isinstance(acc, h5py.Dataset) and values is not None and acc.shape[:-1] != values.shape:
+        report.error("SMR_SHAPE", f"'accompanying' {acc.shape} does not match 'values' {values.shape} x components [TR8]",
+                     file=name, path=acc.name)

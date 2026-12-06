@@ -483,6 +483,19 @@
             ]
           }
         },
+        "cable": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AnalysisElement/properties/cable"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "releases_i": {
           "type": "array",
           "items": {
@@ -941,6 +954,11 @@
                   "required": [
                     "releases_j"
                   ]
+                },
+                {
+                  "required": [
+                    "cable"
+                  ]
                 }
               ]
             }
@@ -1237,6 +1255,9 @@
           },
           "minItems": 2,
           "maxItems": 2
+        },
+        "cable": {
+          "$ref": "beams.schema.json#/$defs/Cable"
         },
         "releases_i": {
           "$ref": "#/$defs/SimpleRelease"

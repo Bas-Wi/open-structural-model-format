@@ -263,7 +263,8 @@ class Validator:
                 )
 
     def _check_external(self, path: Path, manifest: dict, model: m.Model, report: Report, name: str) -> None:
-        base = path.parent if path.is_file() else path
+        # G17: relative to the folder that holds the package (the .smf file or the unpacked folder)
+        base = path.parent
         case_file: dict[str, str] = {}
         for entry in manifest.get("external") or []:
             if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):

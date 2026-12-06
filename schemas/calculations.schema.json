@@ -428,6 +428,118 @@
             ]
           },
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "influence"
+            },
+            "load_plane": {
+              "$ref": "core.schema.json#/$defs/Uuid"
+            },
+            "load_points": {
+              "$ref": "#/$defs/LoadPoints"
+            },
+            "direction": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "quantities": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "node_displacement",
+                  "node_reaction",
+                  "beam_force",
+                  "spring_force",
+                  "spring_deformation",
+                  "shell_force",
+                  "shell_stress",
+                  "solid_stress",
+                  "solid_strain",
+                  "coupling_force"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "list": {
+              "$ref": "core.schema.json#/$defs/Uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "load_plane",
+            "load_points"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "traffic"
+            },
+            "carriageways": {
+              "type": "array",
+              "items": {
+                "$ref": "core.schema.json#/$defs/Uuid"
+              },
+              "minItems": 1
+            },
+            "load_model": {
+              "$ref": "core.schema.json#/$defs/Uuid"
+            },
+            "spacing": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2,
+              "default": [
+                1.0,
+                0.5
+              ]
+            },
+            "quantities": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "node_displacement",
+                  "node_reaction",
+                  "beam_force",
+                  "spring_force",
+                  "spring_deformation",
+                  "shell_force",
+                  "shell_stress",
+                  "solid_stress",
+                  "solid_strain",
+                  "coupling_force"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "list": {
+              "$ref": "core.schema.json#/$defs/Uuid"
+            },
+            "influence_case": {
+              "$ref": "core.schema.json#/$defs/Uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "carriageways",
+            "load_model"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -1415,6 +1527,94 @@
           }
         }
       ],
+      "additionalProperties": false
+    },
+    "LoadPoints": {
+      "description": "Where the unit load acts [TR2].",
+      "type": "object",
+      "oneOf": [
+        {
+          "required": [
+            "points"
+          ]
+        },
+        {
+          "required": [
+            "line"
+          ]
+        },
+        {
+          "required": [
+            "carriageways"
+          ]
+        }
+      ],
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "minItems": 1
+        },
+        "line": {
+          "type": "object",
+          "properties": {
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2
+            },
+            "spacing": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "points",
+            "spacing"
+          ],
+          "additionalProperties": false
+        },
+        "carriageways": {
+          "type": "object",
+          "properties": {
+            "carriageways": {
+              "type": "array",
+              "items": {
+                "$ref": "core.schema.json#/$defs/Uuid"
+              },
+              "minItems": 1
+            },
+            "spacing": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "required": [
+            "carriageways",
+            "spacing"
+          ],
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": false
     }
   }

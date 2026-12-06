@@ -22,6 +22,7 @@ PER_TYPE_NUMBERED = {
     "SpringProperty", "GroundSpringProperty", "SpringCurve", "Mass", "Loadcase",
     "AnalysisModel", "LoadPlane", "StructuralState", "AnalysisTask", "AnalysisCase",
     "Combination", "Envelope", "ScaledModes", "Imperfection", "DesignCheck", "List",
+    "Carriageway", "Vehicle", "TrafficLoadModel",
 }
 ANALYSIS_NUMBERED = {"AnalysisNode", "AnalysisElement", "AnalysisCoupling", "AnalysisMass"}
 PROPERTY_TYPES = {
@@ -76,6 +77,10 @@ REF_TYPES = {
     "envelope": {"Envelope"},
     "scaled_modes": {"ScaledModes"},
     "imperfections": {"Imperfection"},
+    "carriageways": {"Carriageway"},
+    "vehicle": {"Vehicle"},
+    "load_model": {"TrafficLoadModel"},
+    "influence_case": {"AnalysisCase"},
 }
 
 # In an Analysis Model file, these refer to analysis nodes and elements [analysis-model.md 7].
@@ -481,7 +486,7 @@ def check_analysis_model(model: Model, report: Report) -> None:
             report.error("ANALYSIS_KEY_SHAPE", f"'dofs' is only for spring2, not {shape}", **where)
         if "factor" in d and shape not in ("spring2", "ground_spring1"):
             report.error("ANALYSIS_KEY_SHAPE", f"'factor' is only for spring2 and ground_spring1, not {shape}", **where)
-        for key in ("positions", "releases_i", "releases_j"):
+        for key in ("positions", "releases_i", "releases_j", "cable"):
             if key in d and shape != "beam2":
                 report.error("ANALYSIS_KEY_SHAPE", f"'{key}' is only for beam2, not {shape}", **where)
         if "thickness" in d:

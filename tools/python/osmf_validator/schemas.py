@@ -28,6 +28,7 @@ DOMAIN_SCHEMAS = {
         "free-loads",
         "structural-states",
         "prestress",
+        "traffic",
     ],
     "geometry": ["geometry"],
     "calculations": ["calculations"],

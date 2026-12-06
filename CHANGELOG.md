@@ -12,12 +12,28 @@ Combinations and Envelopes).
 
 ### Breaking
 
+- Springs: the DOF behaviour `lockup` with `travel_pos` and `travel_neg` is
+  removed; it had the same relation as `gap` [K14] (#43). Replace
+  `"behaviour": "lockup"` by `"gap"` and rename `travel_pos`/`travel_neg` to
+  `gap_pos`/`gap_neg`.
+
 - Sections: `rectangular_hollow` has `t_w` (webs) and `t_f` (flanges), both
   required, in place of `t` [M19]. Rename `t` to `t_w` and add `t_f` with the
   same value in existing files.
 
 ### Specification and schemas
 
+- Influence and traffic (#36): Analysis Types `influence` (unit load on a Load
+  Plane at points, along a line or on a grid; results with a load-point axis)
+  and `traffic` (most unfavourable placement of a Traffic Load Model, stored as
+  extremes). New objects Carriageway, Vehicle and Traffic Load Model in
+  `structural/model.json`; LM1 and LM2 are data [TR1–TR9]. New document
+  `specification/traffic.md` and schema `traffic.schema.json`.
+- Beams: element type `cable`, an elastic catenary with sag, and a Beam
+  `cable` with `unstressed_length` or `pretension` [B28, B29] (#37). Linear
+  calculations use the Ernst modulus; nonlinear ones the exact catenary. One
+  `beam2` per cable with a `cable` column [AM16], the delta `change_cable`
+  for shimming [T12] and the result quantity `cable_geometry` [P29].
 - Structural States: without a Structural Model, deltas act on analysis
   objects: `add` and `remove` on analysis elements and couplings, `replace`
   with `field` = `property` on an analysis element, and `change_support` on
@@ -52,6 +68,19 @@ Combinations and Envelopes).
   `x_axis`, solid elements `material_axes`, so that a mesh without Structural
   Model keeps the material axes of orthotropic and stiffness Shells [AM14]
   (#47).
+- Clarifications from the BridgeFEM solver: offsets, Section centroid and
+  `element_local` Beam forces are in the axes after the Section `rotation`
+  [B27] (#38); Section modifiers change the stiffness, not self-weight or mass
+  [M22] (#39); a `beam2` without release columns takes the Beam Property
+  releases at the ends that coincide with the source Beam [AM15] (#40); the
+  `.smr` root attribute names and the entity list layout (fixed 36-byte
+  NUL-padded text, any order, always read via `entity_index`) [P28] (#41);
+  `external[].path` is relative to the folder that holds the package, also
+  for an unpacked folder, with a recommended `.smr` name per Task [G17] (#42);
+  `elastic_plastic`
+  and `curve` have no history by default; `elastic_plastic` has an optional
+  `history` for unloading with k and a permanent deformation over steps,
+  stages and `initial_case` [K15] (#44).
 
 ### Tools
 ### Tools

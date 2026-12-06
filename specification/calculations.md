@@ -88,6 +88,8 @@ A linear calculation on the final State does not need `initial_case`. Its result
 | `linear_buckling` | §3.4 |
 | `staged` | §3.5 |
 | `response_spectrum` | §3.6 |
+| `influence` | [`traffic.md`](traffic.md) §1 [TR2] |
+| `traffic` | [`traffic.md`](traffic.md) §5 [TR8] |
 
 Time history and harmonic analysis are planned for later versions [R8, R26]. Creep and shrinkage are part of `staged` [R27].
 
@@ -95,11 +97,12 @@ Time history and harmonic analysis are planned for later versions [R8, R26]. Cre
 
 Every Case is calculated with its own loads. The structure is linear, except the DOF Behaviours of Springs, Ground Springs and `spring2` and `ground_spring1` elements that are not `free`, `fixed` or `linear` ([`springs.md`](springs.md) §4.1): the *nonlinear DOF behaviours*. They are iterated per Case [R32]:
 
-- Each nonlinear DOF behaviour follows its force–deformation relation on its total deformation, without history. For `elastic_plastic` this is the loading branch: k times the deformation, limited to the yield force or moment. The loads of the Case are applied at once, in one step.
+- Each nonlinear DOF behaviour follows its force–deformation relation on its total deformation, without history. For `elastic_plastic` this is the loading branch: k times the deformation, limited to the yield force or moment. An `elastic_plastic` with `history` starts from the plastic deformation of the state the Case starts from ([`springs.md`](springs.md) §4.1) [K15]. The loads of the Case are applied at once, in one step.
 - The solver iterates until every nonlinear DOF behaviour is on its relation. The convergence criterion is the application's.
 - The result is the same as that of `nonlinear_static` with `geometric` and `material` false and one load step (§3.2).
 - A Case with an `initial_case` (§2.1) starts from the state at the end of that Case; the deformation of a spring is then the total deformation.
 - When a nonlinear DOF behaviour does not act with its stiffness k in a Case, superposition does not hold for that Case. The effect of several loads together is then calculated as one Case with all those loads [R10], not as a Combination of Cases. The result file marks such a Case ([`results.md`](results.md) §2) and a Combination of it gives a `warning` (§4.2).
+- A cable acts as a straight bar with the Ernst modulus at the force of its reference state ([`beams.md`](beams.md) §3.5) [B28]. It is not a nonlinear DOF behaviour.
 - When the iteration does not converge, for example when the structure becomes a mechanism because all compression-only supports lift, the Case is stored with `completion` = `not_converged` ([`results.md`](results.md) §2).
 
 *Example:* a continuous beam on `compression_only` bearings where one end bearing lifts under traffic in span 2. The traffic Case gives no reaction at that bearing. Self-weight plus traffic is calculated as one Case with both Loadcases, so that the bearing may stay in contact.
@@ -116,6 +119,8 @@ Every Case is calculated with its own loads. The structure is linear, except the
 | `path_following` | Path Following | no | How the load is applied, §3.2.1. Without it, load control [R31]. |
 
 A Convergence object [R21] has `criterion` (`force`, `displacement` or `energy`) and `tolerance` (number > 0, relative). Without it, the application default applies.
+
+A cable is an exact elastic catenary in every nonlinear calculation, whatever `geometric` is ([`beams.md`](beams.md) §3.5) [B28].
 
 The nonlinear DOF behaviours of springs (§3.1) act in every static calculation, whatever `material` is. `material` concerns the Materials of Beams, Shells and Solids [R32].
 
@@ -169,7 +174,7 @@ Each mode is a sub-result of the Case [R6]. The `loads` of a modal Case are usua
 A nonlinear DOF behaviour of a spring (§3.1) acts in a modal Task with its tangent stiffness at the state the Task starts from [R33]:
 
 - With `initial_case`: the state at the end of that Case. A DOF beyond its yield force or moment, or not in contact, has tangent stiffness 0.
-- Without it: the tangent stiffness at zero deformation. Where the relation has a kink at zero, the larger of the two slopes applies. So `compression_only`, `tension_only` and `elastic_plastic` act with k, a `gap` or `lockup` with a non-zero gap or travel on both sides acts with 0, and one with 0 on one side acts with k. A `curve` acts with the larger slope of its two segments at zero.
+- Without it: the tangent stiffness at zero deformation. Where the relation has a kink at zero, the larger of the two slopes applies. So `compression_only`, `tension_only` and `elastic_plastic` act with k, a `gap` with a non-zero gap on both sides acts with 0, and one with 0 on one side acts with k. A `curve` acts with the larger slope of its two segments at zero.
 
 A response spectrum Task uses the modes of its modal Case, and therefore the same stiffness.
 
@@ -269,7 +274,8 @@ Rules:
 - In a range, f_min ≤ f_max (`error` otherwise).
 - `either` and `all` may be nested in each other to any depth.
 - A Combination MUST NOT reference itself, directly or through nesting (`error`).
-- A Case with sub-results, such as a modal Case, MUST NOT be a term (`error`) [R24]. Mode shapes enter a Combination through Scaled Modes [R18].
+- A Case with sub-results, such as a modal Case, MUST NOT be a term (`error`) [R24].
+- An `influence` Case MUST NOT be a term or an Envelope member (`error`). A `traffic` Case acts as an `either` of its maximum and its minimum ([`traffic.md`](traffic.md) §5.1) [TR8]. Mode shapes enter a Combination through Scaled Modes [R18].
 
 *Example*, with Case names in place of UUIDs for readability: "A1 × 1.35 or 1.0; then either traffic leading with temperature accompanying, or temperature leading with traffic accompanying":
 

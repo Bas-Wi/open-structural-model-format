@@ -114,6 +114,9 @@ an earlier one, the entry states what it replaces.
 | B24 | A release value per DOF is `connected`, `released` or a DOF Behaviour as for Springs (K4, K10): a spring or nonlinear hinge between Node and member end, deformation member end minus Node in Beam axes. The Analysis Model generates a zero-length `spring2` with `dofs` and `source` to the Beam. Refines B11 and B20. | Agreed |
 | B25 | The local axes of B7 in formulas: y = (Z × x)/‖Z × x‖; for ‖Z × x‖ < 1e-6 (vertical) y = +Y; z = x × y. A beam along +X has y = +Y, z = +Z; a column with x = +Z has y = +Y, z = −X. Same as GSA. *Refines B7.* | Agreed |
 | B26 | Beam Loads and self-weight act on the member axis: the line between the member ends, node + offset [B10]. A program that applies them on the node line needs an extra moment. *Refines B10.* | Agreed |
+| B27 | Offsets, the Section centroid and shear centre, and `beam_force` with `element_local` are in the local y and z after the Section `rotation`, as in GSA. *Refines B10 and P5.* (Issue #38.) | Agreed |
+| B28 | Element type `cable`: an elastic catenary between I and J with E·A, tension-only, sag under its own weight, no releases or offsets, one analysis element. Linear calculations use a straight bar with the Ernst modulus at the mean tension T0 of the reference state (cable alone between the Node positions under its own weight), in tension and compression, without T0 as a load; with an `initial_case`, the tangent of the catenary. Nonlinear calculations use the exact catenary with L0 from λ = 0, whatever `geometric` is. Loads: self-weight, uniform Beam Line Loads, `dt` and `ex` as a change of L0, `n` of a Beam Initial Force Load in linear calculations only. (Issue #37.) | Agreed |
+| B29 | A cable Beam has an optional `cable` with exactly one of `unstressed_length` (m) or `pretension` (N, mean of the tensions at I and J in the reference state); without it L0 is the chord length. The cable is a Beam, not a separate object type. (Issue #37.) | Agreed |
 
 ## 7. Materials and libraries
 
@@ -140,6 +143,7 @@ an earlier one, the entry states what it replaces.
 | M19 | `rectangular_hollow` has `t_w` (the two webs, parallel to z) and `t_f` (the two flanges, parallel to y), both required, in place of `t`. *Refines M13. Breaking: `t` is renamed.* | Agreed |
 | M20 | `t_section` has its flange at +z (top); the new kind `t_section_inverted` has it at −z, with the same dimensions. *Refines M13.* | Agreed |
 | M21 | A geometry Section may have `lines`: centre-line segments with a thickness, optional `material` and `active_from`. They are thin-walled: A, centroid and I are the sum over the segments (L·t), so overlaps at joints count twice; J follows from the open branches (Σ L·t³/3) and the closed cells (Bredt) of the line network. `lines` may be combined with `parts`. *Refines M14.* | Agreed |
+| M22 | Section `modifiers` change the stiffness only; self-weight and mass follow from the unmodified area. *Refines M18.* (Issue #39.) | Agreed |
 
 ## 8. Mass
 
@@ -168,6 +172,8 @@ an earlier one, the entry states what it replaces.
 | K11 | Gap, travel and yield parameters are magnitudes (≥ 0); the sign follows from the name. | Agreed |
 | K12 | Compression is negative deformation: `compression_only` acts when the deformation is negative, `tension_only` when it is positive. | Agreed |
 | K13 | A Spring Curve has a required `kind`: `force_displacement` or `moment_rotation`; using it on the wrong kind of DOF is an error. | Agreed |
+| K14 | The `lockup` behaviour (and `travel_pos`/`travel_neg`) is removed: it had the same relation as `gap`, which now covers a free travel too. `lockup` is invalid; a reader may read it as `gap`, with a warning. Speed-dependent lock-up belongs in an extension. *Replaces Lockup in K4 and K10.* (Issue #43.) | Agreed |
+| K15 | By default `elastic_plastic` and `curve` have no history: unloading follows the same line, also over steps, stages and `initial_case`. `elastic_plastic` has an optional `history` (default false): elastic–perfectly plastic with a plastic deformation that remains after unloading with k and is carried over load steps, stages and `initial_case`. *Refines K4, K5 and R32.* (Issue #44.) | Agreed |
 
 ## 10. Constraints
 
@@ -254,6 +260,7 @@ an earlier one, the entry states what it replaces.
 | T9 | A Load or Mass on an object that does not exist or is not active in the State is skipped with an `info`, not a `warning`. | Agreed |
 | T10 | `replace` is allowed only on reference fields: Beam `beam_property`, Shell `shell_property`, Solid `solid_property`, Spring `spring_property`, Ground Spring `ground_spring_property`, Beam Property `material`, `section_i`, `section_j`, Shell and Solid Property `material`. The new value has the same type as the old. *Refines T3.* | Agreed |
 | T11 | Without a Structural Model, a Structural State may have deltas on analysis objects: `add` and `remove` on analysis elements and couplings, `replace` with `field` `property` on an analysis element, and `change_support` on an analysis node. All analysis objects of a State and its ancestors belong to one Analysis Model; a Task on another Analysis Model may not use it. Deltas on Structural Model elements or Nodes and on analysis objects are not mixed in one package. *Refines T1, T3, T7, T10 and AM1.* | Agreed |
+| T12 | Delta `change_cable` on a cable Beam (or a `beam2` cable element) with `cable`: a Cable object or `length_change` (m, added to the L0 of the parent State). A `pretension` uses the reference state, not a target force in the structure; tuning to a target force is done by the application. (Issue #37.) | Agreed |
 
 ## 14. Calculations: Tasks, Cases, Combinations
 
@@ -325,6 +332,8 @@ an earlier one, the entry states what it replaces.
 | P25 | Result quantity `coupling_force` (`fx fy fz mx my mz`, global axes, location `node` on the `target_node` of an AnalysisCoupling): the force and moment that the coupling exerts on the target node. Entities are the couplings. | Agreed |
 | P26 | A static Case group has `completion` (`complete`, `limit_point`, `incomplete`, `not_converged`), required for `nonlinear_static` and for linear Cases with nonlinear springs; `nonlinear_static` also has `load_factor` (λ of the stored results) and `max_load_factor` (required with `limit_point`). When λ = 1 is not reached, the last converged step is stored. With a control DOF, an optional `path` dataset (λ, control displacement) per step. Missing attributes: a reader takes `complete` and 1, with a `warning`. (Issue #45.) | Agreed |
 | P27 | Optional Case attribute `springs_nonlinear` (0 or 1): 1 when a nonlinear spring DOF does not act with its k in the result, so superposition does not hold. (Issue #46.) | Agreed |
+| P28 | The root attributes of a `.smr` are `format_version`, `project`, `file`, `generator` and `created`. An entity list is one dataset `entities/<UUID>` of fixed-length 36-byte NUL-padded text; its order is the writer's and is always read through `entity_index`. *Refines G4 and P2.* (Issue #41.) | Agreed |
+| P29 | Optional result quantity `cable_geometry` (`sag length`, location `element`) for cable elements: largest distance between the cable and its chord, and stretched length, in m. (Issue #37.) | Agreed |
 
 ## 16. Files, serialization and versioning
 
@@ -347,6 +356,7 @@ an earlier one, the entry states what it replaces.
 | G14 | The Project Core may hold a `georeference`: EPSG code, optional vertical EPSG code, the position of the local origin and a rotation about Z from east. Calculation stays in local coordinates. | Agreed |
 | G15 | Every file in the `.smf` ZIP is compressed with Deflate. Writers should write compact JSON without indentation; readers accept any whitespace. | Agreed |
 | G16 | In an Analysis Model file, `analysis_nodes` and `analysis_elements` are tables: one array (column) per property, row *k* made of entry *k* of each column, no `type` column, `null` for a property a row does not have. All references stay UUIDs, including the `nodes` of an analysis element. Couplings, masses and Loads stay arrays of objects. *Refines G13.* | Agreed |
+| G17 | `external[].path` is relative to the folder that holds the package (for an unpacked package the parent of its folder), so it stays the same after packing. Recommended result file name: `<package>_task<number>.smr`. *Refines G12.* (Issue #42.) | Agreed |
 
 ## 17. Shells
 
@@ -398,6 +408,8 @@ an earlier one, the entry states what it replaces.
 | AM12 | In an Analysis Model without Structural Model, the stored `x_axis` and `y_axis` are authoritative and may be the axes of the source program, also when they differ from B25; offsets, releases, loads and results are in these axes, and a Section rotation is then usually 0. The rules for converting axes in the importer guide apply only to import as a Structural Model. *Refines AM4.* | Agreed |
 | AM13 | A package without Structural Model may hold Load Planes and Free Loads in `structural/model.json`. The analysis Loads distributed from a Free Load have `source` to it [AM5, F6]; the generation names the algorithm. *Refines AM2.* | Agreed |
 | AM14 | Shell analysis elements may have `material_angle` (degrees about local z from the stored `x_axis` to material axis 1); solid analysis elements may have `material_axes` (Orientation). Generation fills them from the Shell or Solid; a solver uses them without following `source`. Missing: axis 1 along `x_axis`, or global axes for solids. *Refines M17 and AM4.* (Issue #47.) | Agreed |
+| AM15 | The `releases_i`/`releases_j` columns are authoritative; without a value, the Beam Property releases apply at the ends that coincide with the source Beam ends (by `positions`; without `positions` or `source` both ends). *Refines AM8.* (Issue #40.) | Agreed |
+| AM16 | A cable Beam is exactly one `beam2`; a Node on it other than its ends is an error. The `beam2` has a `cable` column, copied from the Beam. (Issue #37.) | Agreed |
 
 ## 20. Geometry Model
 
@@ -412,3 +424,17 @@ an earlier one, the entry states what it replaces.
 | # | Decision | Status |
 |---|----------|--------|
 | PT1 | A Tendon is an element in the core: path (global points, or points in a Beam or Shell with eccentricities), prestressing steel Material, area, jacking force, jacking end (`start`, `end`, `both`), friction μ, wobble k and anchor slip. Short-term losses follow from these. Creep, shrinkage and relaxation losses are in an extension. A Tendon is stressed in the State where it is added. | Agreed |
+
+## 22. Influence and traffic
+
+| # | Decision | Status |
+|---|----------|--------|
+| TR1 | Traffic is in the core, in a form that does not depend on a design code: Carriageways with lanes, Vehicles with wheel loads, and Traffic Load Models with loads per lane number. Code values (LM1, LM2, α factors) are data. (Issue #36.) | Agreed |
+| TR2 | Analysis Type `influence`: a unit load of 1 N on a Load Plane at load points (`points`, a `line` with spacing, or a grid on `carriageways`), direction default along gravity, `quantities` and an optional List. Linear, springs with k, no `initial_case`, exactly one Case. | Agreed |
+| TR3 | An `influence` Case group holds `load_points` (n × 3) and the attributes `unit_load` and `direction`; quantity `values` have a leading load-point axis. | Agreed |
+| TR4 | Carriageway in `structural/model.json`: Load Plane, axis polyline in the direction of travel, symmetric `width`, optional physical `lanes` (offset, width, `loaded`, `direction`); offsets positive to the left. | Agreed |
+| TR5 | Vehicle: axles with a position along the direction of travel and wheels with offset, load (N, along gravity) and optional contact area. | Agreed |
+| TR6 | Traffic Load Model: `placement` `lanes` (Lane Load = Vehicle and/or udl per lane number, last entry for further lanes, `remaining_udl`) or `anywhere` (one Vehicle anywhere, for LM2). | Agreed |
+| TR7 | Notional lanes when a Carriageway has no `lanes`: rule `en_1991_2` (default, Table 4.1) or `fixed` with a lane width; lane numbering and position most unfavourable per result; Vehicles on the lane centre line; udl only where unfavourable. | Agreed |
+| TR8 | Analysis Type `traffic`: Carriageways, Traffic Load Model, influence grid `spacing`, optional `influence_case`. Its Case group holds extremes as an Envelope (values, governing, optional accompanying, `configurations` with lanes and vehicle positions). In a Combination it acts as an `either` of its maximum and minimum. | Agreed |
+| TR9 | Fatigue with vehicle crossings, lane directions for traffic flows and dynamic amplification are outside this version. | Agreed |
