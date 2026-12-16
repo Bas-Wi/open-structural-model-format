@@ -18,6 +18,7 @@ dependencies = [
 test = ["pytest>=7"]
 solver = ["scipy>=1.10"]
 ifc = ["ifcopenshell>=0.8"]
+report = ["reportlab>=4"]
 
 [project.scripts]
 osmf-validate = "osmf_validator.cli:main"
