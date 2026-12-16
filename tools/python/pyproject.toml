@@ -16,12 +16,15 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+solver = ["scipy>=1.10"]
 
 [project.scripts]
 osmf-validate = "osmf_validator.cli:main"
+osmf-solve = "osmf_solver.cli:main"
+osmf-compare = "osmf_solver.compare:main"
 
 [tool.setuptools]
-packages = ["osmf_validator"]
+packages = ["osmf_validator", "osmf_solver"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
