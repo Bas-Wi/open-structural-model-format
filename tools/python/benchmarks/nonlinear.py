@@ -10,7 +10,7 @@ from osmf_solver.builder import Builder
 from .common import Grid, Run, result
 from .solids import _surface
 
-LD = {"extensions": {"osmf_solver": {"geometric_theory": "large_displacement"}}}
+LD = {"solver": {"geometric_theory": "large_displacement"}}
 MATTIASSON = "Mattiasson (1981), elliptic integral solution of the elastica"
 
 

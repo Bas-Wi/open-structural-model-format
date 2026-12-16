@@ -59,7 +59,7 @@ class Solid:
         prop = pkg.obj(row["property"])
         mobj = pkg.obj(prop["material"])
         mat = mobj["properties"]
-        fy = (mat.get("strength") or {}).get("f_y")
+        fy = (mobj.get("strength") or {}).get("f_y")
         self.plastic = None if fy is None else dict(
             f_y=fy, hardening=((mobj.get("extensions") or {}).get("osmf_solver") or {}).get("hardening_modulus", 0.0))
         if mat.get("orthotropic") or row.get("material_axes"):

@@ -74,6 +74,9 @@ TEXT = OrderedDict([
     ("nafems_fv52", ("dynamics", "NAFEMS FV52: dikke plaat van volume-elementen", "Met drie starre bewegingen. Vergeleken met de NAFEMS-waarden en, op precies hetzelfde net, met de gepubliceerde uitkomsten van Altair OptiStruct.")),
     ("nafems_deep_beam", ("dynamics", "NAFEMS gedwongen trillingen, test 5: diepe ligger", "Eigenfrequentie, statische doorbuiging, stapbelasting (Newmark) en harmonische belasting bij resonantie met 2 % demping.")),
     ("sdof_and_spectrum", ("dynamics", "Responsspectrum van een raamwerk met twee verdiepingen", "SRSS, CQC en absolute som tegen een onafhankelijke handberekening.")),
+    ("tendon_losses", ("concrete", "Voorspankracht langs een kabel", "Wrijving en wobble langs een parabolische kabel, en ankerslip, volgens de formule uit de OSMF-specificatie voor Tendons.")),
+    ("prestressed_beam", ("concrete", "Voorgespannen ligger met parabolische kabel", "De krachten van de kabel op de ligger (ankerkrachten en omlenkkrachten) als knooplasten. De opbuiging moet die van de evenwichtsbelasting 8·P·f/L² zijn.")),
+    ("shrinkage_table", ("concrete", "Krimp volgens EN 1992-1-1", "De nominale uitdrogingskrimp uit bijlage B.2 tegen alle waarden van tabel 3.2.")),
 ])
 
 CHAPTERS = OrderedDict([
@@ -82,6 +85,7 @@ CHAPTERS = OrderedDict([
     ("shells", ("Schaalelementen", "Elementen tri3, tri6, quad4, quad8 en quad9: vlakke schalen met MITC-dwarskracht en een boorstijfheid.")),
     ("nonlinear", ("Geometrisch niet-lineair", "Grote verplaatsingen en rotaties met kleine rekken. Staven en schalen rekenen corotationeel met hun lineaire elementstijfheid; volume-elementen met de totale Lagrange-formulering (Green-Lagrange rek). Lastcontrole, verplaatsingscontrole en booglengtemethode.")),
     ("plastic", ("Fysisch niet-lineair", "Von Mises-plasticiteit met isotrope versteviging voor volume-elementen, met consistente raakstijfheid. Staven en schalen blijven elastisch.")),
+    ("concrete", ("Beton: voorspanning, kruip en krimp", "Dit zijn bouwstenen, nog geen analysetype: de kracht langs een voorspankabel met wrijving en ankerslip, de krachten van de kabel op de constructie, en de kruip- en krimpfuncties van EN 1992-1-1:2004. De kruipcoëfficiënt is gebouwd volgens bijlage B.1 maar heeft nog geen onafhankelijke controlewaarde. De gefaseerde berekening die deze functies gebruikt, bestaat nog niet.")),
     ("dynamics", ("Dynamica", "Eigenfrequenties met consistente massamatrix, responsspectrum volgens de OSMF-specificatie, tijdsintegratie (Newmark) en harmonische respons. De laatste twee zitten nog niet in het formaat en zijn alleen via Python aan te roepen.")),
 ])
 
@@ -293,7 +297,7 @@ def build(bench, out, gsa=None, bridge=None, extra=None):
 
 
 LIMITS = [
-    "Fysisch niet-lineair is alleen voor volume-elementen gebouwd (Von Mises). Staven en schalen blijven elastisch; beton (scheuren, wapening), voorspanning, kruip en krimp zitten nog niet in de rekenkern.",
+    "Fysisch niet-lineair is alleen voor volume-elementen gebouwd (Von Mises). Staven en schalen blijven elastisch; beton met scheuren en wapening zit nog niet in de rekenkern. Voor voorspanning, kruip en krimp zijn er losse functies, geen gefaseerde berekening.",
     "Contact is knoop-op-knoop met veren. Vlak-op-vlak contact met wrijving en glijden bestaat nog niet, ook niet in het formaat.",
     "Bij grote verplaatsingen houden koppelingen en veren hun lineaire vorm, en belastingen houden hun richting (geen volgende belasting).",
     "Gefaseerd rekenen, invloedslijnen en verkeer, kabels als kettinglijn, orthotrope materialen en het element pyramid5 worden nog overgeslagen met een melding.",
@@ -322,6 +326,7 @@ SOURCES = [
     "Hill, R. (1950). The Mathematical Theory of Plasticity. Oxford.",
     "de Souza Neto, E.A., Perić, D., Owen, D.R.J. (2008). Computational Methods for Plasticity. Wiley.",
     "Altair OptiStruct Verification Problems, OS-V: 0455 Simply-Supported Solid Square Plate (help.altair.com).",
+    "EN 1992-1-1:2004. Eurocode 2: Ontwerp en berekening van betonconstructies, deel 1-1. Paragraaf 3.1.4, tabel 3.2 en bijlage B.",
     "Oasys GSA: referentieresultaten bij de dertig 2D-modellen en het boogbrugmodel uit de proefimports van dit project.",
 ]
 

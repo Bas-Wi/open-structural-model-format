@@ -313,7 +313,7 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))
                 continue
             sys = System(tpkg, am, offsets=off, warn=w)
-            consistent = ((at.get("extensions") or {}).get("osmf_solver") or {}).get("mass_formulation", "consistent") != "lumped"
+            consistent = ((t.get("extensions") or {}).get("osmf_solver") or {}).get("mass_formulation", "consistent") != "lumped"
             res = []
             for cid in t.get("cases", []):
                 case = cases[cid]
@@ -325,7 +325,7 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         b.active = True
                     sys.invalidate()
                     pf = at.get("path_following") or {}
-                    ext = (at.get("extensions") or {}).get("osmf_solver") or {}
+                    ext = (t.get("extensions") or {}).get("osmf_solver") or {}
                     theory = ext.get("geometric_theory")
                     stepped = kind == "nonlinear_static" and (
                         at.get("material") or pf.get("method", "load") != "load" or at.get("load_steps", 1) > 1

@@ -7,9 +7,9 @@ import time
 
 
 def collect(names=None):
-    from . import contact, dynamics, frames, nonlinear, shells, solids  # noqa: F401
+    from . import concrete, contact, dynamics, frames, nonlinear, shells, solids  # noqa: F401
     rows = []
-    for mod in (frames, solids, contact, shells, nonlinear, dynamics):
+    for mod in (frames, solids, contact, shells, nonlinear, dynamics, concrete):
         for fn in getattr(mod, "BENCHMARKS", []):
             if names and not any(n in fn.__name__ for n in names):
                 continue

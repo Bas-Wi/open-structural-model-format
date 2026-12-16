@@ -8,6 +8,8 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+
+import numpy as np
 import uuid
 import zipfile
 from pathlib import Path
@@ -51,11 +53,12 @@ class Builder:
         p = {"elastic_modulus": E, "poisson_ratio": nu, "density": density}
         if alpha is not None:
             p["thermal_expansion"] = alpha
-        if f_y is not None:
-            p["strength"] = {"f_y": f_y}
         keys = {}
+        if f_y is not None:
+            keys["strength"] = {"f_y": f_y}
         if hardening is not None:
             keys["extensions"] = {"osmf_solver": {"hardening_modulus": hardening}}
+            self.uses_extension = True
         return self._obj("materials", "Material", name=name, general={"category": category}, properties=p, **keys)
 
     def section(self, name="Section", **props):
@@ -127,15 +130,40 @@ class Builder:
         return self._obj("analysis_cases", "AnalysisCase", store=self.calc, name=name,
                          loads=[{"loadcase": lc, "factor": f} for lc, f in loads.items()], status="not_run")
 
-    def task(self, kind, cases, name=None, imperfections=None, **settings):
+    def task(self, kind, cases, name=None, imperfections=None, solver=None, **settings):
+        """`solver` holds settings of osmf-solve, stored as the Task extension `osmf_solver`."""
+        keys = {}
+        if solver:
+            keys["extensions"] = {"osmf_solver": dict(solver)}
+            self.uses_extension = True
         return self._obj("analysis_tasks", "AnalysisTask", store=self.calc, name=name or kind, analysis_model=self.am["id"],
-                         analysis_type=dict(kind=kind, **settings), cases=list(cases), imperfections=imperfections)
+                         analysis_type=dict(kind=kind, **settings), cases=list(cases), imperfections=imperfections, **keys)
 
     def imperfection(self, kind, name=None, **keys):
         return self._obj("imperfections", "Imperfection", store=self.calc, name=name or kind, kind=kind, **keys)
 
     # ----------------------------------------------------------------- write
+    def _axes(self):
+        """Writes the local axes that the Analysis Model requires on beams, springs and shells [AM4]."""
+        from .fem import default_axes
+        from .shells import shell_axes
+        pos = {i: np.array(p, float) for i, p in zip(self.nodes["id"], self.nodes["position"])}
+        for e in self.elements:
+            if "x_axis" in e or e["shape"] in ("tet4", "tet10", "hex8", "hex20", "wedge6", "wedge15", "pyramid5"):
+                continue
+            X = np.array([pos[n] for n in e["nodes"]])
+            if e["shape"] == "beam2":
+                rot = next((p.get("rotation", 0.0) for p in self.structural.get("beam_properties", []) if p["id"] == e.get("property")), 0.0)
+                ax = default_axes(X[1] - X[0], rot)
+            elif e["shape"] in ("spring2", "ground_spring1"):
+                d = X[1] - X[0] if len(X) > 1 else np.zeros(3)
+                ax = default_axes(d) if np.linalg.norm(d) > 1e-9 else np.eye(3)
+            else:
+                ax = shell_axes(X, {})
+            e["x_axis"], e["y_axis"] = [float(v) for v in ax[0]], [float(v) for v in ax[1]]
+
     def files(self):
+        self._axes()
         cols = sorted({k for e in self.elements for k in e}, key=lambda k: (k not in ("id", "number", "shape", "nodes", "property"), k))
         table = {c: [e.get(c) for e in self.elements] for c in ["id", "number", "shape", "nodes"] + [c for c in cols if c not in ("id", "number", "shape", "nodes")]}
         nodes = dict(self.nodes)
@@ -157,6 +185,7 @@ class Builder:
         path = Path(path)
         files = self.files()
         manifest = {"format_version": "0.9.0", "project": self.project["id"], "generator": self.generator,
+                    **({"extensions": {"osmf_solver": {"version": "0.1", "required": False}}} if getattr(self, "uses_extension", False) else {}),
                     "created": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00"),
                     "files": [{"path": p, "domain": d, "sha256": hashlib.sha256(b).hexdigest()} for p, (d, b) in files.items()]}
         path.parent.mkdir(parents=True, exist_ok=True)
