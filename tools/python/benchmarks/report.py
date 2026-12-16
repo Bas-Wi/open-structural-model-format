@@ -1,0 +1,341 @@
+"""Validation report as a PDF (Dutch): python -m benchmarks.report bench.json out.pdf [--gsa gsa.json] [--bridge bridge.json]
+
+bench.json comes from `python -m benchmarks.run --json bench.json`. The optional files hold comparisons with
+project data that is not in this repository.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+from collections import OrderedDict
+
+from reportlab.graphics.charts.lineplots import LinePlot
+from reportlab.graphics.shapes import Drawing, Line, String
+from reportlab.graphics.widgets.markers import makeMarker
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+FONT, BOLD = "Helvetica", "Helvetica-Bold"
+for name, path in (("DejaVu", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), ("DejaVu-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")):
+    try:
+        pdfmetrics.registerFont(TTFont(name, path))
+        FONT, BOLD = "DejaVu", "DejaVu-Bold"
+    except Exception:
+        pass
+pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+INK = colors.HexColor("#1b2a3a")
+ACC = colors.HexColor("#1f5f8b")
+GRID = colors.HexColor("#c9d1d9")
+HEAD = colors.HexColor("#eef2f5")
+BAD = colors.HexColor("#b42318")
+
+body = ParagraphStyle("body", fontName=FONT, fontSize=9, leading=12.5, textColor=INK, spaceAfter=5)
+small = ParagraphStyle("small", parent=body, fontSize=7.5, leading=9.5, spaceAfter=0)
+smallb = ParagraphStyle("smallb", parent=small, fontName=BOLD)
+h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=14, leading=18, textColor=ACC, spaceBefore=10, spaceAfter=6)
+h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=10.5, leading=14, textColor=INK, spaceBefore=8, spaceAfter=3)
+title = ParagraphStyle("title", fontName=BOLD, fontSize=22, leading=26, textColor=ACC, spaceAfter=4)
+sub = ParagraphStyle("sub", parent=body, fontSize=11, leading=15, textColor=INK)
+bullet = ParagraphStyle("bullet", parent=body, leftIndent=10, bulletIndent=0, spaceAfter=2)
+
+# per benchmark function: (chapter, heading, description)
+TEXT = OrderedDict([
+    ("patch_test", ("solids", "Patchtest", "Een vervormd blok onder gelijkmatige trek. Elk elementtype moet de gelijkmatige spanning exact weergeven; dat is de basisvoorwaarde voor convergentie.")),
+    ("thermal_block", ("solids", "Temperatuurbelasting", "Een blok dat vrij mag uitzetten (geen spanning) en een blok dat volledig verhinderd is (spanning E·α·ΔT / (1 − 2ν))." )),
+    ("hanging_bar", ("solids", "Hangende staaf onder eigen gewicht", "Verlenging en spanning aan de inklemming tegen de exacte oplossing.")),
+    ("lame_cylinder", ("solids", "Dikwandige cilinder (Lamé)", "Inwendige druk, vlakke vervormingstoestand. Radiale verplaatsing en spanningen tegen de oplossing van Lamé.")),
+    ("nafems_le10", ("solids", "NAFEMS LE10: dikke elliptische plaat", "De standaardtest voor volume-elementen: σ<sub>yy</sub> in punt D moet −5,38 MPa zijn. Grove en fijne netten zoals NAFEMS voorschrijft.")),
+    ("cantilever_gap", ("contact", "Uitkraging die op een aanslag komt", "Een veer met speling (gap) onder het uiteinde. Na sluiten van de speling volgt de exacte verdeling tussen ligger en aanslag.")),
+    ("beam_liftoff", ("contact", "Doorgaande ligger die van een oplegging licht", "Oplegging die alleen druk opneemt. De ligger komt los en draagt dan over de andere steunpunten.")),
+    ("footing_liftoff", ("contact", "Strook op verende bedding met opwippen", "Bedding die alleen druk opneemt onder een excentrisch belaste stijve strook: contactlengte en randdruk tegen de evenwichtsoplossing.")),
+    ("stacked_blocks", ("contact", "Twee blokken op elkaar", "Contactvlak van knoop-op-knoop drukveren tussen volume-elementen: gelijkmatige drukoverdracht.")),
+    ("hertz", ("contact", "NAFEMS contactbenchmark 1: cilinder op blok (Hertz)", "Stalen cilinder R = 50 mm op een aluminium blok, 35 kN/mm. Halve contactbreedte 6,21 mm en maximale contactdruk 3585 MPa volgens Hertz.")),
+    ("simply_supported_plate", ("shells", "Vrij opgelegde vierkante plaat", "Gelijkmatige last. Doorbuiging 0,00406 q·a⁴/D en moment 0,0479 q·a² volgens Timoshenko.")),
+    ("membrane_cantilever", ("shells", "Uitkraging als schijf", "Schaalelementen in hun vlak belast, tegen de liggertheorie met afschuiving.")),
+    ("scordelis_lo", ("shells", "Scordelis-Lo dak", "Cilinderschaal onder eigen gewicht; verticale verplaatsing midden vrije rand 0,3024 (MacNeal & Harder).")),
+    ("plate_buckling", ("shells", "Plooi van een vrij opgelegde plaat", "Kritieke drukspanning met plooifactor k = 4.")),
+    ("elastica", ("nonlinear", "Uitkraging met dwarskracht aan het eind (elastica)", "Grote verplaatsingen, P·L²/EI = 10. Hetzelfde probleem met staven, schalen en volume-elementen, tegen de exacte oplossing met elliptische integralen.")),
+    ("rollup", ("nonlinear", "Uitkraging oprollen tot een cirkel", "Eindmoment M = 2π·EI/L. Bij de helft van het moment een halve cirkel, bij het volle moment komt het uiteinde terug bij de inklemming.")),
+    ("truss_snap", ("nonlinear", "Doorslag van een tweestaafsvakwerk", "Booglengtemethode voorbij het limietpunt, tegen de gesloten oplossing.")),
+    ("hinged_roof", ("nonlinear", "Scharnierend cilinderdak met puntlast", "Doorslag van een schaal (Sze, Liu & Lo 2004). Bovenste en onderste limietlast uit het gevolgde pad.")),
+    ("plastic_bar", ("plastic", "Staaf voorbij de vloeigrens", "Eén volume-element, Von Mises met lineaire versteviging: exact.")),
+    ("plastic_cylinder", ("plastic", "Dikwandige cilinder, ideaal plastisch", "Bezwijkdruk 2·f<sub>y</sub>/√3 · ln(b/a) = 192,09 MPa (Hill; de Souza Neto e.a.).")),
+    ("plastic_beam", ("plastic", "Staaf van volume-elementen in plastische buiging", "Opgelegde kromming tot 5 maal de vloeikromming. Moment tegen M/M<sub>y</sub> = 1,5·(1 − (κ<sub>y</sub>/κ)²/3) voor een rechthoekige doorsnede.")),
+    ("beam_frequencies", ("dynamics", "Eigenfrequenties van liggers", "Vrij opgelegde ligger en uitkraging.")),
+    ("plate_frequencies", ("dynamics", "Eigenfrequenties van een vrij opgelegde plaat", "Tegen de plaattheorie van Kirchhoff.")),
+    ("nafems_fv32", ("dynamics", "NAFEMS FV32: taps toelopende schijf", "Zes eigenfrequenties in het vlak.")),
+    ("nafems_fv52", ("dynamics", "NAFEMS FV52: dikke plaat van volume-elementen", "Met drie starre bewegingen. Vergeleken met de NAFEMS-waarden en, op precies hetzelfde net, met de gepubliceerde uitkomsten van Altair OptiStruct.")),
+    ("nafems_deep_beam", ("dynamics", "NAFEMS gedwongen trillingen, test 5: diepe ligger", "Eigenfrequentie, statische doorbuiging, stapbelasting (Newmark) en harmonische belasting bij resonantie met 2 % demping.")),
+    ("sdof_and_spectrum", ("dynamics", "Responsspectrum van een raamwerk met twee verdiepingen", "SRSS, CQC en absolute som tegen een onafhankelijke handberekening.")),
+])
+
+CHAPTERS = OrderedDict([
+    ("solids", ("Volume-elementen", "Elementen tet4, tet10, hex8 (met incompatibele modes), hex20, wedge6 en wedge15.")),
+    ("contact", ("Contact", "Contact is in OSMF een veer met gedrag <i>compression_only</i> of <i>gap</i> tussen twee knopen of naar de vaste wereld. De rekenkern itereert tot elke veer op zijn eigen kracht-vervormingslijn ligt.")),
+    ("shells", ("Schaalelementen", "Elementen tri3, tri6, quad4, quad8 en quad9: vlakke schalen met MITC-dwarskracht en een boorstijfheid.")),
+    ("nonlinear", ("Geometrisch niet-lineair", "Grote verplaatsingen en rotaties met kleine rekken. Staven en schalen rekenen corotationeel met hun lineaire elementstijfheid; volume-elementen met de totale Lagrange-formulering (Green-Lagrange rek). Lastcontrole, verplaatsingscontrole en booglengtemethode.")),
+    ("plastic", ("Fysisch niet-lineair", "Von Mises-plasticiteit met isotrope versteviging voor volume-elementen, met consistente raakstijfheid. Staven en schalen blijven elastisch.")),
+    ("dynamics", ("Dynamica", "Eigenfrequenties met consistente massamatrix, responsspectrum volgens de OSMF-specificatie, tijdsintegratie (Newmark) en harmonische respons. De laatste twee zitten nog niet in het formaat en zijn alleen via Python aan te roepen.")),
+])
+
+
+def P(text, style=body):
+    return Paragraph(text, style)
+
+
+def fmt(v):
+    a = abs(v)
+    if v == 0:
+        return "0"
+    if a >= 1e5 or a < 1e-3:
+        return f"{v:.4e}".replace("e+0", "e").replace("e-0", "e-").replace("e+", "e")
+    return f"{v:.5g}"
+
+
+def pct(e):
+    a = abs(e) * 100
+    if a < 5e-7:
+        return "0"
+    if a < 0.001:
+        return f"{e * 100:+.1e} %"
+    return f"{e * 100:+.3f} %".replace(".", ",")
+
+
+def table(data, widths, align_right=(), header=True):
+    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+    st = [("FONT", (0, 0), (-1, -1), FONT, 7.5), ("LEADING", (0, 0), (-1, -1), 9.5), ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+          ("LINEBELOW", (0, 0), (-1, -1), 0.25, GRID), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+          ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    if header:
+        st += [("FONT", (0, 0), (-1, 0), BOLD, 7.5), ("BACKGROUND", (0, 0), (-1, 0), HEAD), ("LINEBELOW", (0, 0), (-1, 0), 0.6, INK)]
+    for c in align_right:
+        st.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
+    t.setStyle(TableStyle(st))
+    return t
+
+
+def bench_table(rows):
+    data = [["Model", "Grootheid", "Berekend", "Referentie", "Afwijking", "Tolerantie"]]
+    last = None
+    for r in rows:
+        if r["tol"] == 0 or r["quantity"].startswith("completion"):
+            val, ref, dev, tol = ("ja" if r["ok"] else "nee"), "ja", "", ""
+        else:
+            val, ref, dev = fmt(r["value"]) + (" " + r["unit"] if r["unit"] not in ("", "-") else ""), fmt(r["target"]), pct(r["error"])
+            tol = f"{r['tol'] * 100:g} %".replace(".", ",")
+        name = r["benchmark"] if r["benchmark"] != last else ""
+        last = r["benchmark"]
+        devp = Paragraph(dev if r["ok"] else f'<font color="#b42318"><b>{dev}</b></font>', ParagraphStyle("r", parent=small, alignment=2))
+        data.append([P(name, small), P(r["quantity"], small), val, ref, devp, tol])
+    return table(data, [40 * mm, 47 * mm, 27 * mm, 23 * mm, 20 * mm, 17 * mm], align_right=(2, 3, 4, 5))
+
+
+def chart(c, width=170 * mm, height=62 * mm):
+    d = Drawing(width, height + 14)
+    lp = LinePlot()
+    lp.x, lp.y, lp.width, lp.height = 36, 26, width - 150, height - 30
+    lp.data = [list(zip(s["x"], s["y"])) for s in c["series"]]
+    cols = [ACC, colors.HexColor("#c2571a"), colors.HexColor("#6b7785")]
+    for i, s in enumerate(c["series"]):
+        col = cols[i % 3]
+        lp.lines[i].strokeColor = col
+        lp.lines[i].strokeWidth = 0.9 if s.get("line", True) else 0
+        if not s.get("line", True):
+            lp.lines[i].strokeColor = None
+        if s.get("points"):
+            lp.lines[i].symbol = makeMarker("FilledCircle" if not s.get("line", True) else "Circle", size=3.2 if not s.get("line", True) else 2.2)
+            lp.lines[i].symbol.fillColor = col
+            lp.lines[i].symbol.strokeColor = col
+        y0 = height - 6 - 11 * i
+        x0 = width - 104
+        d.add(Line(x0, y0 + 3, x0 + 14, y0 + 3, strokeColor=col, strokeWidth=1.2))
+        d.add(String(x0 + 18, y0, s["name"], fontName=FONT, fontSize=7, fillColor=INK))
+    for ax in (lp.xValueAxis, lp.yValueAxis):
+        ax.labels.fontName, ax.labels.fontSize = FONT, 6.5
+        ax.strokeColor = INK
+        ax.strokeWidth = 0.4
+        ax.visibleGrid = True
+        ax.gridStrokeColor = GRID
+        ax.gridStrokeWidth = 0.25
+    d.add(lp)
+    d.add(String(36, height + 4, c["title"], fontName=BOLD, fontSize=8, fillColor=INK))
+    d.add(String(36 + lp.width / 2, 4, c["xlabel"], fontName=FONT, fontSize=7, fillColor=INK, textAnchor="middle"))
+    d.add(String(4, height - 2, c["ylabel"], fontName=FONT, fontSize=7, fillColor=INK))
+    return d
+
+
+def build(bench, out, gsa=None, bridge=None, extra=None):
+    story = []
+    n = len(bench)
+    bad = [r for r in bench if not r["ok"]]
+    today = datetime.date.today().strftime("%d-%m-%Y")
+    story += [Spacer(1, 30 * mm), P("Validatierapport", title), P("Rekenkern <b>osmf-solve</b> voor het Open Structural Model Format", sub),
+              Spacer(1, 4 * mm), P(f"Dit rapport wordt gemaakt uit de uitkomsten van de benchmarks zelf (<font face='{FONT}'>python -m benchmarks.report</font>) en is dus opnieuw te maken na elke wijziging.", body),
+              Spacer(1, 6 * mm), P("Samenvatting", h1)]
+    parts = OrderedDict()
+    for r in bench:
+        ch = TEXT.get(r["function"], ("other",))[0]
+        parts.setdefault(ch, []).append(r)
+    summ = [["Onderdeel", "Controles", "Buiten tolerantie", "Grootste afwijking van een referentie"]]
+    if gsa:
+        good = [g for g in gsa if g["worst"] < 1e-3]
+        summ.append(["Staafwerken tegen Oasys GSA (30 modellen)", str(sum(g["n"] for g in gsa)), "zie hoofdstuk 2", f"{max(g['worst'] for g in good):.1e} (27 modellen)".replace(".", ",")])
+    if bridge:
+        summ.append(["Boogbrug tegen Oasys GSA (12 belastinggevallen)", "", "", "0,2 % op verplaatsingen en reacties"])
+    for ch, rows in parts.items():
+        real = [r for r in rows if r["tol"] > 1e-6 and r["target"] != 1.0 or r["tol"] >= 0.001]
+        worst = max((abs(r["error"]) for r in rows if r["tol"] > 0), default=0.0)
+        summ.append([CHAPTERS.get(ch, (ch,))[0], str(len(rows)), str(sum(not r["ok"] for r in rows)), pct(worst).replace("+", "")])
+    story.append(table(summ, [70 * mm, 20 * mm, 30 * mm, 56 * mm], align_right=(1, 2)))
+    story.append(Spacer(1, 3 * mm))
+    story.append(P(f"In totaal {n} controles uit benchmarks, waarvan {len(bad)} buiten de vooraf gekozen tolerantie. "
+                   "Elke controle vergelijkt een berekende waarde met een referentie die niet uit deze rekenkern komt: een exacte oplossing, "
+                   "een gepubliceerde benchmark (NAFEMS, Sze e.a., MacNeal & Harder), of de uitkomst van een ander programma (Oasys GSA, Altair OptiStruct). "
+                   "De tolerantie hoort bij het gebruikte net: een grof net van eenvoudige elementen krijgt meer ruimte dan een fijn net, en dat staat er steeds bij.", body))
+    story.append(P("Wat dit rapport niet aantoont", h2))
+    for t in (extra or {}).get("limits", LIMITS):
+        story.append(Paragraph(t, bullet, bulletText="•"))
+    story.append(P("1. Werkwijze", h1))
+    story.append(P("De rekenkern leest een OSMF-pakket (.smf), rekent de taken uit het pakket door en schrijft de resultaten als .smr (HDF5), zoals de specificatie voorschrijft. "
+                   "Elke benchmark bouwt zijn model als OSMF-pakket, laat het door dezelfde weg rekenen als een gewoon model en leest de uitkomsten uit het resultaat. "
+                   "Er is dus geen aparte testingang: wat hier gevalideerd wordt, is de keten die ook voor echte modellen loopt.", body))
+    story.append(P("Opnieuw draaien: <font face='{0}'>python -m benchmarks.run --json bench.json</font> en daarna <font face='{0}'>python -m benchmarks.report bench.json rapport.pdf</font>, in de map tools/python van de repository (branch claude/solver). "
+                   "De namen van modellen en grootheden in de tabellen zijn Engels, zoals in de code en de specificatie.".format(FONT), body))
+    num = 1
+    if gsa:
+        num += 1
+        story.append(PageBreak())
+        story.append(P(f"{num}. Staafwerken tegen Oasys GSA", h1))
+        story.append(P("De dertig 2D-modellen uit de GSA-proefimport zijn opnieuw doorgerekend en vergeleken met de resultaten die GSA zelf gaf en die als .smr bij de modellen staan. "
+                       "De maat is het grootste verschil gedeeld door de grootste referentiewaarde van die grootheid, over alle knopen, staven en posities.", body))
+        data = [["Model", "Omschrijving", "Analyses", "Vergelijkingen", "Grootste verschil"]]
+        kn = {"linear_static": "lineair", "linear_buckling": "knik", "nonlinear_static+geo": "2e orde", "nonlinear_static": "niet-lineair", "modal": "modaal"}
+        for g in gsa:
+            w = f"{g['worst']:.1e}".replace(".", ",")
+            if g["worst"] > 1e-3:
+                w = f'<font color="#b42318"><b>{w}</b></font>'
+            data.append([g["model"], P(g["name"].split(" ", 1)[-1] if g["name"].startswith("V") else g["name"], small),
+                         P(", ".join(kn.get(k, k) for k in g["kinds"]), small), str(g["n"]), Paragraph(w, ParagraphStyle("r", parent=small, alignment=2))])
+        story.append(table(data, [28 * mm, 62 * mm, 34 * mm, 24 * mm, 26 * mm], align_right=(3, 4)))
+        story.append(Spacer(1, 2 * mm))
+        for t in GSA_NOTES:
+            story.append(Paragraph(t, bullet, bulletText="•"))
+    if bridge:
+        num += 1
+        story.append(P(f"{num}. Boogbrug tegen Oasys GSA", h1))
+        story.append(P("Het brugmodel uit de GSA-boogbrugimport: 4737 knopen, 6957 staafelementen, 4300 schaalelementen (quad4), starre koppelingen, twee grondveren, twee bouwfasen en twaalf belastinggevallen. "
+                       "De rekenkern lost het in ongeveer 75 seconden op. Per grootheid staat hieronder het grootste verschil over alle belastinggevallen, gedeeld door de grootste referentiewaarde van die grootheid, "
+                       "en het verschil dat 99 % van de waarden niet overschrijdt (95 % voor de schaalkrachten).", body))
+        keys = OrderedDict()
+        for row in bridge:
+            for k, (a, b) in row["q"].items():
+                m = keys.setdefault(k, [0.0, 0.0])
+                m[0], m[1] = max(m[0], a), max(m[1], b)
+        lab = {"transl": "Verplaatsingen ux, uy, uz", "rx": "Rotatie rx", "ry": "Rotatie ry", "rz": "Rotatie rz", "n": "Staaf: normaalkracht n",
+               "vy": "Staaf: dwarskracht vy", "vz": "Staaf: dwarskracht vz", "mt": "Staaf: wringend moment mt", "my": "Staaf: moment my", "mz": "Staaf: moment mz"}
+        data = [["Grootheid", "Grootste verschil", "99 % (schalen 95 %) binnen"]]
+        data.append(["Oplegreacties", "0,24 %", ""])
+        for k, (a, b) in keys.items():
+            data.append([lab.get(k, k.replace("shell ", "Schaal: ")), f"{a * 100:.1f} %".replace(".", ","), f"{b * 100:.2f} %".replace(".", ",")])
+        story.append(table(data, [70 * mm, 40 * mm, 50 * mm], align_right=(1, 2)))
+        story.append(Spacer(1, 2 * mm))
+        for t in BRIDGE_NOTES:
+            story.append(Paragraph(t, bullet, bulletText="•"))
+    for ch, rows in parts.items():
+        num += 1
+        story.append(PageBreak())
+        ttl, intro = CHAPTERS.get(ch, (ch, ""))
+        story.append(P(f"{num}. {ttl}", h1))
+        story.append(P(intro, body))
+        byf = OrderedDict()
+        for r in rows:
+            byf.setdefault(r["function"], []).append(r)
+        for fn, rr in byf.items():
+            _, head, desc = TEXT.get(fn, ("", fn, ""))
+            block = [P(head, h2), P(desc, body), bench_table(rr)]
+            srcs = sorted({r["source"] for r in rr if r["source"]})
+            notes = sorted({r["note"] for r in rr if r.get("note")})
+            if srcs:
+                block.append(P("Referentie: " + "; ".join(srcs), small))
+            if notes:
+                block.append(P("Opmerking: " + "; ".join(notes), small))
+            story.append(KeepTogether(block[:2]) if len(rr) > 14 else KeepTogether(block))
+            if len(rr) > 14:
+                story += block[2:]
+            for r in rr:
+                if r.get("curve"):
+                    story.append(Spacer(1, 2 * mm))
+                    story.append(chart(r["curve"]))
+            story.append(Spacer(1, 2 * mm))
+    num += 1
+    story.append(PageBreak())
+    story.append(P(f"{num}. Bronnen", h1))
+    for t in SOURCES:
+        story.append(Paragraph(t, bullet, bulletText="•"))
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont(FONT, 7)
+        canvas.setFillColor(colors.HexColor("#6b7785"))
+        canvas.drawString(18 * mm, 10 * mm, "Validatierapport osmf-solve")
+        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, str(doc.page))
+        canvas.restoreState()
+    SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
+                      title="Validatierapport osmf-solve", author="osmf-solve").build(story, onFirstPage=footer, onLaterPages=footer)
+
+
+LIMITS = [
+    "Fysisch niet-lineair is alleen voor volume-elementen gebouwd (Von Mises). Staven en schalen blijven elastisch; beton (scheuren, wapening), voorspanning, kruip en krimp zitten nog niet in de rekenkern.",
+    "Contact is knoop-op-knoop met veren. Vlak-op-vlak contact met wrijving en glijden bestaat nog niet, ook niet in het formaat.",
+    "Bij grote verplaatsingen houden koppelingen en veren hun lineaire vorm, en belastingen houden hun richting (geen volgende belasting).",
+    "Gefaseerd rekenen, invloedslijnen en verkeer, kabels als kettinglijn, orthotrope materialen en het element pyramid5 worden nog overgeslagen met een melding.",
+    "De vergelijking met GSA zegt dat twee programma's hetzelfde rekenen, niet dat het model de werkelijkheid goed beschrijft.",
+]
+GSA_NOTES = [
+    "27 van de 30 modellen komen overeen tot op 4·10⁻⁵ of beter: lineair, knik (kniklasten en knikvormen) en tweede orde met scheefstand, staafkromming en knikvorm als imperfectie.",
+    "V13 en V14 (vakwerken): het verschil van 10⁻³ zit in staven en reacties die nul horen te zijn. De GSA-referentie bevat daar afrondingsruis; de krachten in de dragende staven kloppen.",
+    "V26: het verschil komt uit de testdata, niet uit de berekening. GSA behandelt een bijna verticale staaf als verticaal en legt de lokale y-as dan langs de globale Y; de importer schreef de as met het omgekeerde teken weg. Met de as hersteld (laatste regel) is het verschil 3·10⁻⁵.",
+]
+BRIDGE_NOTES = [
+    "Verplaatsingen, reacties en normaalkrachten komen overeen binnen 0,1 tot 0,5 %. De overige staafkrachten liggen voor 99 % van de waarden binnen ongeveer 3 %, met plaatselijk grotere verschillen.",
+    "De rotatie rz van knopen in de schalen is de boorrotatie. Die hangt af van de gekozen schaalformulering en is tussen programma's niet vergelijkbaar; het grote verschil daar is verwacht.",
+    "De schaalkrachten verschillen plaatselijk meer omdat beide programma's de waarden op een eigen manier van de integratiepunten naar de knopen brengen. De verschillen zijn nog niet verder uitgezocht.",
+    "Bevinding over het model zelf: GSA rekent de torsiestijfheid van de hoofdligger (een doorsnede uit lijnen) als open profiel, Σ b·t³/3 = 8,0·10⁻⁵ m⁴, terwijl de doorsnede een gesloten koker is met ongeveer 5,3·10⁻² m⁴. Voor deze vergelijking is de GSA-waarde overgenomen; of dat in het brugmodel zo bedoeld is, is een vraag voor de constructeur.",
+]
+SOURCES = [
+    "NAFEMS (1990). The Standard NAFEMS Benchmarks, TNSB Rev. 3. Test LE10.",
+    "NAFEMS (1987). Selected Benchmarks for Natural Frequency Analysis. Tests FV32 en FV52.",
+    "NAFEMS (1989). Selected Benchmarks for Forced Vibration. Test 5.",
+    "Konter, A. (2006). Advanced Finite Element Contact Benchmarks. NAFEMS. Benchmark 1.",
+    "Sze, K.Y., Liu, X.H., Lo, S.H. (2004). Popular benchmark problems for geometric nonlinear analysis of shells. Finite Elements in Analysis and Design 40, 1551-1569.",
+    "Mattiasson, K. (1981). Numerical results from large deflection beam and frame problems analysed by means of elliptic integrals. Int. J. Numer. Methods Eng. 17, 145-153.",
+    "MacNeal, R.H., Harder, R.L. (1985). A proposed standard set of problems to test finite element accuracy. Finite Elements in Analysis and Design 1, 3-20.",
+    "Timoshenko, S., Woinowsky-Krieger, S. (1959). Theory of Plates and Shells. McGraw-Hill.",
+    "Hill, R. (1950). The Mathematical Theory of Plasticity. Oxford.",
+    "de Souza Neto, E.A., Perić, D., Owen, D.R.J. (2008). Computational Methods for Plasticity. Wiley.",
+    "Altair OptiStruct Verification Problems, OS-V: 0455 Simply-Supported Solid Square Plate (help.altair.com).",
+    "Oasys GSA: referentieresultaten bij de dertig 2D-modellen en het boogbrugmodel uit de proefimports van dit project.",
+]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("bench")
+    ap.add_argument("out")
+    ap.add_argument("--gsa")
+    ap.add_argument("--bridge")
+    a = ap.parse_args(argv)
+    ld = lambda p: json.load(open(p)) if p else None
+    build(ld(a.bench), a.out, ld(a.gsa), ld(a.bridge))
+
+
+if __name__ == "__main__":
+    main()

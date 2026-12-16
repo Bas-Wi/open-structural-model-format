@@ -172,6 +172,10 @@ def nafems_deep_beam():
     hist = np.array(hist)
     i = int(np.argmax(hist[:, 1]))
     out.append(result("NAFEMS deep beam, step load", "peak deflection at midspan", hist[i, 1], 1.043e-3, "m", NAFEMS_FRV, tol=0.01))
+    out[-1]["curve"] = dict(title="Deep beam under a step load: midspan deflection", xlabel="t (s)", ylabel="w (mm)",
+                            series=[dict(name="osmf-solve (Newmark)", x=[float(v) for v in hist[::2, 0]], y=[float(v * 1e3) for v in hist[::2, 1]]),
+                                    dict(name="NAFEMS peak", x=[0.0117], y=[1.043], points=True, line=False),
+                                    dict(name="static", x=[0.0, float(hist[-1, 0])], y=[0.538, 0.538])])
     out.append(result("NAFEMS deep beam, step load", "time of the peak", hist[i, 0], 0.0117, "s", NAFEMS_FRV, tol=0.02))
     # harmonic load at resonance
     fr = np.linspace(41.5, 44.0, 251)

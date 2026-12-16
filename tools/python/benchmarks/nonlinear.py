@@ -157,6 +157,10 @@ def truss_snap():
     out = [result("Truss snap-through (arc length)", "largest deviation from the exact path / P_lim + 1", dev + 1, 1.0, "-", "closed form", tol=1e-6),
            result("Truss snap-through (arc length)", "limit load (largest lambda on the first branch)", first_max * Pref, Plim, "N", "closed form", tol=0.01),
            result("Truss snap-through (arc length)", "path reaches lambda = 1 after snap-through", float(cr.attrs["completion"] == "complete" and w[-1] > 2 * hh), 1.0, "-", "", tol=0)]
+    wr = np.linspace(0, float(w[-1]), 200)
+    out[0]["curve"] = dict(title="Two-bar truss: load against apex displacement", xlabel="w (m)", ylabel="P (N)",
+                           series=[dict(name="osmf-solve", x=[float(v) for v in w], y=[float(v * Pref) for v in lam], points=True),
+                                   dict(name="exact", x=[float(v) for v in wr], y=[float(P_of(v)) for v in wr])])
     return out
 
 
@@ -195,7 +199,10 @@ def hinged_roof():
     imin = after[np.argmin(lam[after])]
     lmin, wmin = extreme(imin)
     name = f"Hinged roof t = 12.7 (quad4 {n}x{n})"
-    return [result(name, "upper limit load P / Pmax", lmax, 0.742, "-", SZE + ", Table 9a (read from the table)", tol=0.03),
+    curve = dict(title="Hinged cylindrical roof: load against central deflection", xlabel="w (mm)", ylabel="P / Pmax",
+                 series=[dict(name="osmf-solve", x=[float(v) for v in w], y=[float(v) for v in lam], points=True),
+                         dict(name="Sze et al. limit points", x=[11.29, 19.85], y=[0.742, 0.173], points=True, line=False)])
+    return [dict(result(name, "upper limit load P / Pmax", lmax, 0.742, "-", SZE + ", Table 9a (read from the table)", tol=0.03), curve=curve),
             result(name, "lower limit load P / Pmax", lmin, 0.173, "-", SZE + ", Table 9a (read from the table)", tol=0.10,
                    note="the lower limit load is sensitive to the mesh"),
             result(name, "completion", float(cr.attrs["completion"] == "complete"), 1.0, "-", "", tol=0)]
