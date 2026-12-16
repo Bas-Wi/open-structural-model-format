@@ -19,6 +19,7 @@ class CaseResult:
         self.quantities = {}     # name -> dict(rows=entity ids, values=array, positions=None, coordinate_system, location_type)
         self.subs = []           # list of (attrs, quantities)
         self.u = None
+        self.path = None
 
 
 def imperfection_offsets(pkg: Package, am, imp_ids, done, warn):
@@ -141,12 +142,16 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
     q["node_displacement"] = dict(rows=list(am.node_ids), values=u.reshape(-1, 6), coordinate_system="global",
                                   location_type="node", components="ux uy uz rx ry rz", units="m m m rad rad rad")
     factors = sol.factors if static else {}
+    nl = getattr(sol, "model", None) is not None
     if static:
-        K = sys.K_linear()
-        fs, _, _ = analysis.spring_state(sys, u, factors)
-        r = K @ u + fs - sys.load_vector(factors)
-        if sol.Kg is not None:
-            r = r + sol.Kg @ u
+        if getattr(sol, "residual", None) is not None:
+            r = sol.residual
+        else:
+            K = sys.K_linear()
+            fs, _, _ = analysis.spring_state(sys, u, factors)
+            r = K @ u + fs - sys.load_vector(factors)
+            if sol.Kg is not None:
+                r = r + sol.Kg @ u
         r_el = r
         r = np.where(sys.support_dofs, sys.T_all.T @ r, 0.0).reshape(-1, 6)
         has = np.array([bool(s) for s in am.supports])
@@ -180,7 +185,10 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
     if sys.beams:
         vals = np.zeros((len(sys.beams), len(positions), 6))
         for k, b in enumerate(sys.beams):
-            if b.active:
+            if nl:
+                loads = b.local_loads(factors)
+                vals[k] = b.el.section_forces(sol.beam_ends[id(b)] + b.fixed_end(loads)[0], loads, positions)
+            elif b.active:
                 vals[k] = b.forces(u, b.local_loads(factors), positions)
         q["beam_force"] = dict(rows=[b.row["id"] for b in sys.beams], values=vals, positions=np.array(positions),
                                coordinate_system="element_deformed" if sol.geometric else "element_local",
@@ -198,15 +206,23 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         q["spring_deformation"] = dict(rows=rows, values=d, coordinate_system="element_local", location_type="element_centroid",
                                        components="dx dy dz rx ry rz", units="m m m rad rad rad")
     from . import continuum
-    for name, block in continuum_results(sys, u, factors).items():
+    for name, block in continuum_results(sys, u, factors, sol if nl else None).items():
         q[name] = block
     return q
 
 
-def continuum_results(sys, u, factors):
+def continuum_results(sys, u, factors, nl=None):
     groups = {}
     for c in sys.continua:
-        for name, (vals, meta) in c.results(u, factors).items():
+        if nl is None:
+            res = c.results(u, factors)
+        elif c.kind == "solid":
+            res = c.nl_results(nl.model.trial[id(c)])
+        elif id(c) in nl.cont:
+            res = c.results(u, factors, ul=nl.cont[id(c)])
+        else:
+            res = c.results(u, factors)
+        for name, (vals, meta) in res.items():
             g = groups.setdefault((name, vals.shape), dict(rows=[], values=[], **meta))
             g["rows"].append(c.row["id"])
             g["values"].append(vals)
@@ -262,18 +278,32 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 cr = CaseResult(cid, dict(label=case.get("name", ""), task=t["id"], analysis_model=am.id, analysis_type=kind))
                 if kind in ("linear_static", "nonlinear_static"):
                     geo = kind == "nonlinear_static" and at.get("geometric", False)
-                    if kind == "nonlinear_static" and at.get("material"):
-                        w("material nonlinearity is not supported; calculated with linear Materials")
-                    if at.get("path_following", {}).get("method", "load") != "load":
-                        w("path following other than load control is not supported; load control is used")
                     for b in sys.beams:
                         b.active = True
                     sys.invalidate()
-                    sol = analysis.solve_static(sys, factors, geometric=geo)
+                    pf = at.get("path_following") or {}
+                    ext = (at.get("extensions") or {}).get("osmf_solver") or {}
+                    theory = ext.get("geometric_theory")
+                    stepped = kind == "nonlinear_static" and (
+                        at.get("material") or pf.get("method", "load") != "load" or at.get("load_steps", 1) > 1
+                        or theory == "large_displacement") and theory != "second_order"
+                    if stepped:
+                        from . import nonlinear
+                        control = 6 * am.node_index[pf["node"]] + ["ux", "uy", "uz", "rx", "ry", "rz"].index(pf["dof"]) if pf.get("node") else None
+                        conv = at.get("convergence") or {}
+                        sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
+                                                        steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
+                                                        control=control, tol=conv.get("tolerance", 1e-8))
+                        if sol.path:
+                            cr.path = np.array(sol.path)
+                    else:
+                        sol = analysis.solve_static(sys, factors, geometric=geo)
                     cr.u = sol.u
                     cr.quantities = extract(sys, sol, pos_of(cid))
                     if kind == "nonlinear_static":
-                        cr.attrs.update(completion=sol.completion, load_factor=1.0)
+                        cr.attrs.update(completion=sol.completion, load_factor=float(sol.load_factor))
+                        if getattr(sol, "max_load_factor", None) is not None and stepped:
+                            cr.attrs["max_load_factor"] = float(sol.max_load_factor)
                     elif any(s.nonlinear for s in sys.springs) or any(b.one_way for b in sys.beams):
                         cr.attrs.update(completion=sol.completion)
                     cr.attrs["springs_nonlinear"] = int(sol.springs_nonlinear)

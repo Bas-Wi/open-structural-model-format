@@ -44,6 +44,9 @@ def write_smr(path, pkg, am, case_results):
                 g.attrs[k] = v
             for name, q in cr.quantities.items():
                 _write_quantity(g, name, q, index).attrs["entities"] = am.id
+            if getattr(cr, "path", None) is not None:
+                d = g.create_dataset("path", data=np.asarray(cr.path, float))
+                d.attrs["components"] = "load_factor u"
             for n, (attrs, quantities, _phi) in enumerate(cr.subs, start=1):
                 sg = g.create_group(str(n))
                 for k, v in attrs.items():

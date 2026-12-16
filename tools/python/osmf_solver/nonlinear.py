@@ -1,0 +1,263 @@
+"""Nonlinear static analysis with load steps: large displacements and rotations, plasticity of Solids,
+nonlinear springs; load control, displacement control and arc length [R31].
+
+Solids: total Lagrangian (Green-Lagrange strain, second Piola-Kirchhoff stress), von Mises plasticity.
+Beams and Shells: corotational, with their linear local stiffness (small strains), elastic.
+Springs and couplings keep their small-displacement kinematics.
+"""
+from __future__ import annotations
+
+import numpy as np
+import scipy.sparse.linalg as spla
+
+from . import analysis
+from .corot import Corot, expm, logm
+
+
+class NLSolution:
+    geometric = True
+    Kg = None
+
+    def __init__(self, sys, factors):
+        self.sys, self.factors = sys, factors
+        self.u = np.zeros(sys.ndof)
+        self.Rn = np.tile(np.eye(3), (sys.n, 1, 1))
+        self.load_factor = 0.0
+        self.max_load_factor = 0.0
+        self.completion = "complete"
+        self.springs_nonlinear = 0
+        self.iterations = 0
+        self.path = []
+        self.steps = 0
+        self.residual = None
+        self.beam_ends = {}
+        self.cont = {}
+
+
+class Model:
+    """The elements of a System in their nonlinear form."""
+
+    def __init__(self, sys, geometric, material):
+        self.sys, self.geometric, self.material = sys, geometric, material
+        self.cor = {}
+        if geometric:
+            for b in sys.beams:
+                self.cor[id(b)] = Corot(sys.xyz[b.nodes], b.R, b.Kc, "beam", off=np.array(b.o))
+            for c in sys.continua:
+                if c.kind == "shell":
+                    nn = c.nn
+                    R6 = np.zeros((6, 6))
+                    R6[:3, :3] = R6[3:, 3:] = c.R
+                    Ecc = c.T[:6, :6] @ R6.T
+                    post = np.kron(np.eye(nn), Ecc) if abs(Ecc - np.eye(6)).max() > 0 else None
+                    self.cor[id(c)] = Corot(c.X, c.R, c.Kl, "tri" if c.sh.name.startswith("tri") else "quad", post=post)
+            if sys.slaves:
+                sys.warn("couplings keep their small-rotation form in a large-displacement calculation")
+        if material:
+            if sys.beams or any(c.kind == "shell" for c in sys.continua):
+                sys.warn("material nonlinearity is supported for Solids only; Beams and Shells stay elastic")
+            if not any(c.kind == "solid" and c.plastic for c in sys.continua):
+                sys.warn("material nonlinearity asked, but no Material of a Solid has a yield strength f_y")
+        if any(b.one_way for b in sys.beams):
+            sys.warn("struts and ties act in both directions in a calculation with load steps")
+        self.hist = {id(c): c.nl_new() for c in sys.continua if c.kind == "solid"}
+        self.trial = {}
+
+    def evaluate(self, u, Rn, factors, tangent=True, sol=None):
+        """Internal forces (ndof) and tangent stiffness at the state (u, Rn) under the factored loads."""
+        sys = self.sys
+        f = np.zeros(sys.ndof)
+        mats = []
+        ut = u.reshape(-1, 6)[:, :3]
+        for b in sys.beams:
+            if self.geometric:
+                d, fl, fe, Ke = self.cor[id(b)].state(sys.xyz[b.nodes] + ut[b.nodes], Rn[b.nodes], tangent)
+                if sol is not None:
+                    sol.beam_ends[id(b)] = fl
+            else:
+                Ke = b.Ke()
+                fe = Ke @ u[b.dofs]
+                if sol is not None:
+                    sol.beam_ends[id(b)] = b.Kc @ (b.A @ u[b.dofs])
+            np.add.at(f, b.dofs, fe)
+            if tangent:
+                mats.append((b.dofs, Ke))
+        for c in sys.continua:
+            if c.kind == "solid":
+                pl = c.plastic if self.material else None
+                fe, Ke, new = c.nl_state(ut[c.nodes], factors, self.geometric, pl, self.hist[id(c)], tangent)
+                self.trial[id(c)] = new
+            elif self.geometric:
+                d, fl, fe, Ke = self.cor[id(c)].state(sys.xyz[c.nodes] + ut[c.nodes], Rn[c.nodes], tangent)
+                if sol is not None:
+                    sol.cont[id(c)] = d
+            else:
+                Ke = c.Ke()
+                fe = Ke @ u[c.dofs]
+            np.add.at(f, c.dofs, fe)
+            if tangent:
+                mats.append((c.dofs, Ke))
+        fs, Ks, nonlin = analysis.spring_state(sys, u, factors)
+        K = sys.assemble(mats) + Ks if tangent else None
+        return f + fs, K, nonlin
+
+    def commit(self):
+        for k, new in self.trial.items():
+            self.hist[k] = dict(ep=new["ep"], peeq=new["peeq"], a=new["a"])
+
+
+def _apply(u, Rn, du):
+    """u + du with rotations composed: R <- exp(dtheta) R."""
+    u = u.copy()
+    d = du.reshape(-1, 6)
+    v = u.reshape(-1, 6)
+    v[:, :3] += d[:, :3]
+    rot = np.flatnonzero(np.abs(d[:, 3:]).max(axis=1) > 0)
+    if rot.size:
+        Rn = Rn.copy()
+        Rn[rot] = expm(d[rot, 3:]) @ Rn[rot]
+        for i in rot:
+            v[i, 3:] = logm(Rn[i])
+    return u, Rn
+
+
+def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
+                    control=None, on_step=None):
+    """Follows the equilibrium path from lambda = 0 to 1.
+
+    path     None or a Path Following object {method, node, dof, target, max_steps}
+    control  DOF index of the control DOF (for displacement control and for the stored path)
+    on_step  called as on_step(sol) after every converged step
+    """
+    method = (path or {}).get("method", "load")
+    model = Model(sys, geometric, material)
+    sys.K_linear()          # sets k_fixed
+    sol = NLSolution(sys, factors)
+    sol.geometric = geometric
+    P1 = sys.load_vector(factors, strain=False)
+    up1 = sys.prescribed_vector(factors)
+    T = sys.T
+    tmask = np.zeros(sys.ndof, bool)
+    for k in range(3):
+        tmask[k::6] = True
+    u, Rn, lam = sol.u, sol.Rn, 0.0
+    if control is not None:
+        sol.path.append((0.0, 0.0))
+    max_steps = (path or {}).get("max_steps", 50 * steps) if method != "load" else None
+    target = (path or {}).get("target")
+    dl = None                 # arc length
+    du_prev = None
+    lam_max = 0.0
+    step = 0
+    dlam_load = 1.0 / steps
+    cuts = 0
+    finishing = False         # last step under load control to lambda = 1
+
+    def scaled(l):
+        return {lc: f * l for lc, f in factors.items()}
+
+    def solver(K):
+        Kr, dead = analysis._stabilise((T.T @ K @ T).tocsc())
+        lu = spla.splu(Kr)
+        return lambda r: T @ lu.solve(np.where(dead, 0.0, T.T @ r))
+
+    while True:
+        step += 1
+        u0, Rn0, lam0 = u, Rn, lam
+        Du = np.zeros(sys.ndof)
+        converged = False
+        mode = "load" if finishing else method
+        for it in range(1, max_iter + 1):
+            fint, K, nonlin = model.evaluate(u, Rn, scaled(lam))
+            r = lam * P1 - fint
+            ref = max(np.linalg.norm(fint), abs(lam) * np.linalg.norm(P1), 1e-30)
+            rn = np.linalg.norm(T.T @ r)
+            if it > 1 and rn <= tol * ref and dnorm <= 1e-6 * max(np.linalg.norm(u[tmask]), 1e-30) + 1e-14:
+                converged = True
+                break
+            try:
+                sv = solver(K)
+            except RuntimeError:
+                break
+            du1 = sv(r)
+            du2 = up1 + sv(P1 - K @ up1)
+            if mode == "load":
+                dlam = (min(lam0 + dlam_load, 1.0) - lam) if it == 1 else 0.0
+            elif mode == "displacement":
+                tgt = target * min(step / steps, 1.0)
+                if abs(du2[control]) < 1e-300:
+                    break
+                dlam = (tgt - u[control] - du1[control]) / du2[control]
+            else:
+                if it == 1:
+                    n2 = np.linalg.norm(du2[tmask])
+                    if dl is None:
+                        dl = n2 / steps
+                    sign = 1.0 if du_prev is None else np.sign(du_prev[tmask] @ du2[tmask]) or 1.0
+                    dlam = sign * dl / n2
+                else:
+                    den = Du[tmask] @ du2[tmask]
+                    dlam = -(Du[tmask] @ du1[tmask]) / den if den else 0.0
+            du = du1 + dlam * du2
+            if not np.all(np.isfinite(du)):
+                break
+            dnorm = np.linalg.norm(du[tmask])
+            u, Rn = _apply(u, Rn, du)
+            Du += du
+            lam += dlam
+        sol.iterations += it
+        if not converged:
+            u, Rn, lam = u0, Rn0, lam0
+            model.trial = {}
+            step -= 1
+            cuts += 1
+            if cuts > 8:
+                sol.completion = "limit_point" if lam_max > lam + 1e-12 else "not_converged"
+                break
+            if mode == "load":
+                dlam_load /= 2
+            elif mode == "arc_length":
+                dl /= 2
+            else:
+                sol.completion = "not_converged"
+                break
+            continue
+        if mode == "arc_length" and lam > 1.0 + 1e-12:
+            # shorten the last step so that the stored results are at lambda = 1
+            u, Rn, lam = u0, Rn0, lam0
+            model.trial = {}
+            step -= 1
+            finishing = True
+            dlam_load = 1.0 - lam0
+            continue
+        cuts = 0
+        if abs(lam - 1.0) < 1e-9:
+            lam = 1.0
+        model.commit()
+        du_prev = Du
+        lam_max = max(lam_max, lam)
+        sol.u, sol.Rn, sol.load_factor, sol.max_load_factor, sol.steps = u, Rn, lam, lam_max, step
+        sol.springs_nonlinear = max(sol.springs_nonlinear, nonlin)
+        if control is not None:
+            sol.path.append((lam, u[control]))
+        if on_step:
+            on_step(sol)
+        if lam >= 1.0 - 1e-12:
+            break
+        if mode == "load" and dlam_load < 1.0 / steps and it <= 6:
+            dlam_load = min(2 * dlam_load, 1.0 / steps)
+        if mode == "arc_length":
+            dl *= min(max(np.sqrt(5.0 / max(it - 1, 1)), 0.5), 1.5) if (path or {}).get("adaptive", True) else 1.0
+        if mode == "displacement" and step >= steps:
+            sol.completion = "incomplete"
+            break
+        if max_steps is not None and step >= max_steps:
+            sol.completion = "limit_point" if lam_max > lam + 1e-9 else "incomplete"
+            break
+    # final state: residual for the reactions and the element results
+    lam = sol.load_factor
+    fint, _, _ = model.evaluate(sol.u, sol.Rn, scaled(lam), tangent=False, sol=sol)
+    sol.residual = fint - lam * P1
+    sol.model = model
+    sol.factors = scaled(lam)
+    return sol

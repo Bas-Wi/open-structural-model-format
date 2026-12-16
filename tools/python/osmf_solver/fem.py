@@ -551,7 +551,9 @@ class System:
     def invalidate(self):
         self._Klin = None
 
-    def load_vector(self, factors):
+    def load_vector(self, factors, strain=True):
+        """strain=False leaves out the equivalent forces of imposed strains on Solids (the nonlinear solver
+        takes those strains into the stresses)."""
         P = np.zeros(self.ndof)
         for lc, f in factors.items():
             if lc in self.P:
@@ -560,7 +562,10 @@ class System:
             if b.active and any(lc in b.loads for lc in factors):
                 np.add.at(P, b.dofs, b.feq(b.local_loads(factors)))
         for c in self.continua:
-            c.add_feq(P, factors)
+            if c.kind == "solid":
+                c.add_feq(P, factors, strain)
+            else:
+                c.add_feq(P, factors)
         return P
 
     def prescribed_vector(self, factors):

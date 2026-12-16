@@ -47,11 +47,16 @@ class Builder:
         return o["id"]
 
     # ------------------------------------------------------------ definitions
-    def material(self, E, nu, density=0.0, alpha=None, name="Material", category="other"):
+    def material(self, E, nu, density=0.0, alpha=None, name="Material", category="other", f_y=None, hardening=None):
         p = {"elastic_modulus": E, "poisson_ratio": nu, "density": density}
         if alpha is not None:
             p["thermal_expansion"] = alpha
-        return self._obj("materials", "Material", name=name, general={"category": category}, properties=p)
+        if f_y is not None:
+            p["strength"] = {"f_y": f_y}
+        keys = {}
+        if hardening is not None:
+            keys["extensions"] = {"osmf_solver": {"hardening_modulus": hardening}}
+        return self._obj("materials", "Material", name=name, general={"category": category}, properties=p, **keys)
 
     def section(self, name="Section", **props):
         return self._obj("sections", "Section", name=name, definition="explicit", properties=props)

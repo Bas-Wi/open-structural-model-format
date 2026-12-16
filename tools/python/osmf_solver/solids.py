@@ -57,7 +57,11 @@ class Solid:
         self.nodes = [am.node_index[u] for u in row["nodes"]]
         self.X = X = sys.xyz[self.nodes]
         prop = pkg.obj(row["property"])
-        mat = pkg.obj(prop["material"])["properties"]
+        mobj = pkg.obj(prop["material"])
+        mat = mobj["properties"]
+        fy = (mat.get("strength") or {}).get("f_y")
+        self.plastic = None if fy is None else dict(
+            f_y=fy, hardening=((mobj.get("extensions") or {}).get("osmf_solver") or {}).get("hardening_modulus", 0.0))
         if mat.get("orthotropic") or row.get("material_axes"):
             sys.warn("orthotropic Materials on Solids are not supported; the isotropic constants are used")
         self.mat = mat
@@ -99,6 +103,7 @@ class Solid:
             self.Kau = Kau
             self.enh = True
         self.feq = {}       # loadcase -> (3 nn)
+        self.feq_strain = {}  # the part of feq that comes from imposed strains
         self.eps0g = {}     # loadcase -> (g, 6)
         self.eps0n = {}     # loadcase -> (nn, 6)
 
@@ -130,6 +135,7 @@ class Solid:
             self._fa = getattr(self, "_fa", {})
             self._fa[lc] = self._fa.get(lc, 0) + fa
         self._add(lc, f)
+        self.feq_strain[lc] = self.feq_strain.get(lc, 0) + f
 
     def add_load(self, ld, lc, sys):
         t = ld["type"]
@@ -176,10 +182,12 @@ class Solid:
         else:
             sys.warn(f"Load type {t} is not supported and is skipped")
 
-    def add_feq(self, P, factors):
+    def add_feq(self, P, factors, strain=True):
         for lc, f in factors.items():
             if lc in self.feq:
                 np.add.at(P, self.dofs, f * self.feq[lc])
+            if not strain and lc in self.feq_strain:
+                np.add.at(P, self.dofs, -f * self.feq_strain[lc])
 
     def add_mass(self, m):
         mt = self.rho * self.volume * self.mass_factor
@@ -205,6 +213,123 @@ class Solid:
         return {
             "solid_stress": (stress_components(sig), dict(meta, components="sx sy sz txy tyz tzx s1 s2 s3 von_mises tmax", units=" ".join(["Pa"] * 11))),
             "solid_strain": (eps, dict(meta, components="ex ey ez gxy gyz gzx", units="- - - - - -")),
+        }
+
+    # ------------------------------------------------------------- nonlinear
+    def nl_new(self):
+        """History of the integration points: plastic strain, equivalent plastic strain, enhanced modes."""
+        g = len(self.detw)
+        return dict(ep=np.zeros((g, 6)), peeq=np.zeros(g), a=np.zeros(9))
+
+    def _plastic(self, e, hist, pl):
+        """Von Mises plasticity with linear isotropic hardening, radial return. e: (g, 6) total minus imposed strain.
+        Returns stress (g, 6), tangent (g, 6, 6), plastic strain, equivalent plastic strain."""
+        D = self.D
+        G = D[3, 3]
+        fy, Hh = pl["f_y"], pl.get("hardening", 0.0)
+        st = (e - hist["ep"]) @ D.T
+        p = st[:, :3].mean(axis=1)
+        s = st.copy()
+        s[:, :3] -= p[:, None]
+        q = np.sqrt(1.5 * ((s[:, :3] ** 2).sum(axis=1) + 2 * (s[:, 3:] ** 2).sum(axis=1)))
+        f = q - (fy + Hh * hist["peeq"])
+        Dt = np.tile(D, (len(e), 1, 1))
+        ep, peeq = hist["ep"].copy(), hist["peeq"].copy()
+        act = f > 1e-12 * fy
+        if act.any():
+            dg = f[act] / (3 * G + Hh)
+            qa = q[act]
+            sa = s[act]
+            st[act] -= (3 * G * dg / qa)[:, None] * sa
+            flow = 1.5 * sa / qa[:, None]
+            flow[:, 3:] *= 2
+            ep[act] += dg[:, None] * flow
+            peeq[act] += dg
+            nrm = sa / np.sqrt((sa[:, :3] ** 2).sum(axis=1) + 2 * (sa[:, 3:] ** 2).sum(axis=1))[:, None]
+            Id = np.diag([1, 1, 1, 0.5, 0.5, 0.5]) - np.outer([1, 1, 1, 0, 0, 0], [1, 1, 1, 0, 0, 0]) / 3
+            Dt[act] = (D[None] - (2 * G * 3 * G * dg / qa)[:, None, None] * Id[None]
+                       + (6 * G * G * (dg / qa - 1 / (3 * G + Hh)))[:, None, None] * np.einsum("gi,gj->gij", nrm, nrm))
+        return st, Dt, ep, peeq
+
+    def nl_state(self, ue, factors, geometric, pl, hist, tangent=True):
+        """Internal force and tangent at node displacements ue (nn, 3): total Lagrangian with Green-Lagrange
+        strains and second Piola-Kirchhoff stresses when `geometric`, small strains otherwise.
+        Returns f (3 nn), K, and the trial history (with the stresses at the integration points)."""
+        dN = self.dNdx                                               # (g, 3, nn)
+        g, nn = dN.shape[0], dN.shape[2]
+        if geometric:
+            F = np.eye(3) + np.einsum("ak,gja->gkj", ue, dN)
+            cr = np.einsum("gki,gja->gijak", F, dN)                  # F[k,i] dN[j,a]
+            B = np.stack([cr[:, 0, 0], cr[:, 1, 1], cr[:, 2, 2], cr[:, 0, 1] + cr[:, 1, 0],
+                          cr[:, 1, 2] + cr[:, 2, 1], cr[:, 0, 2] + cr[:, 2, 0]], axis=1).reshape(g, 6, 3 * nn)
+            C = np.einsum("gki,gkj->gij", F, F)
+            e = np.stack([0.5 * (C[:, 0, 0] - 1), 0.5 * (C[:, 1, 1] - 1), 0.5 * (C[:, 2, 2] - 1), C[:, 0, 1], C[:, 1, 2], C[:, 0, 2]], axis=1)
+        else:
+            F = None
+            B = self.Bg
+            e = B @ ue.ravel()
+        e0 = sum((f * self.eps0g[lc] for lc, f in factors.items() if lc in self.eps0g), 0.0)
+        e = e - e0
+        a = hist["a"].copy()
+        for _ in range(20 if self.enh else 1):
+            et = e + self.Gg @ a if self.enh else e
+            if pl:
+                S, Dt, ep, peeq = self._plastic(et, hist, pl)
+            else:
+                S, Dt, ep, peeq = et @ self.D.T, None, hist["ep"], hist["peeq"]
+            if not self.enh:
+                break
+            h = np.einsum("gik,gi,g->k", self.Gg, S, self.detw)
+            Dg = self.D[None] if Dt is None else Dt
+            Kaa = np.einsum("gik,gij,gjl,g->kl", self.Gg, Dg, self.Gg, self.detw)
+            if np.linalg.norm(h) <= 1e-10 * max(np.linalg.norm(np.einsum("gik,gi,g->gk", self.Gg, S, self.detw), axis=1).sum(), 1e-300):
+                break
+            a = a - np.linalg.solve(Kaa, h)
+        f = np.einsum("gik,gi,g->k", B, S, self.detw)
+        new = dict(ep=ep, peeq=peeq, a=a, S=S, F=F, e=et)
+        if not tangent:
+            return f, None, new
+        Dg = np.broadcast_to(self.D, (g, 6, 6)) if Dt is None else Dt
+        DB = (Dg * self.detw[:, None, None]) @ B
+        K = np.tensordot(B, DB, axes=([0, 1], [0, 1]))
+        if self.enh:
+            Kau = np.tensordot(self.Gg, DB, axes=([0, 1], [0, 1]))
+            Kua = np.tensordot(B, (Dg * self.detw[:, None, None]) @ self.Gg, axes=([0, 1], [0, 1]))
+            K = K - Kua @ np.linalg.solve(Kaa, Kau)
+        if geometric:
+            Sm = np.zeros((g, 3, 3))
+            Sm[:, 0, 0], Sm[:, 1, 1], Sm[:, 2, 2] = S[:, 0], S[:, 1], S[:, 2]
+            Sm[:, 0, 1] = Sm[:, 1, 0] = S[:, 3]
+            Sm[:, 1, 2] = Sm[:, 2, 1] = S[:, 4]
+            Sm[:, 0, 2] = Sm[:, 2, 0] = S[:, 5]
+            kab = np.einsum("gia,gij,gjb,g->ab", dN, Sm, dN, self.detw)
+            K = K + np.kron(kab, np.eye(3))
+        return f, K, new
+
+    def nl_results(self, new):
+        """Cauchy stresses and strains at the element nodes, extrapolated from the integration points."""
+        S, F = new["S"], new["F"]
+        if F is not None:
+            Sm = np.zeros((len(S), 3, 3))
+            Sm[:, 0, 0], Sm[:, 1, 1], Sm[:, 2, 2] = S[:, 0], S[:, 1], S[:, 2]
+            Sm[:, 0, 1] = Sm[:, 1, 0] = S[:, 3]
+            Sm[:, 1, 2] = Sm[:, 2, 1] = S[:, 4]
+            Sm[:, 0, 2] = Sm[:, 2, 0] = S[:, 5]
+            c = np.einsum("gik,gkl,gjl->gij", F, Sm, F) / np.linalg.det(F)[:, None, None]
+            S = np.stack([c[:, 0, 0], c[:, 1, 1], c[:, 2, 2], c[:, 0, 1], c[:, 1, 2], c[:, 0, 2]], axis=1)
+        sh = self.sh
+        if len(S) < 4:
+            ex = np.full((sh.nn, len(S)), 1.0 / len(S))
+        else:
+            A = np.hstack([np.ones((len(S), 1)), sh.gp])
+            An = np.hstack([np.ones((sh.nn, 1)), sh.nat])
+            ex = An @ np.linalg.pinv(A)
+        meta = dict(coordinate_system="global", location_type="element_node")
+        return {
+            "solid_stress": (stress_components(ex @ S), dict(meta, components="sx sy sz txy tyz tzx s1 s2 s3 von_mises tmax", units=" ".join(["Pa"] * 11))),
+            "solid_strain": (ex @ new["e"], dict(meta, components="ex ey ez gxy gyz gzx", units="- - - - - -")),
+            "solid_plastic_strain": (np.concatenate([ex @ new["ep"], (ex @ new["peeq"])[:, None]], axis=1),
+                                     dict(meta, components="ex ey ez gxy gyz gzx equivalent", units="- - - - - - -")),
         }
 
 

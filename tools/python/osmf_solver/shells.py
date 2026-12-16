@@ -232,9 +232,10 @@ class Shell:
                 k0 = k0 + f * self.eps0[lc][1]
         return e0, k0
 
-    def resultants(self, u, factors):
+    def resultants(self, u, factors, ul=None):
         """[nx ny nxy mx my mxy qx qy] at the integration points and at the nodes (local axes)."""
-        ul = self.T @ u[self.dofs]
+        if ul is None:
+            ul = self.T @ u[self.dofs]
         a = self._alpha(ul, factors)
         e0, k0 = self._eps0(factors)
         vals = []
@@ -258,8 +259,8 @@ class Shell:
             nod = lin.N(sh.nat) @ coef
         return vals, nod
 
-    def results(self, u, factors):
-        _, nod = self.resultants(u, factors)
+    def results(self, u, factors, ul=None):
+        _, nod = self.resultants(u, factors, ul)
         return {"shell_force": (nod, dict(coordinate_system="element_local", location_type="element_node", components=COMP, units=UNITS))}
 
     def Kg(self, u, factors):
