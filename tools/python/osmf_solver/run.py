@@ -89,18 +89,26 @@ def state_view(pkg: Package, am, state_id):
         sid = st.get("parent")
     chain.reverse()
     msgs = []
-    exists = {e["id"]: e["id"] not in added_anywhere for e in am.elements}
-    cexists = {c["id"]: c["id"] not in added_anywhere for c in am.couplings}
+    exists = {e["id"]: e["id"] not in added_anywhere and e.get("source") not in added_anywhere for e in am.elements}
+    cexists = {c["id"]: c["id"] not in added_anywhere and c.get("source") not in added_anywhere for c in am.couplings}
+    from_source = {}
+    for e in am.elements:
+        if e.get("source"):
+            from_source.setdefault(e["source"], []).append(e["id"])
+    node_source = {u: am.node_ids[i] for i, u in enumerate(am.raw["analysis_nodes"].get("source") or []) if u}
     prop_of, by_id, supports = {}, dict(pkg.by_id), list(am.supports)
     for st in chain:
         for d in st.get("deltas", []):
             k, o = d["kind"], d["object"]
             if k in ("add", "remove"):
                 tgt = exists if o in exists else cexists if o in cexists else None
-                if tgt is None:
-                    msgs.append("a delta on a Structural Model object is not supported without generation; skipped")
-                else:
+                if tgt is not None:
                     tgt[o] = k == "add"
+                elif o in from_source:
+                    for eid in from_source[o]:
+                        exists[eid] = k == "add"
+                else:
+                    msgs.append("a delta on an object without analysis elements is skipped")
             elif k == "replace":
                 if o in exists and d["field"] == "property":
                     prop_of[o] = d["value"]
@@ -109,6 +117,7 @@ def state_view(pkg: Package, am, state_id):
                 else:
                     msgs.append("a replace delta on a Structural Model element is not supported without generation; skipped")
             elif k == "change_support":
+                o = node_source.get(o, o)
                 if o in am.node_index:
                     supports[am.node_index[o]] = d["support"]
             else:
@@ -317,6 +326,15 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 w("initial_case is not supported; the Task is calculated from rest")
             if kind == "response_spectrum" and at["modal_case"] not in done:
                 again.append(t)
+                continue
+            if kind == "staged":
+                from . import staged
+                pos = positions if not isinstance(positions, dict) else DEFAULT_POSITIONS
+                res = staged.solve_staged(pkg, pkg.analysis_models[t["analysis_model"]], t, cases, pos, w, state_view, extract, CaseResult)
+                for cr in res:
+                    done[cr.case_id] = cr
+                out[t["id"]] = res
+                log.append((t, msgs))
                 continue
             if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal", "response_spectrum"):
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))

@@ -382,18 +382,23 @@ class System:
             self.P[lc["id"]] = np.zeros(self.ndof)
             f = lc.get("self_weight_factor", 0.0)
             if f:
+                only = None
                 if lc.get("self_weight_state"):
-                    self.warn("self_weight_state is not supported; the self-weight of all elements is applied")
+                    # only what becomes active in that State [L12]
+                    st = pkg.by_id.get(lc["self_weight_state"]) or {}
+                    only = {d["object"] for d in st.get("deltas", []) if d["kind"] == "add"}
+                mine = lambda row: only is None or row["id"] in only or row.get("source") in only
                 for b in self.beams:
                     w = b.mat.get("density", 0.0) * f
-                    if w:
+                    if w and mine(b.row):
                         qi = w * b.sec_i["area"] * (b.R @ g)
                         qj = w * (b.sec_j or b.sec_i)["area"] * (b.R @ g)
                         b.loads.setdefault(lc["id"], []).append(dict(kind="line", a0=0.0, a1=b.L, q0=np.r_[qi, 0, 0, 0], q1=np.r_[qj, 0, 0, 0]))
                         if b.cable:
                             b.cable["q"][lc["id"]] = b.cable["q"].get(lc["id"], 0.0) + f * b.cable["w"]
                 for c in self.continua:
-                    c.add_body(lc["id"], g * f, self_weight=True)
+                    if mine(c.row):
+                        c.add_body(lc["id"], g * f, self_weight=True)
         for ld in am.loads:
             lc = ld["loadcase"]
             t = ld["type"]

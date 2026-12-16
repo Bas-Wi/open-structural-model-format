@@ -3,14 +3,15 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from benchmarks import cables, concrete, contact, dynamics, nonlinear, shells, solids  # noqa: E402
+from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, shells, solids  # noqa: E402
 
 FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.cantilever_gap, contact.beam_liftoff,
         contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
         nonlinear.plastic_bar, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
         concrete.prestressed_beam, concrete.shrinkage_table, cables.catenary_level,
-        cables.cable_point_load, cables.stay_pretension]
+        cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
+        staged.restrained_shrinkage, staged.made_continuous]
 
 
 @pytest.mark.parametrize("bench", FAST, ids=lambda f: f.__name__)
@@ -24,7 +25,8 @@ def test_benchmark_packages_are_valid_osmf(tmp_path):
     solids.hanging_bar()
     from benchmarks.common import OUT
     cables.stay_pretension()
-    files = sorted(OUT.glob("solid-selfweight-*.smf")) + sorted(OUT.glob("cable-*.smf"))
+    staged.span_by_span()
+    files = sorted(OUT.glob("solid-selfweight-*.smf")) + sorted(OUT.glob("cable-*.smf")) + sorted(OUT.glob("staged-*.smf"))
     assert files
     report = Validator().validate_paths(files)
     assert not [f for f in report.findings if f.severity == "error"]
