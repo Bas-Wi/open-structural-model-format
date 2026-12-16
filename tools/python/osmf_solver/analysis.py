@@ -22,6 +22,10 @@ def _reduce(sys, K):
     return (T.T @ K @ T).tocsc()
 
 
+class SingularModel(RuntimeError):
+    pass
+
+
 def _stabilise(Kr):
     """Give DOFs without any stiffness (for example the rotations of a truss node) a unit stiffness."""
     d = Kr.diagonal()
@@ -38,7 +42,11 @@ def _solve(Kr, r):
     r = np.where(dead, 0.0, r)
     if Kr.shape[0] == 0:
         return np.zeros(0)
-    return spla.splu(Kr).solve(r)
+    try:
+        return spla.splu(Kr).solve(r)
+    except RuntimeError as e:
+        raise SingularModel("the stiffness matrix is singular: the model is a mechanism or is not supported enough "
+                            "(check the supports, the releases and elements that are not connected)") from e
 
 
 def spring_state(sys, u, factors):
