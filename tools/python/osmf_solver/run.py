@@ -75,6 +75,64 @@ def imperfection_offsets(pkg: Package, am, imp_ids, done, warn):
     return off if np.any(off) else None
 
 
+def state_view(pkg: Package, am, state_id):
+    """The package and Analysis Model as they are in a Structural State (deltas on analysis objects [T11]).
+    Returns (pkg, am, messages)."""
+    import copy
+    states = {s["id"]: s for s in pkg.structural.get("structural_states", [])}
+    added_anywhere = {d["object"] for s in states.values() for d in s.get("deltas", []) if d["kind"] == "add"}
+    chain, sid = [], state_id
+    while sid:
+        st = states[sid]
+        chain.append(st)
+        sid = st.get("parent")
+    chain.reverse()
+    msgs = []
+    exists = {e["id"]: e["id"] not in added_anywhere for e in am.elements}
+    cexists = {c["id"]: c["id"] not in added_anywhere for c in am.couplings}
+    prop_of, by_id, supports = {}, dict(pkg.by_id), list(am.supports)
+    for st in chain:
+        for d in st.get("deltas", []):
+            k, o = d["kind"], d["object"]
+            if k in ("add", "remove"):
+                tgt = exists if o in exists else cexists if o in cexists else None
+                if tgt is None:
+                    msgs.append("a delta on a Structural Model object is not supported without generation; skipped")
+                else:
+                    tgt[o] = k == "add"
+            elif k == "replace":
+                if o in exists and d["field"] == "property":
+                    prop_of[o] = d["value"]
+                elif o in by_id and d["field"] in ("material", "section_i", "section_j"):
+                    by_id[o] = dict(by_id[o], **{d["field"]: d["value"]})
+                else:
+                    msgs.append("a replace delta on a Structural Model element is not supported without generation; skipped")
+            elif k == "change_support":
+                if o in am.node_index:
+                    supports[am.node_index[o]] = d["support"]
+            else:
+                msgs.append(f"delta kind {k!r} is not supported; skipped")
+    if not (added_anywhere or prop_of or chain and any(st.get("deltas") for st in chain)):
+        return pkg, am, msgs
+    am2 = copy.copy(am)
+    am2.elements = [dict(e, property=prop_of[e["id"]]) if e["id"] in prop_of else e for e in am.elements if exists[e["id"]]]
+    am2.element_index = {e["id"]: i for i, e in enumerate(am2.elements)}
+    am2.couplings = [c for c in am.couplings if cexists[c["id"]]]
+    am2.supports = supports
+    used = set()
+    for e in am2.elements:
+        used.update(e["nodes"])
+    for c in am2.couplings:
+        used.add(c["target_node"])
+        used.update(sn["node"] for sn in c["source_nodes"])
+    if len(used) < am.n_nodes:      # inactive nodes: ignore their supports and loads [T8]
+        am2.supports = [sp if u in used else {} for u, sp in zip(am.node_ids, supports)]
+        am2.loads = [ld for ld in am.loads if ld.get("node", next(iter(used))) in used]
+    pkg2 = copy.copy(pkg)
+    pkg2.by_id = by_id
+    return pkg2, am2, msgs
+
+
 def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
     """Result quantities of one solution, as {name: dict}."""
     am = sys.am
@@ -89,7 +147,8 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         r = K @ u + fs - sys.load_vector(factors)
         if sol.Kg is not None:
             r = r + sol.Kg @ u
-        r = np.where(sys.support_dofs, r, 0.0).reshape(-1, 6)
+        r_el = r
+        r = np.where(sys.support_dofs, sys.T_all.T @ r, 0.0).reshape(-1, 6)
         has = np.array([bool(s) for s in am.supports])
         for s in sys.springs:
             if s.ground:
@@ -100,6 +159,24 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         idx = np.flatnonzero(has)
         q["node_reaction"] = dict(rows=[am.node_ids[i] for i in idx], values=r[idx], coordinate_system="global",
                                   location_type="node", components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
+    if static and am.couplings and sys.slaves:
+        # force of each coupling on its target node: the unbalanced element forces there [P25]
+        cf, rows = [], []
+        rr = r_el.reshape(-1, 6)
+        seen = set()
+        for c in am.couplings:
+            t = am.node_index[c["target_node"]]
+            if t in seen:
+                continue
+            seen.add(t)
+            f = np.zeros(6)
+            for d in range(6):
+                if (6 * t + d) in sys.slaves:
+                    f[d] = rr[t, d]
+            cf.append(f)
+            rows.append(c["id"])
+        q["coupling_force"] = dict(rows=rows, values=np.array(cf), coordinate_system="global", location_type="node",
+                                   components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
     if sys.beams:
         vals = np.zeros((len(sys.beams), len(positions), 6))
         for k, b in enumerate(sys.beams):
@@ -130,7 +207,7 @@ def continuum_results(sys, u, factors):
     groups = {}
     for c in sys.continua:
         for name, (vals, meta) in c.results(u, factors).items():
-            g = groups.setdefault((name, vals.shape[1:]), dict(rows=[], values=[], **meta))
+            g = groups.setdefault((name, vals.shape), dict(rows=[], values=[], **meta))
             g["rows"].append(c.row["id"])
             g["values"].append(vals)
     out = {}
@@ -168,12 +245,16 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
             except KeyError:
                 again.append(t)
                 continue
-            if t.get("structural_state") or t.get("initial_case"):
-                w("structural_state and initial_case are not supported; the Task is calculated on State 0 from rest")
+            tpkg = pkg
+            if t.get("structural_state"):
+                tpkg, am, m2 = state_view(pkg, am, t["structural_state"])
+                msgs.extend(m2)
+            if t.get("initial_case"):
+                w("initial_case is not supported; the Task is calculated from rest")
             if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal"):
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))
                 continue
-            sys = System(pkg, am, offsets=off, warn=w)
+            sys = System(tpkg, am, offsets=off, warn=w)
             res = []
             for cid in t.get("cases", []):
                 case = cases[cid]

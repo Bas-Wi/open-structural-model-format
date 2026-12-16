@@ -62,7 +62,7 @@ def dof_law(beh, d, k_fixed):
         gp, gn = beh.get("gap_pos", 0.0), beh.get("gap_neg", 0.0)
         if d > gp:
             return k * (d - gp), k
-        if d < -gn:
+        if d <= -gn:
             return k * (d + gn), k
         return 0.0, 0.0
     if b == "elastic_plastic":
@@ -279,7 +279,7 @@ class System:
         self.n = am.n_nodes
         self.ndof = 6 * self.n
         self.beams, self.springs, self.continua = [], [], []
-        from . import continuum, solids  # noqa: F401 (registers the shapes)
+        from . import continuum, shells, solids  # noqa: F401 (registers the shapes)
         for k, row in enumerate(am.elements):
             if active is not None and not active(row):
                 continue
@@ -505,6 +505,15 @@ class System:
                     jj.append(col[d])
                     vv.append(v)
         self.T = sp.csr_matrix((vv, (ii, jj)), shape=(self.ndof, len(self.free_idx)))
+        # the same with the fixed DOFs as masters too: carries the forces of couplings to the supports
+        ii, jj, vv = [], [], []
+        for d in range(self.ndof):
+            if d not in slaves:
+                ii.append(d), jj.append(d), vv.append(1.0)
+        for s_, ex in slaves.items():
+            for d, v in ex.items():
+                ii.append(s_), jj.append(d), vv.append(v)
+        self.T_all = sp.csr_matrix((vv, (ii, jj)), shape=(self.ndof, self.ndof))
 
     @staticmethod
     def _substitute(row, slaves):

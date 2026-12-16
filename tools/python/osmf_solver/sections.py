@@ -109,7 +109,7 @@ def _geometry(geom: dict) -> dict:
             poly(h, -1)
     for ln in geom.get("lines", []):
         t = ln["thickness"]
-        pts = ln["points"] if "points" in ln else ln.get("centre_line") or ln.get("path")
+        pts = [ln["start"], ln["end"]]
         for (y0, z0), (y1, z1) in zip(pts[:-1], pts[1:]):
             L = math.hypot(y1 - y0, z1 - z0)
             if L == 0:
@@ -128,6 +128,96 @@ def _geometry(geom: dict) -> dict:
     return out
 
 
+def torsion_constant(geom: dict, cells_across=4, max_cells=1_500_000):
+    """Saint-Venant torsion constant of a geometry Section by the Prandtl stress function on a raster.
+
+    Closed cells are handled by filling the holes with a material without shear stiffness, so the
+    stress function becomes constant there. J = 2 * integral of phi over the solid and the holes.
+    """
+    import numpy as np
+    import scipy.sparse as sp
+    import scipy.sparse.linalg as spla
+    from scipy import ndimage
+    parts, lines = geom.get("parts", []), geom.get("lines", [])
+    pts = [p for part in parts for p in part["outline"]]
+    tmin = math.inf
+    for ln in lines:
+        t = ln["thickness"]
+        tmin = min(tmin, t)
+        pts += [[ln["start"][0] - t, ln["start"][1] - t], [ln["end"][0] + t, ln["end"][1] + t],
+                [ln["start"][0] + t, ln["start"][1] + t], [ln["end"][0] - t, ln["end"][1] - t]]
+    pts = np.array(pts, float)
+    lo, hi = pts.min(axis=0), pts.max(axis=0)
+    size = hi - lo
+    h = (tmin / cells_across) if lines else min(size) / 60
+    h = max(h, math.sqrt(size[0] * size[1] / max_cells))
+    ny, nz = int(math.ceil(size[0] / h)) + 2, int(math.ceil(size[1] / h)) + 2
+    Y = lo[0] + (np.arange(ny) - 0.5) * h
+    Z = lo[1] + (np.arange(nz) - 0.5) * h
+    yy, zz = np.meshgrid(Y, Z, indexing="ij")
+    solid = np.zeros((ny, nz), bool)
+    for ln in lines:
+        a, b = np.array(ln["start"], float), np.array(ln["end"], float)
+        L = np.linalg.norm(b - a)
+        if L == 0:
+            continue
+        e = (b - a) / L
+        s = (yy - a[0]) * e[0] + (zz - a[1]) * e[1]
+        d = -(yy - a[0]) * e[1] + (zz - a[1]) * e[0]
+        solid |= (s >= 0) & (s <= L) & (np.abs(d) <= ln["thickness"] / 2)
+
+    def in_poly(poly):
+        poly = np.array(poly, float)
+        ins = np.zeros((ny, nz), bool)
+        n = len(poly)
+        for i in range(n):
+            (y0, z0), (y1, z1) = poly[i], poly[(i + 1) % n]
+            if z0 == z1:
+                continue
+            cross = ((z0 > zz) != (z1 > zz)) & (yy < (y1 - y0) * (zz - z0) / (z1 - z0) + y0)
+            ins ^= cross
+        return ins
+    for part in parts:
+        m = in_poly(part["outline"])
+        for hole in part.get("holes", []):
+            m &= ~in_poly(hole)
+        solid |= m
+    lab, _ = ndimage.label(~solid)
+    outside = lab == lab[0, 0]
+    hole = ~solid & ~outside
+    active = solid | hole
+    idx = -np.ones((ny, nz), int)
+    idx[active] = np.arange(active.sum())
+    c = np.where(hole, 1.0e7, 1.0)              # 1 / G, relative
+    n = int(active.sum())
+    rows, cols, vals = [], [], []
+    diag = np.zeros(n)
+    for dy, dz in ((1, 0), (0, 1)):
+        a_ = active[: ny - dy, : nz - dz]
+        b_ = active[dy:, dz:]
+        ca, cb = c[: ny - dy, : nz - dz], c[dy:, dz:]
+        ia, ib = idx[: ny - dy, : nz - dz], idx[dy:, dz:]
+        both = a_ & b_
+        k = 2 * ca[both] * cb[both] / (ca[both] + cb[both])
+        rows += [ia[both], ib[both]]
+        cols += [ib[both], ia[both]]
+        vals += [-k, -k]
+        np.add.at(diag, ia[both], k)
+        np.add.at(diag, ib[both], k)
+        only_a, only_b = a_ & ~b_, b_ & ~a_     # boundary to the outside: phi = 0 at the face
+        np.add.at(diag, ia[only_a], 2 * ca[only_a])
+        np.add.at(diag, ib[only_b], 2 * cb[only_b])
+    rows.append(np.arange(n))
+    cols.append(np.arange(n))
+    vals.append(diag)
+    A = sp.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+    phi = spla.spsolve(A.tocsc(), np.full(n, 2.0 * h * h))
+    return float(2.0 * phi.sum() * h * h)
+
+
+_J_CACHE = {}
+
+
 def section_properties(sec: dict, warn=None) -> dict:
     """The Section Properties a beam element needs, with modifiers applied [M18]."""
     d = sec["definition"]
@@ -139,8 +229,10 @@ def section_properties(sec: dict, warn=None) -> dict:
         p.update({k: v for k, v in stored.items() if k in KEYS and v is not None})
     elif d == "geometry":
         p = _geometry(sec["geometry"])
-        if "i_t" not in stored and warn:
-            warn(f"Section {sec.get('name') or sec['id']}: torsion constant of a geometry Section is approximate")
+        if "i_t" not in stored:
+            if sec["id"] not in _J_CACHE:
+                _J_CACHE[sec["id"]] = torsion_constant(sec["geometry"])
+            p["i_t"] = _J_CACHE[sec["id"]]
         p.update({k: v for k, v in stored.items() if k in KEYS and v is not None})
     else:
         raise ValueError(f"Section definition {d!r}")

@@ -97,9 +97,11 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
         K = sys.K_linear()
         fs, Ks, nonlin = spring_state(sys, u, factors)
         Kt = K + Ks + Kg
-        res = P - K @ u - Kg @ u - fs
-        du = T @ _solve(_reduce(sys, Kt), T.T @ res)
-        u = u + du
+        # total form: the spring law is affine around u (fs = Ks u + f0), which avoids the round-off of P - K u
+        rhs = P - (fs - Ks @ u) - Kt @ up
+        u_new = up + T @ _solve(_reduce(sys, Kt), T.T @ rhs)
+        du = u_new - u
+        u = u_new
         changed = False
         for b in sys.beams:                      # strut and tie
             if b.one_way:
