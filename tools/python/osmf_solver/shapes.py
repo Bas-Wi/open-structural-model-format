@@ -146,9 +146,61 @@ class Shape:
         return out
 
 
+def _pyramid_rule(n):
+    """Rule on the pyramid with base [-1, 1]^2 at zeta = 0 and apex at zeta = 1 (collapsed cube)."""
+    x, w = np.polynomial.legendre.leggauss(n)
+    c, wc = _gl(n + 1)
+    pts, wts = [], []
+    for (a, wa), (b, wb), (z, wz) in itertools.product(zip(x, w), zip(x, w), zip(c, wc)):
+        pts.append((a * (1 - z), b * (1 - z), z))
+        wts.append(wa * wb * wz * (1 - z) ** 2)
+    return np.array(pts), np.array(wts)
+
+
+class Pyramid5(Shape):
+    """Five-node pyramid, VTK order: the base counter-clockwise, then the apex. Rational shape functions."""
+    SIG = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)], float)
+
+    def __init__(self):
+        self.name = "pyramid5"
+        self.nat = np.array([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (0, 0, 1)], float)
+        self.dim, self.nn, self.corners = 3, 5, 5
+        self.faces = [(0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
+        self.gp, self.gw = _pyramid_rule(2)
+        self.Ng, self.dNg = self.N(self.gp), self.dN(self.gp)
+        self.Nn, self.dNn = self.N(self.nat), self.dN(self.nat)
+
+    @staticmethod
+    def _r(xi):
+        xi = np.atleast_2d(np.asarray(xi, float))
+        x, y, z = xi[:, 0], xi[:, 1], xi[:, 2]
+        d = 1 - z
+        ok = d > 1e-12
+        inv = np.where(ok, 1 / np.where(ok, d, 1.0), 0.0)
+        return x, y, z, inv
+
+    def N(self, xi):
+        x, y, z, inv = self._r(xi)
+        out = np.zeros((len(x), 5))
+        for i, (sx, sy) in enumerate(self.SIG):
+            out[:, i] = 0.25 * ((1 + sx * x) * (1 + sy * y) - z + sx * sy * x * y * z * inv)
+        out[:, 4] = z
+        return out
+
+    def dN(self, xi):
+        x, y, z, inv = self._r(xi)
+        out = np.zeros((len(x), 3, 5))
+        for i, (sx, sy) in enumerate(self.SIG):
+            out[:, 0, i] = 0.25 * (sx * (1 + sy * y) + sx * sy * y * z * inv)
+            out[:, 1, i] = 0.25 * (sy * (1 + sx * x) + sx * sy * x * z * inv)
+            out[:, 2, i] = 0.25 * (-1 + sx * sy * x * y * inv * inv)
+        out[:, 2, 4] = 1.0
+        return out
+
+
 @lru_cache(maxsize=None)
 def shape(name):
-    return Shape(name)
+    return Pyramid5() if name == "pyramid5" else Shape(name)
 
 
 def face_shape(n):

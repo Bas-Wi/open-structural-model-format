@@ -61,6 +61,13 @@ class Grid:
                     ids = []
                     if shape.startswith("hex"):
                         ids.append(self.B.element(shape, [nd(p) for p in H], prop))
+                    elif shape == "pyramid5":
+                        # six pyramids on the faces of the cell, with their apex at its centre
+                        mid = lambda line, q: 0.5 * (line[q] + line[q + 1])
+                        apex = self.B.node(*self.fmap(mid(self.a, i), mid(self.b, j), mid(self.c, k)))
+                        self.extra = getattr(self, "extra", []) + [apex]
+                        for face in S("hex8").faces:
+                            ids.append(self.B.element(shape, [nd(c8[q]) for q in face] + [apex], prop))
                     else:
                         split, edges = (TET_SPLIT, TET_E) if shape.startswith("tet") else (WEDGE_SPLIT, WED_E)
                         for t in split:

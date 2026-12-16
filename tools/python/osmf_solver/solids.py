@@ -1,4 +1,4 @@
-"""Solid elements: tet4, tet10, hex8 (with incompatible modes), hex20, wedge6, wedge15."""
+"""Solid elements: tet4, tet10, hex8 (with incompatible modes), hex20, wedge6, wedge15, pyramid5."""
 from __future__ import annotations
 
 import numpy as np
@@ -338,5 +338,5 @@ class Solid:
         }
 
 
-for _n in ("tet4", "tet10", "hex8", "hex20", "wedge6", "wedge15"):
+for _n in ("tet4", "tet10", "hex8", "hex20", "wedge6", "wedge15", "pyramid5"):
     continuum.register(_n, Solid)

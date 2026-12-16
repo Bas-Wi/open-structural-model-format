@@ -9,7 +9,7 @@ from osmf_solver.builder import Builder
 
 from .common import Grid, Run, result
 
-SHAPES = ("tet4", "tet10", "hex8", "hex20", "wedge6", "wedge15")
+SHAPES = ("tet4", "tet10", "hex8", "hex20", "wedge6", "wedge15", "pyramid5")
 ALL = ("x", "y", "z")
 
 
