@@ -377,5 +377,18 @@ class Shell:
             m[6 * n:6 * n + 3] += v
 
 
+    def Me(self):
+        """Consistent mass matrix: translations, and the rotary inertia rho t^3 / 12 about the local x and y."""
+        rho = self.rho * self.prop.get("mass_factor", 1.0)
+        m = sum(g["dA"] * np.outer(g["N"], g["N"]) for g in self.gp)
+        rot = self.R.T @ np.diag([1.0, 1.0, 0.0]) @ self.R * (rho * self.t ** 3 / 12)
+        M = np.zeros((6 * self.nn, 6 * self.nn))
+        for a in range(self.nn):
+            for b in range(self.nn):
+                M[6 * a:6 * a + 3, 6 * b:6 * b + 3] = rho * self.t * m[a, b] * np.eye(3)
+                M[6 * a + 3:6 * a + 6, 6 * b + 3:6 * b + 6] = m[a, b] * rot
+        return M
+
+
 for _n in ("tri3", "tri6", "quad4", "quad8", "quad9"):
     continuum.register(_n, Shell)

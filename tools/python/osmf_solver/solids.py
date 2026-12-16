@@ -198,6 +198,11 @@ class Solid:
         for n, v in zip(self.nodes, d):
             m[6 * n:6 * n + 3] += v
 
+    def Me(self):
+        """Consistent mass matrix on the translational DOFs."""
+        m = np.einsum("ga,gb,g->ab", self.sh.Ng, self.sh.Ng, self.detw) * self.rho * self.mass_factor
+        return np.kron(m, np.eye(3))
+
     # --------------------------------------------------------------- results
     def results(self, u, factors):
         ue = u[self.dofs]

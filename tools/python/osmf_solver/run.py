@@ -240,6 +240,45 @@ def continuum_results(sys, u, factors, nl=None):
     return out
 
 
+def response_spectrum(sys, at, modal, positions, consistent=True):
+    """Peak values of a response spectrum Case [R26]: the modes of the modal Case, combined per direction
+    (CQC, SRSS or absolute sum) and over the directions (SRSS or 100-30 rule)."""
+    M = sys.mass_matrix(consistent)
+    modes = [(a["frequency"], phi) for (a, _q, phi) in modal.subs if a["frequency"] > 0]
+    w = np.array([2 * np.pi * f for f, _ in modes])
+    per_dir = []
+    for d in at["directions"]:
+        r = np.zeros(sys.ndof)
+        r["xyz".index(d["direction"])::6] = 1.0
+        resp = []
+        for (f, phi), wi in zip(modes, w):
+            gam = (phi @ (M @ r)) / (phi @ (M @ phi))
+            sa = analysis.spectrum_value(d["spectrum"], 1.0 / f) * d.get("factor", 1.0)
+            resp.append(extract(sys, analysis.Solution(sys, gam * sa / wi ** 2 * phi, {}), positions))
+        comb = {}
+        mc = at["modal_combination"]
+        rho = analysis.cqc_rho(w, at.get("damping", 0.05)) if mc == "cqc" else None
+        for name in resp[0]:
+            vals = np.array([np.nan_to_num(np.asarray(q[name]["values"], float)) for q in resp])
+            if mc == "abs":
+                v = np.abs(vals).sum(axis=0)
+            elif mc == "srss":
+                v = np.sqrt((vals ** 2).sum(axis=0))
+            else:
+                v = np.sqrt(np.maximum(np.einsum("i...,ij,j...->...", vals, rho, vals), 0.0))
+            comb[name] = dict(resp[0][name], values=v)
+        per_dir.append(comb)
+    out = {}
+    for name in per_dir[0]:
+        vals = np.array([c[name]["values"] for c in per_dir])
+        if at.get("directional_combination", "srss") == "srss" or len(vals) == 1:
+            v = np.sqrt((vals ** 2).sum(axis=0))
+        else:
+            v = np.max([vals[i] + 0.3 * (vals.sum(axis=0) - vals[i]) for i in range(len(vals))], axis=0)
+        out[name] = dict(per_dir[0][name], values=v)
+    return out
+
+
 def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_tasks=None):
     """Runs every supported Task. Returns {task id: [CaseResult]} and a list of messages."""
     calc = pkg.calculations
@@ -267,10 +306,14 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 msgs.extend(m2)
             if t.get("initial_case"):
                 w("initial_case is not supported; the Task is calculated from rest")
-            if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal"):
+            if kind == "response_spectrum" and at["modal_case"] not in done:
+                again.append(t)
+                continue
+            if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal", "response_spectrum"):
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))
                 continue
             sys = System(tpkg, am, offsets=off, warn=w)
+            consistent = ((at.get("extensions") or {}).get("osmf_solver") or {}).get("mass_formulation", "consistent") != "lumped"
             res = []
             for cid in t.get("cases", []):
                 case = cases[cid]
@@ -312,8 +355,11 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                     for lam, phi in modes:
                         sol = analysis.Solution(sys, phi, {})
                         cr.subs.append((dict(load_factor=float(lam)), extract(sys, sol, pos_of(cid), static=False), phi))
+                elif kind == "response_spectrum":
+                    cr.quantities = response_spectrum(sys, at, done[at["modal_case"]], pos_of(cid), consistent)
                 else:
-                    for f, phi in analysis.solve_modal(sys, at["modes"]):
+                    cr.modal = []
+                    for f, phi in analysis.solve_modal(sys, at["modes"], consistent, cr.modal):
                         sol = analysis.Solution(sys, phi, {})
                         cr.subs.append((dict(frequency=float(f)), extract(sys, sol, pos_of(cid), static=False), phi))
                 done[cid] = cr

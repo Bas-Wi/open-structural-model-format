@@ -43,6 +43,8 @@ def _solve(Kr, r):
 
 def spring_state(sys, u, factors):
     """Global internal force and tangent matrices of all springs at displacement u."""
+    if getattr(sys, "_Klin", None) is None:
+        sys.K_linear()                      # sets k_fixed
     kf = sys.k_fixed
     f = np.zeros(sys.ndof)
     mats = []
@@ -167,18 +169,110 @@ def solve_buckling(sys, factors, modes):
     return base, out
 
 
-def solve_modal(sys, modes):
+def _mass(sys, consistent=True):
+    return sys.mass_matrix(consistent)
+
+
+def solve_modal(sys, modes, consistent=True, info=None):
+    """Natural frequencies and modes: K phi = omega^2 M phi. A shift keeps the factorisation possible when the
+    structure can move freely; such rigid-body modes come out with a frequency of (nearly) zero.
+    Returns [(frequency in Hz, mode)], and fills `info` with the participation factors and effective masses."""
     _, Ks, _ = spring_state(sys, np.zeros(sys.ndof), {})
+    M = _mass(sys, consistent)
     Kr = _reduce(sys, sys.K_linear() + Ks)
-    Mr = _reduce(sys, sp.diags(sys.lumped_mass()))
-    mu, vec = _eig_largest(Mr, Kr, modes)
+    Mr = _reduce(sys, M)
+    kd, md = Kr.diagonal(), Mr.diagonal()
+    pos = md > 0
+    if not pos.any():
+        return []
+    sigma = 1e-7 * np.max(kd[pos] / md[pos]) if pos.any() else 0.0
+    n_mass = int(np.linalg.matrix_rank(Mr.toarray())) if Mr.shape[0] <= DENSE_LIMIT else int(pos.sum())
+    modes = min(modes, n_mass)
+    mu, vec = _eig_largest(Mr, Kr + sigma * Mr, modes)
     out = []
+    R = np.zeros((sys.ndof, 3))
+    for k in range(3):
+        R[k::6, k] = 1.0
+    total = np.array([R[:, k] @ (M @ R[:, k]) for k in range(3)])
     for i in range(min(modes, len(mu))):
         if mu[i] <= 0:
             break
+        w2 = max(1.0 / mu[i] - sigma, 0.0)
         phi = sys.T @ vec[:, i]
-        out.append((np.sqrt(1.0 / mu[i]) / (2 * np.pi), _normalise(phi)))
+        phi = _normalise(phi)
+        f = np.sqrt(w2) / (2 * np.pi)
+        if f < 1e-3 * np.sqrt(sigma * 1e7) / (2 * np.pi) * 1e-2:
+            f = 0.0
+        out.append((f, phi))
+        if info is not None:
+            mg = phi @ (M @ phi)
+            gam = np.array([phi @ (M @ R[:, k]) for k in range(3)]) / mg
+            info.append(dict(frequency=f, modal_mass=mg, participation=gam, effective_mass=gam ** 2 * mg, total_mass=total))
     return out
+
+
+def cqc_rho(w, zeta):
+    """Correlation of the modes for equal damping (Der Kiureghian)."""
+    r = w[None, :] / w[:, None]
+    return 8 * zeta ** 2 * (1 + r) * r ** 1.5 / ((1 - r ** 2) ** 2 + 4 * zeta ** 2 * r * (1 + r) ** 2)
+
+
+def spectrum_value(points, T):
+    """Spectral acceleration at period T: linear between the points, constant outside [R26]."""
+    p = np.asarray(points, float)
+    return float(np.interp(T, p[:, 0], p[:, 1]))
+
+
+def solve_transient(sys, factors, load_time, dt, steps, damping=(0.0, 0.0), consistent=True, u0=None, v0=None,
+                    beta=0.25, gamma=0.5, record=None):
+    """Linear time history by Newmark (constant average acceleration by default).
+
+    load_time   function t -> factor on the loads of `factors`
+    damping     Rayleigh (alpha, beta): C = alpha M + beta K
+    record      function (step, t, u, v, a) called after every step
+    Returns the last (u, v, a)."""
+    P = sys.load_vector(factors)
+    T = sys.T
+    _, Ks, _ = spring_state(sys, np.zeros(sys.ndof), {})
+    K = _reduce(sys, sys.K_linear() + Ks)
+    M = _reduce(sys, _mass(sys, consistent))
+    K, dead = _stabilise(K)
+    C = damping[0] * M + damping[1] * K
+    Pr = T.T @ P
+    n = K.shape[0]
+    u = np.zeros(n) if u0 is None else T.T @ u0
+    v = np.zeros(n) if v0 is None else T.T @ v0
+    Ms, _ = _stabilise(M + 1e-12 * K)
+    a = spla.splu(Ms.tocsc()).solve(load_time(0.0) * Pr - C @ v - K @ u)
+    lu = spla.splu((K + gamma / (beta * dt) * C + M / (beta * dt * dt)).tocsc())
+    for k in range(1, steps + 1):
+        t = k * dt
+        rhs = (load_time(t) * Pr + M @ (u / (beta * dt * dt) + v / (beta * dt) + (0.5 / beta - 1) * a)
+               + C @ (gamma / (beta * dt) * u + (gamma / beta - 1) * v + dt * (gamma / (2 * beta) - 1) * a))
+        un = lu.solve(rhs)
+        an = (un - u) / (beta * dt * dt) - v / (beta * dt) - (0.5 / beta - 1) * a
+        v = v + dt * ((1 - gamma) * a + gamma * an)
+        u, a = un, an
+        if record:
+            record(k, t, T @ u, T @ v, T @ a)
+    return T @ u, T @ v, T @ a
+
+
+def solve_harmonic(sys, factors, frequencies, damping=(0.0, 0.0), zeta=None, consistent=True):
+    """Steady-state response to loads factors * sin(2 pi f t): complex amplitudes per frequency (direct solution).
+    `zeta` gives structural damping as a complex stiffness K (1 + 2 i zeta)."""
+    P = sys.load_vector(factors)
+    T = sys.T
+    _, Ks, _ = spring_state(sys, np.zeros(sys.ndof), {})
+    K = _reduce(sys, sys.K_linear() + Ks)
+    M = _reduce(sys, _mass(sys, consistent))
+    K, dead = _stabilise(K)
+    out = []
+    for f in frequencies:
+        w = 2 * np.pi * f
+        Z = (K * (1 + (2j * zeta if zeta else 0)) - w * w * M + 1j * w * (damping[0] * M + damping[1] * K)).tocsc()
+        out.append(T @ spla.splu(Z).solve((T.T @ P).astype(complex)))
+    return np.array(out)
 
 
 def _normalise(phi):

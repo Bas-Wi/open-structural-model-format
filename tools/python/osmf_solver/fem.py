@@ -213,6 +213,35 @@ class Beam:
         rho = self.mat.get("density", 0.0) if rho is None else rho
         return rho * self.area_mid * self.L
 
+    def Me(self):
+        """Consistent mass matrix on the node DOFs (cubic shape functions, with rotary inertia)."""
+        L = self.L
+        m = self.mass() * self.prop.get("mass_factor", 1.0)
+        M = np.zeros((12, 12))
+        if self.axial_only:
+            for a in range(3):
+                M[a, a] = M[6 + a, 6 + a] = m / 3
+                M[a, 6 + a] = M[6 + a, a] = m / 6
+            return self.A.T @ M @ self.A
+        rho = self.mat.get("density", 0.0) * self.prop.get("mass_factor", 1.0)
+        si = self.sec_i
+        iy, iz = si.get("i_y") or 0.0, si.get("i_z") or 0.0
+        M[0, 0] = M[6, 6] = m / 3
+        M[0, 6] = M[6, 0] = m / 6
+        jp = rho * (iy + iz) * L
+        M[3, 3] = M[9, 9] = jp / 3
+        M[3, 9] = M[9, 3] = jp / 6
+        tr = m / 420 * np.array([[156, 22 * L, 54, -13 * L], [22 * L, 4 * L * L, 13 * L, -3 * L * L],
+                                 [54, 13 * L, 156, -22 * L], [-13 * L, -3 * L * L, -22 * L, 4 * L * L]])
+        ro = np.array([[36, 3 * L, -36, 3 * L], [3 * L, 4 * L * L, -3 * L, -L * L],
+                       [-36, -3 * L, 36, -3 * L], [3 * L, -L * L, -3 * L, 4 * L * L]]) / (30 * L)
+        # bending in the x-y plane: v and rz (inertia i_z); in the x-z plane: w and ry with ry = -dw/dx (i_y)
+        for idx, sgn, ii in (((1, 5, 7, 11), 1.0, iz), ((2, 4, 8, 10), -1.0, iy)):
+            S = np.diag([1, sgn, 1, sgn])
+            blk = S @ (tr + rho * ii * ro) @ S
+            M[np.ix_(idx, idx)] = blk
+        return self.A.T @ M @ self.A
+
 
 class SpringEl:
     """spring2 (two nodes) or ground_spring1 (one node)."""
@@ -575,15 +604,33 @@ class System:
                 up[d] += f * v
         return up
 
+    def element_mass(self):
+        """Whether the elements give mass from their density: not when the Analysis Model carries generated
+        Mass, which is that same mass at the nodes [S4]."""
+        return not any(m.get("origin") == "generated" for m in self.am.masses)
+
     def lumped_mass(self):
         m = np.zeros(self.ndof)
-        for b in self.beams:
-            mm = b.mass() / 2
-            for nd in b.nodes:
-                m[6 * nd:6 * nd + 3] += mm
-        for c in self.continua:
-            c.add_mass(m)
+        if self.element_mass():
+            for b in self.beams:
+                mm = b.mass() / 2
+                for nd in b.nodes:
+                    m[6 * nd:6 * nd + 3] += mm
+            for c in self.continua:
+                c.add_mass(m)
         for ms in self.am.masses:
             i = self.am.node_index[ms["node"]]
             m[6 * i:6 * i + 3] += ms["value"]
         return m
+
+    def mass_matrix(self, consistent=True):
+        """Mass matrix on all DOFs: consistent (Beams with rotary inertia, Shells with rotary inertia, Solids) or
+        lumped (Beams half per node, Shells and Solids HRZ, translations only). Mass objects sit at their node."""
+        if not consistent or not self.element_mass():
+            return sp.diags(self.lumped_mass()).tocsr()
+        m = np.zeros(self.ndof)
+        for ms in self.am.masses:
+            i = self.am.node_index[ms["node"]]
+            m[6 * i:6 * i + 3] += ms["value"]
+        mats = [(b.dofs, b.Me()) for b in self.beams] + [(c.dofs, c.Me()) for c in self.continua]
+        return (self.assemble(mats) + sp.diags(m)).tocsr()
