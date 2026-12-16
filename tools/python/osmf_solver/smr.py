@@ -25,7 +25,8 @@ def _write_quantity(grp, name, q, index):
     if q.get("positions") is not None:
         g.create_dataset("positions", data=np.asarray(q["positions"], dtype=np.float64), chunks=True, **OPTS)
     for k in ("components", "units", "coordinate_system", "location_type"):
-        g.attrs[k] = q[k]
+        if k in q:
+            g.attrs[k] = q[k]
     return g
 
 

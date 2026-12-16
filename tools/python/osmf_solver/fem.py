@@ -125,6 +125,30 @@ class Beam:
         pi, pj = xi + self.o[0], xj + self.o[1]
         self.L_node = np.linalg.norm(xj - xi)
         self.L = L = np.linalg.norm(pj - pi)
+        self.cable = None
+        if et == "cable":
+            # elastic catenary [B28, B29]: unstressed length L0, own weight w along gravity
+            from . import cable as cb
+            ea = E * si["area"]
+            wv = mat.get("density", 0.0) * si["area"] * np.asarray(pkg.gravity, float)
+            w = float(np.linalg.norm(wv))
+            d = xj - xi
+            c = row.get("cable") or {}
+            if "unstressed_length" in c:
+                L0 = c["unstressed_length"]
+            elif "pretension" in c:
+                L0 = cb.length_for_pretension(d, wv, c["pretension"], ea)
+            else:
+                L0 = L
+            T0 = cb.mean_tension(d, wv, L0, ea)
+            l_h = float(np.linalg.norm(d - (d @ wv) / w ** 2 * wv)) if w else 0.0
+            self.cable = dict(L0=L0, EA=ea, w=wv, T0=T0, q={}, e={}, t0=None)
+            E_eq = cb.ernst_modulus(E, si["area"], w, l_h, T0) if w else (E if T0 > 0 else 0.0)
+            if E_eq <= 0:
+                sys.warn(f"element {row.get('number')}: a cable without tension in its reference state has no stiffness in a linear calculation")
+                E_eq = 1e-9 * E
+            self.E_linear = E_eq
+            E = E_eq       # the linear stiffness of the bar; the catenary keeps the E of the Material
         xm = (pj - pi) / L
         ym = ax[1] - (ax[1] @ xm) * xm
         ym /= np.linalg.norm(ym)
@@ -211,7 +235,7 @@ class Beam:
 
     def mass(self, rho=None):
         rho = self.mat.get("density", 0.0) if rho is None else rho
-        return rho * self.area_mid * self.L
+        return rho * self.area_mid * (self.cable["L0"] if self.cable else self.L)
 
     def Me(self):
         """Consistent mass matrix on the node DOFs (cubic shape functions, with rotary inertia)."""
@@ -366,6 +390,8 @@ class System:
                         qi = w * b.sec_i["area"] * (b.R @ g)
                         qj = w * (b.sec_j or b.sec_i)["area"] * (b.R @ g)
                         b.loads.setdefault(lc["id"], []).append(dict(kind="line", a0=0.0, a1=b.L, q0=np.r_[qi, 0, 0, 0], q1=np.r_[qj, 0, 0, 0]))
+                        if b.cable:
+                            b.cable["q"][lc["id"]] = b.cable["q"].get(lc["id"], 0.0) + f * b.cable["w"]
                 for c in self.continua:
                     c.add_body(lc["id"], g * f, self_weight=True)
         for ld in am.loads:
@@ -410,6 +436,20 @@ class System:
         rel = ld.get("positions", "relative") == "relative"
         pos = lambda v: (v if rel else v / Ln) * L
         store = b.loads.setdefault(lc, [])
+        if b.cable:
+            # the catenary of a nonlinear calculation: uniform forces and a change of the unstressed length
+            c, v = b.cable, ld.get("values", ld.get("values_start", {}))
+            if t == "BeamLineLoad":
+                f = np.array([v.get(k, 0.0) for k in ("fx", "fy", "fz")])
+                if ld.get("coordinate_system", "global") != "global":
+                    f = b.R.T @ f
+                if ld.get("values_end", ld["values_start"]) != ld["values_start"] or ld.get("start", 0.0) or "end" in ld:
+                    self.warn("a Beam Line Load on a cable acts as a uniform load over its full length [B28]")
+                c["q"][lc] = c["q"].get(lc, 0.0) + f * b.L_node / c["L0"]
+            elif t == "BeamThermalLoad":
+                c["e"][lc] = c["e"].get(lc, 0.0) + b.mat.get("thermal_expansion", 0.0) * v.get("dt", 0.0)
+            elif t == "BeamStrainLoad":
+                c["e"][lc] = c["e"].get(lc, 0.0) + v.get("ex", 0.0)
 
         def vec(vals, line):
             v = np.array([vals.get(k, 0.0) for k in FKEYS])
@@ -580,7 +620,7 @@ class System:
     def invalidate(self):
         self._Klin = None
 
-    def load_vector(self, factors, strain=True):
+    def load_vector(self, factors, strain=True, cables=True):
         """strain=False leaves out the equivalent forces of imposed strains on Solids (the nonlinear solver
         takes those strains into the stresses)."""
         P = np.zeros(self.ndof)
@@ -588,7 +628,7 @@ class System:
             if lc in self.P:
                 P += f * self.P[lc]
         for b in self.beams:
-            if b.active and any(lc in b.loads for lc in factors):
+            if b.active and any(lc in b.loads for lc in factors) and (cables or not b.cable):
                 np.add.at(P, b.dofs, b.feq(b.local_loads(factors)))
         for c in self.continua:
             if c.kind == "solid":

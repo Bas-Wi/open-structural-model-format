@@ -1,4 +1,4 @@
-"""Nonlinear static analysis with load steps: large displacements and rotations, plasticity of Solids,
+"""Nonlinear static analysis with load steps (cables as exact elastic catenaries [B28]): large displacements and rotations, plasticity of Solids,
 nonlinear springs; load control, displacement control and arc length [R31].
 
 Solids: total Lagrangian (Green-Lagrange strain, second Piola-Kirchhoff stress), von Mises plasticity.
@@ -31,6 +31,7 @@ class NLSolution:
         self.steps = 0
         self.residual = None
         self.beam_ends = {}
+        self.cables = {}
         self.cont = {}
 
 
@@ -42,6 +43,8 @@ class Model:
         self.cor = {}
         if geometric:
             for b in sys.beams:
+                if b.cable:
+                    continue
                 self.cor[id(b)] = Corot(sys.xyz[b.nodes], b.R, b.Kc, "beam", off=np.array(b.o))
             for c in sys.continua:
                 if c.kind == "shell":
@@ -63,14 +66,16 @@ class Model:
         self.hist = {id(c): c.nl_new() for c in sys.continua if c.kind == "solid"}
         self.trial = {}
 
-    def evaluate(self, u, Rn, factors, tangent=True, sol=None):
+    def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
         """Internal forces (ndof) and tangent stiffness at the state (u, Rn) under the factored loads."""
         sys = self.sys
         f = np.zeros(sys.ndof)
         mats = []
         ut = u.reshape(-1, 6)[:, :3]
         for b in sys.beams:
-            if self.geometric:
+            if b.cable:
+                fe, Ke = self._cable(b, ut, cable_factors or factors, sol)
+            elif self.geometric:
                 d, fl, fe, Ke = self.cor[id(b)].state(sys.xyz[b.nodes] + ut[b.nodes], Rn[b.nodes], tangent)
                 if sol is not None:
                     sol.beam_ends[id(b)] = fl
@@ -100,6 +105,28 @@ class Model:
         fs, Ks, nonlin = analysis.spring_state(sys, u, factors)
         K = sys.assemble(mats) + Ks if tangent else None
         return f + fs, K, nonlin
+
+    def _cable(self, b, ut, factors, sol):
+        """Exact elastic catenary [B28]: its weight and loads are part of the element, not of the load vector."""
+        from . import cable as cb
+        c = b.cable
+        q = sum((f * c["q"][lc] for lc, f in factors.items() if lc in c["q"]), np.zeros(3))
+        L0 = c["L0"] * (1 + sum(f * c["e"][lc] for lc, f in factors.items() if lc in c["e"]))
+        i, j = b.nodes
+        d = self.sys.xyz[j] + ut[j] - self.sys.xyz[i] - ut[i]
+        try:
+            t0, K3 = cb.solve(d, q, L0, c["EA"], c["t0"])
+        except RuntimeError:
+            t0, K3 = cb.solve(d, q, L0, c["EA"])
+        c["t0"] = t0
+        fe = np.zeros(12)
+        fe[0:3], fe[6:9] = -t0, t0 - q * L0
+        Ke = np.zeros((12, 12))
+        Ke[0:3, 0:3] = Ke[6:9, 6:9] = K3
+        Ke[0:3, 6:9] = Ke[6:9, 0:3] = -K3
+        if sol is not None:
+            sol.cables[id(b)] = (t0, q, L0)
+        return fe, Ke
 
     def commit(self):
         for k, new in self.trial.items():
@@ -133,8 +160,12 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     model = Model(sys, geometric, material)
     sys.K_linear()          # sets k_fixed
     sol = NLSolution(sys, factors)
+    has_cable = any(b.cable for b in sys.beams)
+    for b in sys.beams:
+        if b.cable:
+            b.cable["t0"] = None
     sol.geometric = geometric
-    P1 = sys.load_vector(factors, strain=False)
+    P1 = sys.load_vector(factors, strain=False, cables=False)
     up1 = sys.prescribed_vector(factors)
     T = sys.T
     tmask = np.zeros(sys.ndof, bool)
@@ -168,7 +199,10 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         converged = False
         mode = "load" if finishing else method
         for it in range(1, max_iter + 1):
-            fint, K, nonlin = model.evaluate(u, Rn, scaled(lam))
+            # a slack cable without weight has no stiffness: under load control its weight and loads are at the
+            # value of the end of the step from the first iteration on
+            cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
+            fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
             r = lam * P1 - fint
             ref = max(np.linalg.norm(fint), abs(lam) * np.linalg.norm(P1), 1e-30)
             rn = np.linalg.norm(T.T @ r)

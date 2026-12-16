@@ -184,8 +184,14 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
                                    components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
     if sys.beams:
         vals = np.zeros((len(sys.beams), len(positions), 6))
+        cab = []
         for k, b in enumerate(sys.beams):
-            if nl:
+            if nl and b.cable:
+                from . import cable as cb
+                t0, qc, L0 = sol.cables[id(b)]
+                vals[k, :, 0] = cb.tension(t0, qc, L0, positions)
+                cab.append((b.row["id"],) + cb.shape(t0, qc, L0, b.cable["EA"])[1:])
+            elif nl:
                 loads = b.local_loads(factors)
                 vals[k] = b.el.section_forces(sol.beam_ends[id(b)] + b.fixed_end(loads)[0], loads, positions)
             elif b.active:
@@ -193,6 +199,9 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         q["beam_force"] = dict(rows=[b.row["id"] for b in sys.beams], values=vals, positions=np.array(positions),
                                coordinate_system="element_deformed" if sol.geometric else "element_local",
                                location_type="beam_position", components="n vy vz mt my mz", units="N N N N.m N.m N.m")
+        if cab:
+            q["cable_geometry"] = dict(rows=[c[0] for c in cab], values=np.array([c[1:] for c in cab]), location_type="element_centroid", coordinate_system="element_deformed",
+                                       components="sag length", units="m m")
     if sys.springs:
         f = np.zeros((len(sys.springs), 6))
         d = np.zeros((len(sys.springs), 6))
@@ -330,6 +339,8 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                     stepped = kind == "nonlinear_static" and (
                         at.get("material") or pf.get("method", "load") != "load" or at.get("load_steps", 1) > 1
                         or theory == "large_displacement") and theory != "second_order"
+                    if kind == "nonlinear_static" and any(b.cable for b in sys.beams):
+                        stepped = True      # a cable is an exact catenary in every nonlinear calculation [B28]
                     if stepped:
                         from . import nonlinear
                         control = 6 * am.node_index[pf["node"]] + ["ux", "uy", "uz", "rx", "ry", "rz"].index(pf["dof"]) if pf.get("node") else None
