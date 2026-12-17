@@ -83,14 +83,22 @@ def parametric(shape: dict) -> dict:
     raise ValueError(f"parametric shape {k!r} is not supported")
 
 
-def _geometry(geom: dict) -> dict:
-    """Area and second moments of a one-material geometry Section (parts with holes, thin-walled lines)."""
+def _geometry(geom: dict, ratio=None) -> dict:
+    """Area and second moments of a geometry Section (parts with holes, thin-walled lines, bars).
+
+    `ratio(material id or None)` gives the elastic modulus of a part or bar relative to that of the Beam
+    Property; with it the properties are weighted by modulus (transformed section) and the bars count. A bar
+    is added to the part it lies in; the concrete it displaces is not taken out. Without `ratio` every part
+    counts once and the bars are left out.
+    """
     a = sy = sz = iyy = izz = 0.0
+    gross = 0.0
 
     def poly(pts, sign):
-        nonlocal a, sy, sz, iyy, izz
+        nonlocal a, sy, sz, iyy, izz, gross
         n = len(pts)
         aa = sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) / 2
+        gross += sign * abs(aa)
         s = sign * (1 if aa >= 0 else -1)
         for i in range(n):
             y0, z0 = pts[i]
@@ -104,9 +112,18 @@ def _geometry(geom: dict) -> dict:
 
     it = 0.0
     for p in geom.get("parts", []):
-        poly(p["outline"], 1)
+        n = ratio(p.get("material")) if ratio else 1.0
+        poly(p["outline"], n)
         for h in p.get("holes", []):
-            poly(h, -1)
+            poly(h, -n)
+    for b in (geom.get("bars", []) if ratio else []):
+        da = ratio(b["material"]) * b["area"]
+        y, z = b["position"]
+        a += da
+        sy += da * y
+        sz += da * z
+        izz += da * y * y
+        iyy += da * z * z
     for ln in geom.get("lines", []):
         t = ln["thickness"]
         pts = [ln["start"], ln["end"]]
@@ -115,6 +132,7 @@ def _geometry(geom: dict) -> dict:
             if L == 0:
                 continue
             da = L * t
+            gross += da
             ym, zm = (y0 + y1) / 2, (z0 + z1) / 2
             a += da
             sy += da * ym
@@ -123,7 +141,7 @@ def _geometry(geom: dict) -> dict:
             iyy += da * zm * zm + t * L * ((z1 - z0) ** 2) / 12 + L * t ** 3 / 12 * ((y1 - y0) / L) ** 2
             it += L * t ** 3 / 3
     cy, cz = sy / a, sz / a
-    out = dict(area=a, i_y=iyy - a * cz * cz, i_z=izz - a * cy * cy)
+    out = dict(area=a, i_y=iyy - a * cz * cz, i_z=izz - a * cy * cy, centroid=(cy, cz), area_mass=gross)
     out["i_t"] = it if it > 0 else out["i_y"] + out["i_z"]   # open thin-walled value; closed cells need `properties`
     return out
 
@@ -218,8 +236,28 @@ def torsion_constant(geom: dict, cells_across=4, max_cells=1_500_000):
 _J_CACHE = {}
 
 
-def section_properties(sec: dict, warn=None) -> dict:
-    """The Section Properties a beam element needs, with modifiers applied [M18]."""
+def active_section(sec: dict, states=()) -> dict:
+    """The Section as it is in a Structural State: the parts, lines and bars whose `active_from` is one of
+    `states` (the State and its ancestors), and those without `active_from` [M15]."""
+    g = sec.get("geometry") if sec.get("definition") == "geometry" else None
+    if not g or not any(q.get("active_from") for k in ("parts", "lines", "bars") for q in g.get(k, [])):
+        return sec
+    on = lambda q: not q.get("active_from") or q["active_from"] in states
+    new = {k: [q for q in g[k] if on(q)] for k in ("parts", "lines", "bars") if k in g}
+    mask = "".join("1" if on(q) else "0" for k in ("parts", "lines", "bars") for q in g.get(k, []))
+    if not new.get("parts") and not new.get("lines"):
+        raise ValueError(f"Section {sec.get('name', sec['id'])}: no part is active in this Structural State")
+    out = dict(sec, geometry=new, id=f"{sec['id']}#{mask}")
+    if "0" in mask:
+        out.pop("properties", None)       # stored properties describe the final composition
+    return out
+
+
+def section_properties(sec: dict, warn=None, ratio=None) -> dict:
+    """The Section Properties a beam element needs, with modifiers applied [M18].
+
+    `ratio`: see _geometry. The result also has `centroid` and `area_mass` (the area that has the density of
+    the Beam Property's Material) for a geometry Section."""
     d = sec["definition"]
     stored = dict(sec.get("properties") or {})
     if d in ("explicit", "library"):
@@ -228,7 +266,12 @@ def section_properties(sec: dict, warn=None) -> dict:
         p = parametric(sec["shape"])
         p.update({k: v for k, v in stored.items() if k in KEYS and v is not None})
     elif d == "geometry":
-        p = _geometry(sec["geometry"])
+        g = sec["geometry"]
+        composite = bool(g.get("bars")) or any(q.get("material") for q in g.get("parts", []))
+        p = _geometry(g, ratio if composite else None)
+        if composite and ratio is None and warn:
+            warn(f"Section {sec.get('name', sec['id'])}: bars and part Materials are not counted")
+        extra = {k: p[k] for k in ("centroid", "area_mass")}
         if "i_t" not in stored:
             if sec["id"] not in _J_CACHE:
                 _J_CACHE[sec["id"]] = torsion_constant(sec["geometry"])
@@ -237,6 +280,8 @@ def section_properties(sec: dict, warn=None) -> dict:
     else:
         raise ValueError(f"Section definition {d!r}")
     p = {k: p.get(k) for k in KEYS}
+    if d == "geometry":
+        p.update(extra)
     for key, m in (sec.get("modifiers") or {}).items():
         if key in p:
             if "value" in m:

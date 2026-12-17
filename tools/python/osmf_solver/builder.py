@@ -49,7 +49,7 @@ class Builder:
         return o["id"]
 
     # ------------------------------------------------------------ definitions
-    def material(self, E, nu, density=0.0, alpha=None, name="Material", category="other", f_y=None, hardening=None):
+    def material(self, E, nu, density=0.0, alpha=None, name="Material", category="other", f_y=None, hardening=None, strength=None, ext=None):
         p = {"elastic_modulus": E, "poisson_ratio": nu, "density": density}
         if alpha is not None:
             p["thermal_expansion"] = alpha
@@ -59,6 +59,11 @@ class Builder:
         if hardening is not None:
             keys["extensions"] = {"osmf_solver": {"hardening_modulus": hardening}}
             self.uses_extension = True
+        if strength:
+            keys.setdefault("strength", {}).update(strength)
+        if ext:
+            keys.setdefault("extensions", {}).setdefault("osmf_solver", {}).update(ext)
+            self.uses_extension = True
         return self._obj("materials", "Material", name=name, general={"category": category}, properties=p, **keys)
 
     def section(self, name="Section", **props):
@@ -66,6 +71,13 @@ class Builder:
 
     def section_parametric(self, kind, name="Section", **dims):
         return self._obj("sections", "Section", name=name, definition="parametric", shape=dict(kind=kind, **dims))
+
+    def section_geometry(self, parts, bars=None, name="Section"):
+        """parts: outlines or dicts; bars: (y, z, area, material)."""
+        g = {"parts": [p if isinstance(p, dict) else {"outline": [list(q) for q in p]} for p in parts]}
+        if bars:
+            g["bars"] = [{"position": [y, z], "area": a, "material": m} for y, z, a, m in bars]
+        return self._obj("sections", "Section", name=name, definition="geometry", geometry=g)
 
     def beam_property(self, material, section, element_type="beam", **keys):
         return self._obj("beam_properties", "BeamProperty", element_type=element_type, material=material, section_i=section, **keys)

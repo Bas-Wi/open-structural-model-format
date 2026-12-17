@@ -56,6 +56,27 @@ forces with friction and anchor slip, the creep, shrinkage and relaxation functi
 prestress of EN 1992-1-1 (`osmf_solver.concrete`), and a reinforced concrete cross-section in bending with normal
 force: resistance, moment-curvature and cracked stiffness (`osmf_solver.rcsection`).
 
+### Reinforced concrete Beams
+
+A geometry Section with `bars` (and parts with their own Material) is a composite section. In every calculation
+its properties are weighted by elastic modulus relative to the Material of the Beam Property; a bar is added to
+the concrete around it, which is not taken out. Mass and self-weight use the area of the parts with the density
+of the Beam Property's Material. The Beam axis passes through the Section origin [B23]; the element lies on the
+weighted centroid, with a rigid arm between the two.
+
+Parts, lines and bars with `active_from` count only in that Structural State and its descendants [M15], so not
+in a Task without `structural_state`. In a `staged` Task each stage uses the Section of its State; the Beam
+forces of the stages are added, each about the centroid of the Section of its own stage. Stresses per part are
+not written.
+
+With `material: true` in a `nonlinear_static` Task each part and bar becomes fibres with the law of its own
+Material: steel with `strength.f_y` (or `f_p01`) is elastic-plastic; concrete (category `concrete` with
+`strength.f_ck`, in a Section with bars) carries no tension and follows `concrete_law` in compression. The result
+`beam_fibre_strain` gives per Beam the smallest and largest strain of its fibres and the largest plastic strain
+of its steel. The laws have no ultimate strain: check the strains yourself. A bar whose Material has a `prestrain`
+is a bonded tendon: its prestress acts through the fibres. Do not also give it as a Tendon or as loads in the
+same Case.
+
 | Element | Shapes | Notes |
 |---|---|---|
 | Beam | `beam2` | Timoshenko or Euler-Bernoulli, tapered, offsets, releases, bar, strut, tie, cable |
@@ -75,6 +96,9 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
+| Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
+| Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
+| Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
 | Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
 
 ## How a staged Task is read
@@ -89,7 +113,9 @@ long time, add a last stage with an empty Case and a late `time`.
 
 - Material nonlinearity for Solids, for Shells (von Mises in 9 layers, plane stress per layer) and for Beams (fibres, for the
   parametric Sections rectangle, i_section and rectangular_hollow; a plastic hinge needs short elements: L/8 gives a
-  limit load that is 8 % too high, L/32 one that is 1.5 % too high). Beams with releases, a taper or another Section stay elastic.
+  limit load that is 8 % too high, L/32 one that is 1.5 % too high) and for geometry Sections. Beams with releases, a taper
+  or an explicit or library Section stay elastic. Concrete in fibres has no memory (it unloads along its loading curve),
+  no tension stiffening and no shear failure; tendons act as loads, not as fibres with a prestrain.
   `tri3` is up to 8 % too stiff in plastic bending.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.

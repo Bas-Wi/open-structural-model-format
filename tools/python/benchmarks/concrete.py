@@ -161,4 +161,158 @@ def long_term_losses():
     return out
 
 
-BENCHMARKS = [tendon_losses, prestressed_beam, shrinkage_table, rc_section, long_term_losses]
+def rc_beam():
+    """Reinforced concrete Beam with a geometry Section with bars: transformed section, cracked stiffness,
+    deflection from the moment-curvature diagram, and the load at the bending resistance."""
+    from osmf_solver import rcsection
+    out = []
+    b, h, L = 0.3, 0.5, 6.0
+    Ec, Es, As, zs = 3.3e10, 2.0e11, 1.2e-3, -0.2            # bars 0.45 m below the top
+    fck, fcd, fyd = 30e6, 20e6, 500e6 / 1.15
+    nel = 32
+    name = "Reinforced concrete beam (fibres)"
+
+    def build(tag, law, q, task):
+        B = Builder(f"concrete-rc-beam-{tag}", global_restraints={"y": "fixed", "xx": "fixed", "zz": "fixed"})
+        conc = B.material(Ec, 0.2, category="concrete", name="C30/37", strength={"f_ck": fck}, ext={"concrete_law": law, "f_cd": fcd})
+        steel = B.material(Es, 0.3, category="reinforcement", name="B500", f_y=fyd)
+        sec = B.section_geometry([[(-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)]],
+                                 bars=[(y, zs, As / 3, steel) for y in (-0.1, 0.0, 0.1)])
+        prop = B.beam_property(conc, sec, element_type="beam_no_shear")
+        ns = [B.node(L * i / nel, 0, 0) for i in range(nel + 1)]
+        for i in range(nel):
+            B.element("beam2", [ns[i], ns[i + 1]], prop)
+        B.support(ns[0], ("x", "z"))
+        B.support(ns[-1], ("z",))
+        lc = B.loadcase("q")
+        for e in B.elements:
+            B.load("BeamLineLoad", lc, beam=e["id"], coordinate_system="global", values_start={"fz": -q})
+        task(B, lc, ns[nel // 2])
+        return Run(B), ns[nel // 2]
+
+    # 1. linear: transformed section, the bars added to the concrete
+    n = Es / Ec
+    A = b * h + n * As
+    zc = n * As * zs / A
+    I = b * h ** 3 / 12 + b * h * zc ** 2 + n * As * (zs - zc) ** 2
+    q = 20e3
+    r, mid = build("linear", "no_tension", q, lambda B, lc, m: B.task("linear_static", [B.case("q", {lc: 1.0})]))
+    out.append(result(name, "linear deflection, transformed section", -r.u(mid)[2], 5 * q * L ** 4 / (384 * Ec * I), "m",
+                      "5 q L^4 / (384 E I), I with the bars weighted by E_s / E_c", tol=1e-6))
+    # 2. concrete without tension, linear in compression: fully cracked, E I_cr along the whole beam
+    S = rcsection.Section.rectangle(b, h, fck).bar(z=h / 2 + zs, area=As)
+    x, Icr = S.cracked_elastic(Ec)
+    nl = lambda steps: (lambda B, lc, m: B.task("nonlinear_static", [B.case("q", {lc: 1.0})], geometric=False, material=True, load_steps=steps))
+    r, mid = build("cracked", "no_tension", q, nl(2))
+    out.append(result(name, "deflection without tension in the concrete", -r.u(mid)[2], 5 * q * L ** 4 / (384 * Ec * Icr), "m",
+                      "5 q L^4 / (384 E_c I_cr), cracked section by hand", "48 fibres over the depth, 32 elements", tol=0.01))
+    # 3. parabola-rectangle and yielding bars: deflection from the moment-curvature diagram of the section
+    M_Rd = S.ultimate_moment()
+    q_Rd = 8 * M_Rd / L ** 2
+    xs = np.linspace(0, L / 2, 121)
+    for frac in (0.5, 0.9):
+        qq = frac * q_Rd
+        kap = np.array([_curvature(S, qq * xx * (L - xx) / 2) for xx in xs])
+        f = kap * xs / 2
+        ref = 2 * float(((f[1:] + f[:-1]) / 2 * np.diff(xs)).sum())
+        r, mid = build(f"mk-{int(frac * 100)}", "parabola_rectangle", qq, nl(4))
+        out.append(result(name, f"deflection at {frac:g} of the load at M_Rd", -r.u(mid)[2], ref, "m",
+                          "virtual work with the moment-curvature diagram of the section (EN 1992-1-1 3.1.7, 3.2.7)", tol=0.01))
+    # 4. the load at a large deflection against the bending resistance
+    def follow(B, lc, m):
+        B.task("nonlinear_static", [B.case("limit", {lc: 1.0})], geometric=False, material=True, load_steps=30,
+               path_following={"method": "displacement", "node": m, "dof": "uz", "target": -0.12})
+    r, mid = build("limit", "parabola_rectangle", q_Rd, follow)
+    lam = r.case().attrs["load_factor"]
+    fs = np.array(r.case().quantities["beam_fibre_strain"]["values"])
+    kap = _curvature(S, 0.9 * M_Rd)          # the last check of 3 again, now on the strains of the element at midspan
+    r9, _ = build("mk-90b", "parabola_rectangle", 0.9 * q_Rd, nl(4))
+    f9 = np.array(r9.case().quantities["beam_fibre_strain"]["values"])
+    e0 = brentq_strain(S, kap)
+    out.append(result(name, "largest strain (lowest fibre, midspan) at 0.9 of the load", f9[:, 1].max(), e0 + kap * (h / 2 - h / 96), "-",
+                      "plane sections, section equilibrium", "result beam_fibre_strain", tol=0.01))
+    out.append(result(name, "smallest strain (top fibre, midspan) at 0.9 of the load", f9[:, 0].min(), e0 - kap * (h / 2 - h / 96), "-",
+                      "plane sections, section equilibrium", "result beam_fibre_strain", tol=0.01))
+    out.append(result(name, "load at a deflection of L / 50", lam * q_Rd, q_Rd, "N/m", "8 M_Rd / L^2, M_Rd with the top fibre at 3.5 per mille",
+                      "the law has no ultimate strain, so the load ends slightly above the resistance", tol=0.01))
+    return out
+
+
+def prestressed_fibres():
+    """Beam with a bonded tendon as a bar with a prestrain: camber from the transformed section, deflection from
+    the moment-curvature diagram, and the load at the bending resistance."""
+    from osmf_solver import rcsection
+    out = []
+    b, h, L, nel = 0.3, 0.6, 8.0, 32
+    Ec, Ep, Ap, zp = 3.3e10, 1.95e11, 8.0e-4, -0.08
+    fck, fcd, fpd, pre = 40e6, 40e6 / 1.5, 1500e6 / 1.15, 1000e6 / 1.95e11
+    name = "Prestressed beam, tendon as fibres with a prestrain"
+
+    def build(tag, law, q, task, z=zp):
+        B = Builder(f"concrete-pt-fibres-{tag}", global_restraints={"y": "fixed", "xx": "fixed", "zz": "fixed"})
+        conc = B.material(Ec, 0.2, category="concrete", strength={"f_ck": fck}, ext={"concrete_law": law, "f_cd": fcd})
+        steel = B.material(Ep, 0.3, category="prestressing_steel", strength={"f_p01": fpd}, ext={"prestrain": pre})
+        sec = B.section_geometry([[(-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)]], bars=[(0.0, z, Ap, steel)])
+        prop = B.beam_property(conc, sec, element_type="beam_no_shear")
+        ns = [B.node(L * i / nel, 0, 0) for i in range(nel + 1)]
+        for i in range(nel):
+            B.element("beam2", [ns[i], ns[i + 1]], prop)
+        B.support(ns[0], ("x", "z"))
+        B.support(ns[-1], ("z",))
+        lc = B.loadcase("q")
+        for e in B.elements:
+            B.load("BeamLineLoad", lc, beam=e["id"], coordinate_system="global", values_start={"fz": -q})
+        task(B, lc, ns[nel // 2])
+        return Run(B), ns[nel // 2]
+    nl = lambda steps: (lambda B, lc, m: B.task("nonlinear_static", [B.case("q", {lc: 1.0})], geometric=False, material=True, load_steps=steps))
+    # 1. prestress alone, the section stays in compression: the force E_p A_p e_p on the transformed section
+    n = Ep / Ec
+    A = b * h + n * Ap
+    zc = n * Ap * zp / A
+    I = b * h ** 3 / 12 + b * h * zc ** 2 + n * Ap * (zp - zc) ** 2
+    P0 = Ep * Ap * pre
+    kap = P0 * (zc - zp) / (Ec * I)                         # hogging
+    r, mid = build("camber", "no_tension", 1.0e-3, nl(1))
+    out.append(result(name, "camber under prestress alone", r.u(mid)[2], kap * L ** 2 / 8, "m",
+                      "transformed section under the force E_p A_p e_p at the tendon; constant curvature", tol=1e-4))
+    q = r.case().quantities["beam_force"]
+    nf = q["values"][nel // 2][0][q["components"].split().index("n")]
+    out.append(result(name, "normal force of the Beam (concrete and tendon together) / P0 + 1", nf / P0 + 1, 1.0, "-", "internal equilibrium", tol=1e-9))
+    # 2. loaded: parabola-rectangle and a yielding tendon, against the moment-curvature diagram of the section
+    S = rcsection.Section.rectangle(b, h, fck).bar(z=h / 2 + zp - 0.14, area=Ap, fyk=1500e6, Es=Ep, prestrain=pre)
+    zl = zp - 0.14                                          # a lower tendon, so that the section cracks and the tendon yields
+    M_Rd = S.ultimate_moment()
+    q_Rd = 8 * M_Rd / L ** 2
+    xs = np.linspace(0, L / 2, 121)
+    for frac in (0.3, 0.6, 0.9):
+        qq = frac * q_Rd
+        kp = np.array([_curvature(S, qq * xx * (L - xx) / 2, lo=-0.01) for xx in xs])
+        f = kp * xs / 2
+        ref = 2 * float(((f[1:] + f[:-1]) / 2 * np.diff(xs)).sum())
+        r, mid = build(f"mk-{int(frac * 100)}", "parabola_rectangle", qq, nl(4), z=zl)
+        out.append(result(name, f"deflection at {frac:g} of the load at M_Rd (downwards positive)", -r.u(mid)[2], ref, "m",
+                          "virtual work with the moment-curvature diagram of the section with a prestrained bar", tol=0.01))
+
+    def follow(B, lc, m):
+        B.task("nonlinear_static", [B.case("limit", {lc: 1.0})], geometric=False, material=True, load_steps=30,
+               path_following={"method": "displacement", "node": m, "dof": "uz", "target": -0.12})
+    r, mid = build("limit", "parabola_rectangle", q_Rd, follow, z=zl)
+    out.append(result(name, "load at a deflection of L / 67", r.case().attrs["load_factor"] * q_Rd, q_Rd, "N/m",
+                      "8 M_Rd / L^2, M_Rd with the top fibre at 3.5 per mille", tol=0.01))
+    return out
+
+
+def brentq_strain(S, kappa):
+    """Strain at mid-height for the curvature kappa at N = 0."""
+    from scipy.optimize import brentq
+    return brentq(lambda e0: S.forces(e0, kappa)[0], -0.02, 0.2, xtol=1e-14)
+
+
+def _curvature(S, M, lo=None):
+    from scipy.optimize import brentq
+    if lo is None and M <= 0:
+        return 0.0
+    return brentq(lambda k: S.moment_curvature(0.0, [k])[0] - M, 1e-9 if lo is None else lo, 0.2, xtol=1e-12)
+
+
+BENCHMARKS = [tendon_losses, prestressed_beam, shrinkage_table, rc_section, long_term_losses, rc_beam, prestressed_fibres]

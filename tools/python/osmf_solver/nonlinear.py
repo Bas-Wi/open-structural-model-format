@@ -35,6 +35,7 @@ class NLSolution:
         self.beam_ends = {}
         self.cables = {}
         self.shell_nl = {}
+        self.fibres = {}
         self.cont = {}
 
 
@@ -63,7 +64,7 @@ class Model:
             from . import fibre
             self.fib = {id(b): fb for b in sys.beams for fb in [fibre.make(b, sys.pkg)] if fb is not None}
             if len(self.fib) < len(sys.beams):
-                sys.warn("Beams without a yield strength f_y, with an explicit Section, with releases or a taper, bars and cables stay elastic")
+                sys.warn("Beams without a yield strength f_y (or concrete without bars in its Section), with an explicit Section, with releases or a taper, bars and cables stay elastic")
             if not any(c.plastic for c in sys.continua):
                 sys.warn("material nonlinearity asked, but no Material of a Shell or Solid has a yield strength f_y")
         if any(b.one_way for b in sys.beams):
@@ -80,6 +81,7 @@ class Model:
         sys = self.sys
         f = np.zeros(sys.ndof)
         mats = []
+        self.fscale = 0.0       # size of the forces inside prestressed fibre Beams, which cancel in the assembly
         ut = u.reshape(-1, 6)[:, :3]
         for b in sys.beams:
             if b.cable:
@@ -96,7 +98,9 @@ class Model:
                     fl, Kt = law(b.A @ u[b.dofs])
                     fe, Ke = b.A.T @ fl, (b.A.T @ Kt @ b.A if tangent else None)
                 self.trial[id(b)] = box["new"]
+                self.fscale = max(self.fscale, box["new"]["scale"])
                 if sol is not None:
+                    sol.fibres[id(b)] = box["new"]
                     sol.beam_ends[id(b)] = fl
             elif self.geometric:
                 d, fl, fe, Ke = self.cor[id(b)].state(sys.xyz[b.nodes] + ut[b.nodes], Rn[b.nodes], tangent)
@@ -243,7 +247,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
             fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
             r = lam * P1 - fint
-            ref = max(np.linalg.norm(fint), abs(lam) * np.linalg.norm(P1), 1e-30)
+            ref = max(np.linalg.norm(fint), abs(lam) * np.linalg.norm(P1), 1e-3 * model.fscale, 1e-30)
             rn = np.linalg.norm(T.T @ r)
             if it > 1 and rn <= tol * ref and dnorm <= 1e-6 * max(np.linalg.norm(u[tmask]), 1e-30) + 1e-14:
                 converged = True

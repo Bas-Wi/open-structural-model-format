@@ -8,7 +8,7 @@ import scipy.sparse as sp
 
 from .beam import BeamElement, condense, geometric_stiffness, skew
 from .package import DOFS
-from .sections import section_properties
+from .sections import active_section, section_properties
 
 DI = {d: i for i, d in enumerate(DOFS)}
 FKEYS = ("fx", "fy", "fz", "mx", "my", "mz")
@@ -107,8 +107,10 @@ class Beam:
         et = prop["element_type"]
         self.axial_only = et in ("bar", "strut", "tie", "cable")
         self.one_way = {"strut": -1, "tie": 1}.get(et, 0)
-        si = section_properties(pkg.obj(prop["section_i"]), sys.warn)
-        sj = section_properties(pkg.obj(prop["section_j"]), sys.warn) if prop.get("section_j") and prop["section_j"] != prop["section_i"] else None
+        ratio = lambda m: 1.0 if m is None else pkg.obj(m)["properties"]["elastic_modulus"] / E
+        states = getattr(pkg, "active_states", ())
+        si = section_properties(active_section(pkg.obj(prop["section_i"]), states), sys.warn, ratio)
+        sj = section_properties(active_section(pkg.obj(prop["section_j"]), states), sys.warn, ratio) if prop.get("section_j") and prop["section_j"] != prop["section_i"] else None
         self.sec_i, self.sec_j = si, sj
         shear = et == "beam"
         xi, xj = sys.xyz[self.nodes[0]], sys.xyz[self.nodes[1]]
@@ -121,6 +123,9 @@ class Beam:
             y /= np.linalg.norm(y)
             ax = np.array([x, y, np.cross(x, y)])
         oi, oj = prop.get("offset_i") or [0, 0], prop.get("offset_j") or [0, 0]
+        # the member axis passes through the Section origin [B23]; the element lies on the centroid
+        ci, cj = si.get("centroid") or (0, 0), (sj or si).get("centroid") or (0, 0)
+        oi, oj = [oi[0] + ci[0], oi[1] + ci[1]], [oj[0] + cj[0], oj[1] + cj[1]]
         self.o = [oi[0] * ax[1] + oi[1] * ax[2], oj[0] * ax[1] + oj[1] * ax[2]]
         pi, pj = xi + self.o[0], xj + self.o[1]
         self.L_node = np.linalg.norm(xj - xi)
@@ -192,7 +197,8 @@ class Beam:
         self.Kc, _, self.T, _ = condense(self.K0, np.zeros(12), rel)
         self.dofs = np.concatenate([6 * self.nodes[0] + np.arange(6), 6 * self.nodes[1] + np.arange(6)])
         self.loads = {}       # loadcase -> list of local loads
-        self.area_mid = si["area"] if sj is None else 0.5 * (si["area"] + sj["area"])
+        am = lambda q: q.get("area_mass") or q["area"]       # without the bars and the modulus weighting
+        self.area_mid = am(si) if sj is None else 0.5 * (am(si) + am(sj))
         self.active = True    # one-way members
 
     def Ke(self):
@@ -391,8 +397,9 @@ class System:
                 for b in self.beams:
                     w = b.mat.get("density", 0.0) * f
                     if w and mine(b.row):
-                        qi = w * b.sec_i["area"] * (b.R @ g)
-                        qj = w * (b.sec_j or b.sec_i)["area"] * (b.R @ g)
+                        ma = lambda q: q.get("area_mass") or q["area"]
+                        qi = w * ma(b.sec_i) * (b.R @ g)
+                        qj = w * ma(b.sec_j or b.sec_i) * (b.R @ g)
                         b.loads.setdefault(lc["id"], []).append(dict(kind="line", a0=0.0, a1=b.L, q0=np.r_[qi, 0, 0, 0], q1=np.r_[qj, 0, 0, 0]))
                         if b.cable:
                             b.cable["q"][lc["id"]] = b.cable["q"].get(lc["id"], 0.0) + f * b.cable["w"]

@@ -122,7 +122,11 @@ def state_view(pkg: Package, am, state_id):
                     supports[am.node_index[o]] = d["support"]
             else:
                 msgs.append(f"delta kind {k!r} is not supported; skipped")
+    active_states = {st["id"] for st in chain}       # for the parts of Sections with `active_from` [M15]
     if not (added_anywhere or prop_of or chain and any(st.get("deltas") for st in chain)):
+        if chain:
+            pkg = copy.copy(pkg)
+            pkg.active_states = active_states
         return pkg, am, msgs
     am2 = copy.copy(am)
     am2.elements = [dict(e, property=prop_of[e["id"]]) if e["id"] in prop_of else e for e in am.elements if exists[e["id"]]]
@@ -140,6 +144,7 @@ def state_view(pkg: Package, am, state_id):
         am2.loads = [ld for ld in am.loads if ld.get("node", next(iter(used))) in used]
     pkg2 = copy.copy(pkg)
     pkg2.by_id = by_id
+    pkg2.active_states = active_states
     return pkg2, am2, msgs
 
 
@@ -208,6 +213,12 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         q["beam_force"] = dict(rows=[b.row["id"] for b in sys.beams], values=vals, positions=np.array(positions),
                                coordinate_system="element_deformed" if sol.geometric else "element_local",
                                location_type="beam_position", components="n vy vz mt my mz", units="N N N N.m N.m N.m")
+        fib = [b for b in sys.beams if nl and id(b) in getattr(sol, "fibres", {})]
+        if fib:
+            # extreme strains over the fibres and sections of each Beam, and the largest plastic strain of its steel
+            fs = np.array([[h["eps"].min(), h["eps"].max(), h["peeq"].max()] for h in (sol.fibres[id(b)] for b in fib)])
+            q["beam_fibre_strain"] = dict(rows=[b.row["id"] for b in fib], values=fs, location_type="element_centroid", coordinate_system="element_local",
+                                          components="strain_min strain_max plastic_strain", units="- - -")
         if cab:
             q["cable_geometry"] = dict(rows=[c[0] for c in cab], values=np.array([c[1:] for c in cab]), location_type="element_centroid", coordinate_system="element_deformed",
                                        components="sag length", units="m m")

@@ -207,4 +207,64 @@ def made_continuous():
             result(name, "sum of the reactions at 10 000 days", r.reaction_sum(2)[2], 2 * q * L, "N", "equilibrium", tol=1e-9)]
 
 
-BENCHMARKS = [span_by_span, temporary_prop, free_creep_and_shrinkage, restrained_shrinkage, made_continuous]
+def composite_girder():
+    """Steel girder that carries the wet slab alone and later loads together with the hardened slab: a geometry
+    Section whose slab part has `active_from` [M15]; and the same girder held at both ends at its bottom flange,
+    through which the Beam axis passes [B23]."""
+    Es, Ec, L, nel = 2.1e11, 3.3e10, 16.0, 8
+    rect = lambda y0, y1, z0, z1: [[y0, z0], [y1, z0], [y1, z1], [y0, z1]]
+    steel_parts = [(-0.15, 0.15, 0.0, 0.02), (-0.006, 0.006, 0.02, 0.58), (-0.15, 0.15, 0.58, 0.6)]
+    slab = (-1.0, 1.0, 0.6, 0.8)
+    n = Ec / Es
+
+    def props(parts):                       # (area, centroid height, second moment), weights n
+        a = sum(w * (y1 - y0) * (z1 - z0) for w, (y0, y1, z0, z1) in parts)
+        zc = sum(w * (y1 - y0) * (z1 - z0) * (z0 + z1) / 2 for w, (y0, y1, z0, z1) in parts) / a
+        return a, zc, sum(w * (y1 - y0) * ((z1 - z0) ** 3 / 12 + (z1 - z0) * ((z0 + z1) / 2 - zc) ** 2) for w, (y0, y1, z0, z1) in parts)
+    As, zs, Is = props([(1.0, p) for p in steel_parts])
+    _, _, Ic = props([(1.0, p) for p in steel_parts] + [(n, slab)])
+
+    def build(tag, pinned):
+        B = Builder(f"staged-composite-{tag}", global_restraints=PLANE)
+        steel = B.material(Es, 0.3, category="steel")
+        conc = B.material(Ec, 0.2, category="concrete")
+        s1 = _state(B, "steel girder", [])
+        s2 = _state(B, "slab hardened", [], parent=s1)
+        sec = B.section_geometry([dict(outline=rect(*p)) for p in steel_parts] + [dict(outline=rect(*slab), material=conc, active_from=s2)])
+        prop = B.beam_property(steel, sec, element_type="beam_no_shear")
+        ns = [B.node(L * i / nel, 0, 0) for i in range(nel + 1)]
+        els = [B.element("beam2", [ns[i], ns[i + 1]], prop) for i in range(nel)]
+        B.support(ns[0], ("x", "z"))
+        B.support(ns[-1], ("x", "z") if pinned else ("z",))
+        lcs = [B.loadcase(nm) for nm in ("wet slab", "finishes")]
+        for lc, q in zip(lcs, (Q1, Q2)):
+            for e in els:
+                B.load("BeamLineLoad", lc, beam=e, coordinate_system="global", values_start={"fz": -q})
+        return B, ns, els, lcs, (s1, s2)
+    Q1, Q2 = 10e3, 15e3
+    name = "Composite girder, slab active from a later State"
+    B, ns, els, lcs, (s1, s2) = build("stages", False)
+    c = [B.case("wet slab on steel", {lcs[0]: 1.0}), B.case("finishes on composite", {lcs[1]: 1.0})]
+    _staged(B, [dict(state=s1, case=c[0]), dict(state=s2, case=c[1])])
+    r = Run(B)
+    mid = ns[nel // 2]
+    w1 = 5 * Q1 * L ** 4 / (384 * Es * Is)
+    w2 = w1 + 5 * Q2 * L ** 4 / (384 * Es * Ic)
+    out = [result(name, "stage 1: deflection on the steel girder alone", -r.u(mid, 0)[2], w1, "m", "5 q L^4 / (384 E I_steel)", tol=1e-6),
+           result(name, "stage 2: deflection, later load on the composite section", -r.u(mid, 1)[2], w2, "m", "stage 1 + 5 q L^4 / (384 E I_composite), slab weighted by E_c / E_s", tol=1e-6),
+           result(name, "stage 2: midspan moment", -_my(r, els[nel // 2 - 1], 1), (Q1 + Q2) * L ** 2 / 8, "N.m", "equilibrium", tol=1e-6)]
+    # base model (the slab is not active): both ends held at the bottom flange, the centroid zs above it
+    B, ns, els, lcs, _ = build("eccentric", True)
+    B.task("linear_static", [B.case("q", {lcs[0]: 1.0})])
+    r = Run(B)
+    EI, EA = Es * Is, Es * As
+    Hh = zs * Q1 * L ** 3 / (12 * EI) / (L / EA + zs ** 2 * L / EI)
+    q = r.case().quantities["node_reaction"]
+    out += [result(name, "base model, ends held at the bottom flange: horizontal reaction", abs(q["values"][q["rows"].index(ns[0])][0]), Hh, "N",
+                   "force method: H = e q L^3 / (12 EI) / (L / EA + e^2 L / EI)", "the Beam axis passes through the Section origin [B23]", tol=1e-6),
+            result(name, "base model, ends held at the bottom flange: deflection", -r.u(ns[nel // 2])[2], 5 * Q1 * L ** 4 / (384 * EI) - Hh * zs * L ** 2 / (8 * EI), "m",
+                   "force method", tol=1e-6)]
+    return out
+
+
+BENCHMARKS = [span_by_span, temporary_prop, free_creep_and_shrinkage, restrained_shrinkage, made_continuous, composite_girder]
