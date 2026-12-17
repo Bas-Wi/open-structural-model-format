@@ -23,8 +23,10 @@ REF7 = "Maljaars, Hengeveld, Rodenburg, Int. J. Fatigue 187 (2024) 108466"
 
 # r, w, p, t_p, t_s, rows, rivets per row [mm]; load fraction f1 (FE, analytical) and K_t,pin (FE, analytical) of the paper
 DETAILS = {
-    "detail 1 web": dict(r=11.5, w=44.0, p=90.0, tp=5.0, ts=12.0, rows=2, f1=(0.59, 0.51), kt=(4.13, 3.90), end=130.0),
-    "detail 2 web": dict(r=13.0, w=60.25, p=80.0, tp=6.0, ts=10.0, rows=2, f1=(0.55, 0.49), kt=(4.61, 4.65), end=125.0),
+    "detail 1 web": dict(r=11.5, w=44.0, p=90.0, tp=5.0, ts=12.0, rows=2, f1=(0.59, 0.51), kt=(4.13, 3.90), end=130.0,
+                         x=(0.040, 0.130), clamp=94.0e6, hoop={0.0: (1058.0e6, 924.0e6), 0.4: (675.0e6, 565.0e6)}),
+    "detail 2 web": dict(r=13.0, w=60.25, p=80.0, tp=6.0, ts=10.0, rows=2, f1=(0.55, 0.49), kt=(4.61, 4.65), end=125.0,
+                         x=(0.045, 0.125), clamp=91.0e6, hoop={0.0: (1072.0e6, 990.0e6), 0.4: (643.0e6, 605.0e6)}),
 }
 
 
@@ -329,7 +331,12 @@ def riveted_joint_solid():
     return _solid_joint()[0]
 
 
-BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web, riveted_joint_solid]
+def riveted_joint_solid_2():
+    """The same for the web splice of detail 2."""
+    return _solid_joint(key="detail 2 web")[0]
+
+
+BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web, riveted_joint_solid, riveted_joint_solid_2]
 
 
 # ---------------------------------------------------------------- solid model with clamping and friction
@@ -387,14 +394,14 @@ def _grid_quads(xs, ys):
     return [[(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])] for i in range(len(xs) - 1) for j in range(len(ys) - 1)]
 
 
-def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False):
+def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False, key="detail 1 web"):
     """One column of the web splice of detail 1: half the width of a rivet pitch, half the ply thickness, one strap.
 
     Bodies touch through node-to-node springs with Coulomb friction; the rivets are cooled by dT to clamp the plates.
     """
-    d = DETAILS["detail 1 web"]
+    d = DETAILS[key]
     r, w, tp, ts = d["r"] * 1e-3, d["w"] * 1e-3, d["tp"] * 1e-3, d["ts"] * 1e-3
-    rows, cx, x_strap, x_ply = [0.040, 0.130], 0.040, 0.170, 0.300
+    rows, cx, x_strap, x_ply = list(d["x"]), 0.040, 0.170, 0.300
     hh, mu_plate, mu_rivet = 0.6 * 2 * r * 0.5, 0.05, 0.3
     B = Builder(name, global_restraints={k: "fixed" for k in ("xx", "yy", "zz")})
     mat = B.material(E, NU, alpha=1.2e-5, name="Steel")
@@ -421,7 +428,10 @@ def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False):
         rv.extrude(core + shaft, zall)
         rv.extrude(_quads(P, 0, kh), zh)
         rivets.append(rv)
-    fill = _grid_quads([rows[0] + cx, rows[1] - cx], ys)
+    fill = []
+    for x0, x1 in ((0.0, rows[0] - cx), (rows[0] + cx, rows[1] - cx), (rows[1] + cx, x_strap)):
+        if x1 - x0 > 1e-6:
+            fill += _grid_quads([x0, x1], ys)
     ply.extrude(fill, zp)
     strap.extrude(fill, zs)
     xe = x_strap + (x_ply - x_strap) * _graded(8, 3.0)
@@ -489,7 +499,8 @@ def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False):
             B.load("NodeLoad", load, node=ply.node(x_ply, y, z), coordinate_system="global", values={"fx": sigma * wy * wz})
     cases = [B.case("clamped", {cool: 1.0})]
     if not clamp_only:
-        cases += [B.case("maximum load", {cool: 1.0, load: 1.0}), B.case("minimum load", {cool: 1.0})]
+        cases += [B.case("maximum load", {cool: 1.0, load: 1.0}), B.case("minimum load, R = 0.4", {cool: 1.0, load: 0.4}),
+                  B.case("minimum load, R = 0", {cool: 1.0})]
     B.task("nonlinear_static", cases, load_steps=2, solver={"sequence": True})
     return B, dict(ply=ply, strap=strap, rivets=rivets, cells=cells, springs=springs, r=r, w=w, tp=tp, zp=zp, rows=rows, sigma=sigma)
 
@@ -499,18 +510,18 @@ def _spring_x(run, ids, n=0):
     return np.array([q["values"][q["rows"].index(s)][0] for s in ids])
 
 
-def _solid_joint(m=6, nr=6):
-    """The web splice of detail 1 with solids: rivets clamped by cooling, friction between all bodies, loaded and unloaded."""
-    d = DETAILS["detail 1 web"]
-    target = 94.0e6 * math.pi * (d["r"] * 1e-3) ** 2 / 2          # clamping force of half a rivet
+def _solid_joint(m=6, nr=6, key="detail 1 web"):
+    d = DETAILS[key]
+    slug = key.replace(" ", "-")
+    target = d["clamp"] * math.pi * (d["r"] * 1e-3) ** 2 / 2      # clamping force of half a rivet
     dT0 = -100.0
-    B, M = _joint("rivet-solid-clamp", dT0, clamp_only=True, m=m, nr=nr)
+    B, M = _joint(f"rivet-solid-clamp-{slug}", dT0, clamp_only=True, m=m, nr=nr, key=key)
     run = Run(B)
     n0 = -_spring_x(run, M["springs"]["head"]).sum() / 2             # mean of the two rivets
     dT = dT0 * target / n0
-    B, M = _joint("rivet-solid-detail-1-web", dT, m=m, nr=nr)
+    B, M = _joint(f"rivet-solid-{slug}", dT, m=m, nr=nr, key=key)
     run = Run(B)
-    name = "Riveted web splice with solids, clamping and friction (detail 1, web)"
+    name = f"Riveted web splice with solids, clamping and friction ({key})"
     nh = len(M["springs"]["head"]) // 2
     clamp = -_spring_x(run, M["springs"]["head"][nh:], 0).sum()
     # hoop stress: largest principal stress at the edge of the hole of the first row, in the ply
@@ -528,13 +539,18 @@ def _solid_joint(m=6, nr=6):
                 if nd in edge:
                     val.setdefault(nd, []).append(q["values"][row][local][i1])
         return {nd: float(np.mean(v)) for nd, v in val.items()}
-    smax, smin = s1(1), s1(2)
+    smax, s04, s0 = s1(1), s1(2), s1(3)
     hot = max(smax, key=smax.get)
-    rng = smax[hot] - smin[hot]
-    F = M["sigma"] * M["w"] * M["tp"] / 2
     done = all(c.attrs.get("completion") == "complete" for c in run.cases)
-    return [result(name, "clamping stress in the rivet after cooling", clamp / (math.pi * M["r"] ** 2 / 2), 94.0e6, "Pa", PAPER + ", section 4.1", tol=0.03),
-            result(name, "hoop stress range at the hole of the first row, R = 0", rng, 1058.0e6, "Pa", PAPER + ", table 6 (FE of the whole web with the flange; this model is one rivet column)", tol=0.25),
-            result(name, "the same against the analytical model of the paper", rng, 924.0e6, "Pa", PAPER + ", table 6", tol=0.12),
-            result(name, "angle of the governing point from the load direction", math.degrees(th[edge[hot][0]]), 90.0, "deg", PAPER + ": close to or in the net section", tol=0.20),
-            result(name, "all steps converged", 1.0 if done else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)], dict(run=run, M=M, hot=hot, smax=smax, smin=smin, F=F)
+    out = [result(name, "clamping stress in the rivet after cooling", clamp / (math.pi * M["r"] ** 2 / 2), d["clamp"], "Pa", PAPER + ", section 4", tol=0.03)]
+    for R, smin in ((0.0, s0), (0.4, s04)):
+        rng = smax[hot] - smin[hot]
+        fe, an = d["hoop"][R]
+        out.append(result(name, f"hoop stress range at the hole of the first row, R = {R:g}, against the analytical model of the paper", rng, an, "Pa",
+                          PAPER + ", table 6", tol=0.12))
+        out.append(result(name, f"the same against the solid model of the paper, R = {R:g}", rng, fe, "Pa",
+                          PAPER + ", table 6 (FE of the whole web with the flange; this model is one rivet column)", tol=0.25))
+    out.append(result(name, "angle of the governing point from the load direction", math.degrees(th[edge[hot][0]]), 90.0, "deg",
+                      PAPER + ": close to or in the net section", tol=0.20))
+    out.append(result(name, "all steps converged", 1.0 if done else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0))
+    return out, dict(run=run, M=M, hot=hot, smax=smax, smin=s0)
