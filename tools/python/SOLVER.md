@@ -45,7 +45,7 @@ osmf-solve hall-am.smf -o results/
 | Analysis Type | Supported |
 |---|---|
 | `linear_static` | Yes, with iteration of nonlinear springs, struts and ties [R32] |
-| `nonlinear_static` | Second-order theory (P-delta) in one step, or large displacements and rotations with load steps; load, displacement and arc-length control; von Mises plasticity of Solids and Shells; cables as exact catenaries |
+| `nonlinear_static` | Second-order theory (P-delta) in one step, or large displacements and rotations with load steps; load, displacement and arc-length control; plasticity of Solids, Shells and Beams; cables as exact catenaries |
 | `linear_buckling` | Yes |
 | `modal` | Yes, consistent or lumped mass, rigid-body modes by a shift |
 | `response_spectrum` | Yes: CQC, SRSS or absolute sum; directions by SRSS or 100/30 |
@@ -87,7 +87,9 @@ long time, add a last stage with an empty Case and a late `time`.
 
 ## Known limits
 
-- Material nonlinearity for Solids and for Shells (von Mises in 9 layers, plane stress per layer); Beams stay elastic.
+- Material nonlinearity for Solids, for Shells (von Mises in 9 layers, plane stress per layer) and for Beams (fibres, for the
+  parametric Sections rectangle, i_section and rectangular_hollow; a plastic hinge needs short elements: L/8 gives a
+  limit load that is 8 % too high, L/32 one that is 1.5 % too high). Beams with releases, a taper or another Section stay elastic.
   `tri3` is up to 8 % too stiff in plastic bending.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.

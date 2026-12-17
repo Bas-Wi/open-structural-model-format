@@ -375,4 +375,87 @@ def plastic_shell():
     return out
 
 
-BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell]
+def plastic_frames():
+    """Beams with plasticity in fibres: moment-curvature of a rectangle, and limit loads of plastic hinge theory."""
+    out = []
+    E, fy = 2.1e11, 2.35e8
+    PL = {"y": "fixed", "xx": "fixed", "zz": "fixed"}
+    # 1. rectangle in pure bending by an imposed end rotation
+    bw, h, Ls = 0.05, 0.1, 1.0
+    My, ky = fy * bw * h * h / 6, 2 * fy / (E * h)
+    B = Builder("nl-plastic-beam-fibres", global_restraints=PL)
+    prop = B.beam_property(B.material(E, 0.3, f_y=fy), B.section_parametric("rectangle", h=h, b=bw), element_type="beam_no_shear")
+    ns = [B.node(Ls * i / 4, 0, 0) for i in range(5)]
+    for i in range(4):
+        B.element("beam2", [ns[i], ns[i + 1]], prop)
+    B.support(ns[0], ("x", "z", "yy"))
+    B.support(ns[-1], ("yy",))
+    lc = B.loadcase("rotation")
+    B.load("SupportDisplacementLoad", lc, node=ns[-1], values={"ry": 5 * ky * Ls})
+    B.task("nonlinear_static", [B.case(f"k = {m} ky", {lc: m / 5}) for m in (1, 2, 5)], geometric=False, material=True, load_steps=5)
+    r = Run(B)
+    for n, m in enumerate((1, 2, 5)):
+        q = r.case(n).quantities["node_reaction"]
+        M = abs(q["values"][q["rows"].index(ns[-1])][4])
+        ref = My * (m if m <= 1 else 1.5 * (1 - 1 / (3 * m * m)))
+        out.append(result("Plastic beam (fibres), rectangle in bending", f"moment at curvature {m} k_y", M, ref, "N.m", "beam theory, rectangular section",
+                          "24 fibres over the depth", tol=0.01))
+    # 2-4. limit loads with an I-section (no fillets): M_p = fy (b tf (h - tf) + tw (h - 2 tf)^2 / 4)
+    hh, bb, tw, tf = 0.3, 0.15, 0.0071, 0.0107
+    Mp = fy * (bb * tf * (hh - tf) + tw * (hh - 2 * tf) ** 2 / 4)
+    L = 6.0
+    src = "plastic hinge theory"
+
+    def limit(name, build, Plim, quantity):
+        B = Builder(name, global_restraints=PL)
+        prop = B.beam_property(B.material(E, 0.3, f_y=fy), B.section_parametric("i_section", h=hh, b=bb, t_w=tw, t_f=tf), element_type="beam_no_shear")
+        node, dof, target = build(B, prop, Plim)
+        B.task("nonlinear_static", [B.case("limit", {B.structural["loadcases"][0]["id"]: 1.0})], geometric=False, material=True, load_steps=30,
+               path_following={"method": "displacement", "node": node, "dof": dof, "target": target})
+        r = Run(B)
+        lam = r.case().attrs["load_factor"]
+        out.append(result("Plastic limit load (fibres), I-section", quantity, lam * Plim, Plim, "N", src,
+                          "load at 12 times the deflection at first yield; element length L/32 (with L/8 the fixed-fixed beam is 8 % too high)", tol=0.02))
+
+    def line(B, prop, n=32):
+        ns = [B.node(L * i / n, 0, 0) for i in range(n + 1)]
+        for i in range(n):
+            B.element("beam2", [ns[i], ns[i + 1]], prop)
+        return ns
+    EI = E * (bb * hh ** 3 - (bb - tw) * (hh - 2 * tf) ** 3) / 12
+
+    def fixed_fixed(B, prop, P):
+        ns = line(B, prop)
+        B.support(ns[0], ("x", "z", "yy"))
+        B.support(ns[-1], ("z", "yy"))
+        lc = B.loadcase("P")
+        B.load("NodeLoad", lc, node=ns[16], values={"fz": -P})
+        return ns[16], "uz", -12 * P * L ** 3 / (192 * EI)
+
+    def propped(B, prop, P):
+        ns = line(B, prop)
+        B.support(ns[0], ("x", "z", "yy"))
+        B.support(ns[-1], ("z",))
+        lc = B.loadcase("P")
+        B.load("NodeLoad", lc, node=ns[16], values={"fz": -P})
+        return ns[16], "uz", -12 * 7 * P * L ** 3 / (768 * EI)
+
+    def portal(B, prop, Hf):
+        hc = 3.0
+        cols = [[B.node(x, 0, hc * i / 4) for i in range(5)] for x in (0.0, L)]
+        beam = [cols[0][-1]] + [B.node(L * i / 4, 0, hc) for i in range(1, 4)] + [cols[1][-1]]
+        for chain in cols + [beam]:
+            for a, c in zip(chain[:-1], chain[1:]):
+                B.element("beam2", [a, c], prop)
+        for c in cols:
+            B.support(c[0], ("x", "z", "yy"))
+        lc = B.loadcase("H")
+        B.load("NodeLoad", lc, node=beam[0], values={"fx": Hf})
+        return beam[0], "ux", 12 * Hf * hc ** 3 / (24 * EI)
+    limit("nl-plastic-fixed-beam", fixed_fixed, 8 * Mp / L, "fixed-fixed beam, point load at midspan: 8 M_p / L")
+    limit("nl-plastic-propped-beam", propped, 6 * Mp / L, "propped cantilever, point load at midspan: 6 M_p / L")
+    limit("nl-plastic-portal", portal, 4 * Mp / 3.0, "portal with fixed bases, horizontal load: 4 M_p / h")
+    return out
+
+
+BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames]

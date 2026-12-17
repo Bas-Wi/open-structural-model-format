@@ -2,8 +2,9 @@
 nonlinear springs; load control, displacement control and arc length [R31].
 
 Solids: total Lagrangian (Green-Lagrange strain, second Piola-Kirchhoff stress), von Mises plasticity.
-Beams and Shells: corotational, with their linear local stiffness (small strains). Beams are elastic; Shells
-have von Mises plasticity in layers through the thickness (plane stress per layer, elastic transverse shear).
+Beams and Shells: corotational, with their linear local stiffness (small strains). Beams have plasticity in
+fibres over the cross-section (fibre.py); Shells have von Mises plasticity in layers through the thickness
+(plane stress per layer, elastic transverse shear).
 Springs and couplings keep their small-displacement kinematics.
 """
 from __future__ import annotations
@@ -59,13 +60,19 @@ class Model:
             if sys.slaves:
                 sys.warn("couplings keep their small-rotation form in a large-displacement calculation")
         if material:
-            if sys.beams:
-                sys.warn("material nonlinearity is supported for Shells and Solids; Beams stay elastic")
+            from . import fibre
+            self.fib = {id(b): fb for b in sys.beams for fb in [fibre.make(b, sys.pkg)] if fb is not None}
+            if len(self.fib) < len(sys.beams):
+                sys.warn("Beams without a yield strength f_y, with an explicit Section, with releases or a taper, bars and cables stay elastic")
             if not any(c.plastic for c in sys.continua):
                 sys.warn("material nonlinearity asked, but no Material of a Shell or Solid has a yield strength f_y")
         if any(b.one_way for b in sys.beams):
             sys.warn("struts and ties act in both directions in a calculation with load steps")
         self.hist = {id(c): c.nl_new() for c in sys.continua if c.kind == "solid" or (material and c.plastic)}
+        self.fib = getattr(self, "fib", {})
+        for b in sys.beams:
+            if id(b) in self.fib:
+                self.hist[id(b)] = self.fib[id(b)].new()
         self.trial = {}
 
     def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
@@ -77,6 +84,20 @@ class Model:
         for b in sys.beams:
             if b.cable:
                 fe, Ke = self._cable(b, ut, cable_factors or factors, sol)
+            elif id(b) in self.fib:
+                box = {}
+
+                def law(d, b=b, box=box):
+                    fl, Kt, box["new"] = self.fib[id(b)].law(d, self.hist[id(b)], tangent)
+                    return fl, Kt
+                if self.geometric:
+                    d, fl, fe, Ke = self.cor[id(b)].state(sys.xyz[b.nodes] + ut[b.nodes], Rn[b.nodes], tangent, law=law)
+                else:
+                    fl, Kt = law(b.A @ u[b.dofs])
+                    fe, Ke = b.A.T @ fl, (b.A.T @ Kt @ b.A if tangent else None)
+                self.trial[id(b)] = box["new"]
+                if sol is not None:
+                    sol.beam_ends[id(b)] = fl
             elif self.geometric:
                 d, fl, fe, Ke = self.cor[id(b)].state(sys.xyz[b.nodes] + ut[b.nodes], Rn[b.nodes], tangent)
                 if sol is not None:
