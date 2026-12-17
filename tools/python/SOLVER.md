@@ -111,6 +111,10 @@ otherwise the load spans between the nearest Beams on both sides by the lever ru
 and half along each plane axis for `two_way` and `multi_way`. With a Beam on one side only, that Beam takes
 the load, which is reported.
 
+Free Point, Line and Area Loads of a Loadcase that no analysis Load refers to by `source` are distributed the
+same way when the Task is calculated: a line in pieces of at most 0.25 m, an area in cells of about 0.25 m. A
+share that reaches no element is reported [F8].
+
 A `traffic` Task always computes its own influence surfaces on `spacing` (an `influence_case` is not reused).
 Between load points the surface is linear, so on a short span a coarse grid gives values that are too low: 0.5 %
 with 0.5 m on a 10 m span. Lanes move across in steps of the lane width divided by a whole number near the
@@ -118,6 +122,13 @@ transverse spacing, measured from both edges. A Vehicle is on the centre line of
 partly on the bridge; a wheel with a contact area acts as four point loads. The Vehicle of a lane and its uniform
 load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
 is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
+
+## Combinations and Envelopes
+
+After the Tasks, `osmf-solve` calculates every Combination with a choice (a factor range, an `either`, a traffic
+Case) and every Envelope whose Cases it has just calculated, and writes them to `<package>_combinations.smr`
+under `envelopes/`, with `values`, `governing` and `configurations`. Each component has its own maximum and
+minimum. A Combination without choices is a plain sum and is not stored [P15]; it can be a term or a member.
 
 ## How a staged Task is read
 
@@ -140,7 +151,7 @@ long time, add a last stage with an empty Case and a late `time`.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
   mean, so the mesh has to follow the moment line. Relaxation and the long-term losses of Tendons are not included.
 - A Tendon is calculated as the Loads that `osmf-generate` makes of it (Tendons in straight Beams); its long-term losses are not.
-- Free Loads of a Loadcase, Combinations, Envelopes and Design Checks are not calculated.
+- Free Temperature Loads, Scaled Modes in Combinations and Envelopes, and Design Checks are not calculated.
 - `osmf-generate` handles Beams and the Tendons in them only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
 
 ## Validation

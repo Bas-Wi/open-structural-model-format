@@ -441,6 +441,9 @@ class System:
                 c.add_load(ld, lc, self)
             else:
                 self.warn(f"Load type {t} is not supported and is skipped")
+        if (pkg.structural or {}).get("free_loads"):
+            from .traffic import apply_free_loads
+            apply_free_loads(self)
 
     def _beam_load(self, b, ld, lc):
         t = ld["type"]

@@ -282,6 +282,8 @@ def section_properties(sec: dict, warn=None, ratio=None) -> dict:
     p = {k: p.get(k) for k in KEYS}
     if d == "geometry":
         p.update(extra)
+    elif stored.get("centroid"):
+        p["centroid"] = tuple(stored["centroid"])       # explicit and library: given, relative to the origin [B23]
     for key, m in (sec.get("modifiers") or {}).items():
         if key in p:
             if "value" in m:

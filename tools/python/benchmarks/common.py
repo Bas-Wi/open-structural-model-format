@@ -105,7 +105,8 @@ class Run:
         self.pkg = read_package(self.path)
         self.am = next(iter(self.pkg.analysis_models.values()))
         self.cases = [cr for res in self.out.values() for cr in res]
-        self.messages = [m for _, msgs in self.log for m in msgs]
+        self.messages = [m for _, msgs in self.log for m in msgs] + list(getattr(solve_file, "notes", []))
+        self.envelopes = dict(getattr(solve_file, "envelopes", {}))
 
     def case(self, n=0):
         return self.cases[n]

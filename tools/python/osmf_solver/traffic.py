@@ -600,3 +600,84 @@ def solve_traffic(pkg, sys, task, case, positions, warn, extract, CaseResult):
     warn("traffic: Vehicles act as point loads per quarter of their contact area; the uniform loads act where they are unfavourable, "
          "on straight strips along the axis; lanes move across in steps of the lane width divided by a whole number near the grid spacing")
     return cr
+
+
+# ------------------------------------------------------------------------------- Free Loads of a Loadcase [F1]
+def _inside(poly, p):
+    ins = False
+    n = len(poly)
+    for i in range(n):
+        (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % n]
+        if (y0 > p[1]) != (y1 > p[1]) and p[0] < (x1 - x0) * (p[1] - y0) / (y1 - y0) + x0:
+            ins = not ins
+    return ins
+
+
+def apply_free_loads(sys):
+    """Distributes the Free Loads of the Structural Model that no analysis Load refers to by `source`, as point
+    loads on their Load Plane: a line in pieces of at most 0.25 m, an area in cells of about 0.25 m (at most
+    about 2000). Free Temperature Loads are not applied."""
+    pkg = sys.pkg
+    free = (pkg.structural or {}).get("free_loads") or []
+    if not free:
+        return
+    done = {ld.get("source") for ld in sys.am.loads}
+    dists = {}
+    lost = {}
+    for ld in free:
+        if ld["id"] in done:
+            continue
+        t, lc = ld["type"], ld["loadcase"]
+        if t == "FreeTemperatureLoad":
+            sys.warn("Free Temperature Loads are not applied")
+            continue
+        pid = ld["load_plane"]
+        if pid not in dists:
+            pl = Plane(pkg.obj(pid), pkg.gravity)
+            dists[pid] = (pl, Distributor(sys, pl, sys.warn))
+        pl, dist = dists[pid]
+        force = lambda v: np.array([v.get(k, 0.0) for k in ("fx", "fy", "fz")])
+        pts = []                                   # (global point, force)
+        if t == "FreePointLoad":
+            pts.append((np.array(ld["position"], float), force(ld["values"])))
+        elif t == "FreeLineLoad":
+            P = ld["points"]
+            for a, b in zip(P[:-1], P[1:]):
+                xa, xb = np.array(a["point"], float), np.array(b["point"], float)
+                qa, qb = force(a["values"]), force(b["values"])
+                L = np.linalg.norm(xb - xa)
+                n = max(4, int(np.ceil(L / 0.25)))
+                for i in range(n):
+                    s = (i + 0.5) / n
+                    pts.append((xa + s * (xb - xa), (qa + s * (qb - qa)) * L / n))
+        elif t == "FreeAreaLoad":
+            poly = pl.to2(np.array(ld["polygon"], float))
+            lo, hi = poly.min(axis=0), poly.max(axis=0)
+            area = abs(sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1] for i in range(len(poly)))) / 2
+            h = max(0.25, np.sqrt(area / 2000.0))
+            nx, ny = max(1, int(np.ceil((hi[0] - lo[0]) / h))), max(1, int(np.ceil((hi[1] - lo[1]) / h)))
+            cells = [(lo[0] + (i + 0.5) * (hi[0] - lo[0]) / nx, lo[1] + (j + 0.5) * (hi[1] - lo[1]) / ny) for i in range(nx) for j in range(ny)]
+            cells = [c for c in cells if _inside(poly, c)]
+            da = area / max(len(cells), 1)
+            if ld["distribution"] == "field":
+                F = ld["field"]
+                fp = pl.to2(np.array([f["point"] for f in F], float))
+                A = np.c_[np.ones(3), fp]
+                coef = np.linalg.solve(A, np.array([force(f["values"]) for f in F]))       # (3, 3): value = [1, x, y] @ coef
+                val = lambda c: np.array([1.0, c[0], c[1]]) @ coef
+            else:
+                q = force(ld["values"])
+                val = lambda c: q
+            for c in cells:
+                pts.append((pl.o + c[0] * pl.ex + c[1] * pl.ey, val(c) * da))
+        else:
+            sys.warn(f"Free Load type {t} is not supported and is skipped")
+            continue
+        tot = sum(np.linalg.norm(f) for _, f in pts)
+        miss = sum(np.linalg.norm(f) for X, f in pts if not dist.apply(X, f, lc))
+        if miss > 1e-12 * max(tot, 1e-30):
+            lost[ld.get("name") or ld["id"]] = miss / tot
+    for name, share in lost.items():
+        sys.warn(f"Free Load {name}: {100 * share:.1f} % of the load lands on no element of its Load Plane and is lost [F8]")
+    if any(d.lost_moment for _, d in dists.values()):
+        sys.warn("some Free Load points have Beams on one side only: their load goes to that Beam, without its moment [F8]")

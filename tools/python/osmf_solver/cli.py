@@ -36,6 +36,21 @@ def solve_file(smf, outdir=None, quiet=False):
                          "cases": [r.case_id for r in res]})
         for r in res:
             ran[r.case_id] = task
+    from .combine import Combiner
+    notes = []
+    done = {cr.case_id: cr for res in out.values() for cr in res}
+    envs = Combiner(pkg, done, notes.append).all() if done else []
+    if envs:
+        models = {cr.attrs["analysis_model"] for cr in done.values()}
+        am = pkg.analysis_models[sorted(models)[0]]
+        if len(models) > 1:
+            notes.append("Cases on different Analysis Models: Combinations and Envelopes are written for one of them only [R17]")
+        name = f"{smf.stem}_combinations.smr"
+        write_smr(outdir / name, pkg, am, [], envelopes=envs)
+        external.append({"path": name, "kind": "results", "sha256": hashlib.sha256((outdir / name).read_bytes()).hexdigest(), "cases": [e["id"] for e in envs]})
+    if not quiet:
+        for m in dict.fromkeys(notes):
+            print(f"  [combinations] {m}")
     z = zipfile.ZipFile(smf)
     files = {n: z.read(n) for n in z.namelist()}
     manifest = json.loads(files.pop("manifest.json"))
@@ -58,6 +73,9 @@ def solve_file(smf, outdir=None, quiet=False):
         o.writestr("manifest.json", json.dumps(manifest, indent=1))
         for n, b in files.items():
             o.writestr(n, b)
+    out_env = {e["id"]: e for e in envs}
+    solve_file.envelopes = out_env          # the last run's Combination and Envelope results, for callers
+    solve_file.notes = list(dict.fromkeys(notes))
     return outdir / smf.name, out, log
 
 

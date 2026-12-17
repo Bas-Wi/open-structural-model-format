@@ -275,4 +275,145 @@ def influence_surface():
     return out
 
 
-BENCHMARKS = [influence_lines, influence_surface, traffic_one_lane, traffic_lanes]
+def combinations():
+    """Combinations with factor ranges and `either`, an Envelope, and traffic as a term, on a beam over two spans."""
+    import json
+    out = []
+    name = "Combinations and Envelopes"
+    L, nel = 10.0, 10
+    B = Builder("traffic-combinations", global_restraints=PLANE)
+    prop = B.beam_property(B.material(E, 0.2), B.section(area=0.5, i_y=0.05, i_z=0.05, i_t=0.05), element_type="beam_no_shear")
+    ns, els = _line(B, prop, 2 * L, 2 * nel)
+    B.support(ns[0], ("x", "z"))
+    B.support(ns[nel], ("z",))
+    B.support(ns[-1], ("z",))
+    g, q1, q2 = 20e3, 10e3, 10e3
+    lcs = [B.loadcase(n) for n in ("permanent", "variable span 1", "variable span 2")]
+    for k, e in enumerate(els):
+        B.load("BeamLineLoad", lcs[0], beam=e, coordinate_system="global", values_start={"fz": -g})
+        B.load("BeamLineLoad", lcs[1 if k < nel else 2], beam=e, coordinate_system="global", values_start={"fz": -(q1 if k < nel else q2)})
+    cs = [B.case(n, {lc: 1.0}) for n, lc in zip(("G", "Q1", "Q2"), lcs)]
+    B.task("linear_static", cs)
+    lp = _plane(B)
+    cw = B._obj("carriageways", "Carriageway", name="deck", load_plane=lp, axis=[[0, 0, 0], [2 * L, 0, 0]], width=3.0)
+    lm = B._obj("traffic_load_models", "TrafficLoadModel", name="UDL", lanes=[{"udl": 9e3}])
+    tc = B.case("traffic", {})
+    B.task("traffic", [tc], carriageways=[cw], load_model=lm, spacing=[0.5, 0.5])
+    comb = B._obj("combinations", "Combination", store=B.calc, name="G with Q1 and/or Q2",
+                  terms=[{"case": cs[0], "factor": [0.9, 1.35]}, {"case": cs[1], "factor": [0, 1.5]}, {"case": cs[2], "factor": [0, 1.5]}])
+    comb2 = B._obj("combinations", "Combination", store=B.calc, name="G with Q1 or Q2",
+                   terms=[{"case": cs[0], "factor": 1.35}, {"either": [{"case": cs[1], "factor": 1.5}, {"case": cs[2], "factor": 1.5}]}])
+    comb3 = B._obj("combinations", "Combination", store=B.calc, name="G with traffic", terms=[{"case": cs[0], "factor": 1.2}, {"case": tc, "factor": 1.5}])
+    plain = B._obj("combinations", "Combination", store=B.calc, name="G + Q1 + Q2", terms=[{"case": c, "factor": 1.0} for c in cs])
+    env = B._obj("envelopes", "Envelope", store=B.calc, name="all", members=[{"case": cs[0]}, {"combination": plain}, {"combination": comb}])
+    r = Run(B)
+    my = 4
+    span = els[int(0.4 * nel) - 1]            # ends at x = 0.4 L of span 1
+    pier = els[nel - 1]
+
+    def at(res, el, side):
+        qq = res["quantities"]["beam_force"]
+        k = _row(qq, el)
+        return qq["values"][k, -1, my, side], json.loads(res["configurations"][int(qq["governing"][k, -1, my, side])])
+    # hand values (hogging positive): uniform load on one span of two: pier w L^2 / 16; on both: w L^2 / 8
+    x = 0.4 * L
+    sag = lambda w_own, w_other: (w_own * x * (L - x) / 2 - (w_own + w_other) * L * L / 16 * x / L)     # sagging at 0.4 L of span 1
+    e1 = r.envelopes[comb]
+    v, conf = at(e1, pier, 0)
+    out.append(result(name, "factor ranges: largest hogging moment over the pier", v, (1.35 * g + 1.5 * q1) * L * L / 8, "N.m", "1.35 G + 1.5 Q1 + 1.5 Q2", tol=1e-9))
+    fac = {t["case"]: t["factor"] for t in conf["terms"]}
+    out.append(result(name, "its governing factors are 1.35, 1.5 and 1.5", float([fac[c] for c in cs] == [1.35, 1.5, 1.5]), 1.0, "-", "", tol=0))
+    v, conf = at(e1, span, 1)
+    fac = {t["case"]: t["factor"] for t in conf["terms"]}
+    ref = max(f * (sag(g, g)) + 1.5 * sag(q1, 0.0) for f in (0.9, 1.35))
+    out.append(result(name, "factor ranges: largest sagging moment at 0.4 L (G 1.35, Q1 1.5, Q2 absent)", -v, ref, "N.m", "superposition by hand", tol=1e-9))
+    out.append(result(name, "its governing factors are 1.35, 1.5 and 0", float([fac[c] for c in cs] == [1.35, 1.5, 0.0]), 1.0, "-", "", tol=0))
+    e2 = r.envelopes[comb2]
+    v, conf = at(e2, pier, 0)
+    out.append(result(name, "either Q1 or Q2: hogging moment over the pier", v, 1.35 * g * L * L / 8 + 1.5 * q1 * L * L / 16, "N.m", "one span loaded", tol=1e-9))
+    e3 = r.envelopes[comb3]
+    v, _ = at(e3, pier, 0)
+    out.append(result(name, "traffic as a term: hogging over the pier", v, 1.2 * g * L * L / 8 + 1.5 * 27e3 * L * L / 8, "N.m", "traffic takes its maximum", "influence line linear between load points 0.5 m apart", tol=0.005))
+    v, _ = at(e3, pier, 1)
+    out.append(result(name, "traffic as a term: smallest hogging over the pier", v, 1.2 * g * L * L / 8, "N.m", "traffic takes its minimum, zero", tol=1e-9))
+    ee = r.envelopes[env]
+    v, conf = at(ee, pier, 0)
+    out.append(result(name, "Envelope of G, G + Q1 + Q2 and the first Combination: hogging over the pier", v, (1.35 * g + 1.5 * q1) * L * L / 8, "N.m", "the Combination governs", tol=1e-9))
+    out.append(result(name, "its governing row names the factors of the Combination", float("terms" in conf and len(conf["terms"]) == 3), 1.0, "-", "", tol=0))
+    v, conf = at(ee, pier, 1)
+    out.append(result(name, "Envelope: smallest hogging over the pier", v, 0.9 * g * L * L / 8, "N.m", "0.9 G alone", tol=1e-9))
+    out.append(result(name, "the plain sum is not stored on its own", float(plain not in r.envelopes), 1.0, "-", "calculations.md 4.2", tol=0))
+    return out
+
+
+def free_loads():
+    """Free Loads of a Loadcase on a Load Plane: point, line and area loads on girders and on a plate."""
+    from .shells import _plate_mesh
+    out = []
+    name = "Free Loads on a Load Plane"
+    L, nel = 10.0, 20
+    B = Builder("traffic-free-loads-girders", global_restraints={"y": "fixed", "zz": "fixed"})
+    prop = B.beam_property(B.material(E, 0.2), B.section(area=0.5, i_y=0.05, i_z=0.05, i_t=0.05), element_type="beam_no_shear")
+    girders = []
+    for y in (0.0, 4.0):
+        ns, els = _line(B, prop, L, nel, y=y)
+        B.support(ns[0], ("x", "z", "xx"))
+        B.support(ns[-1], ("z", "xx"))
+        girders.append(els)
+    lp = _plane(B, "single", angle=90.0)
+    lcs = [B.loadcase(n) for n in ("point", "line", "area", "field")]
+    free = lambda typ, lc, **k: B._obj("free_loads", typ, loadcase=lc, load_plane=lp, **k)
+    free("FreePointLoad", lcs[0], position=[5.0, 1.0, 0.2], values={"fz": -100e3})
+    free("FreeLineLoad", lcs[1], points=[{"point": [0, 1, 0], "values": {"fz": -10e3}}, {"point": [L, 1, 0], "values": {"fz": -10e3}}])
+    free("FreeAreaLoad", lcs[2], polygon=[[0, 0, 0], [L, 0, 0], [L, 4, 0], [0, 4, 0]], distribution="uniform", values={"fz": -5e3})
+    free("FreeAreaLoad", lcs[3], polygon=[[0, 0, 0], [L, 0, 0], [L, 4, 0], [0, 4, 0]], distribution="field",
+         field=[{"point": [0, 0, 0], "values": {"fz": 0.0}}, {"point": [L, 0, 0], "values": {"fz": 0.0}}, {"point": [0, 4, 0], "values": {"fz": -6e3}}])
+    B.task("linear_static", [B.case(n, {lc: 1.0}) for n, lc in zip(("point", "line", "area", "field"), lcs)])
+    r = Run(B)
+    my = 4
+
+    def mid(n, g):
+        q = r.case(n).quantities["beam_force"]
+        return abs(q["values"][_row(q, girders[g][nel // 2 - 1]), -1, my])
+    out += [result(name, "point load a quarter between two girders: moment in the near girder", mid(0, 0), 0.75 * 100e3 * L / 4, "N.m", "lever rule", tol=1e-9),
+            result(name, "the same: moment in the far girder", mid(0, 1), 0.25 * 100e3 * L / 4, "N.m", "lever rule", tol=1e-9),
+            result(name, "line load along the span: moment in the near girder", mid(1, 0), 0.75 * 10e3 * L * L / 8, "N.m", "0.75 q L^2 / 8", "the line is 40 point loads", tol=0.002),
+            result(name, "line load: sum of the reactions", abs(r.reaction_sum(1)[2]), 10e3 * L, "N", "equilibrium", tol=1e-9),
+            result(name, "area load between the girders: moment in each girder", mid(2, 0), 5e3 * 2.0 * L * L / 8, "N.m", "half the width each", "cells of 0.25 m", tol=0.002),
+            result(name, "area load: sum of the reactions", abs(r.reaction_sum(2)[2]), 5e3 * 4 * L, "N", "equilibrium", tol=1e-9),
+            result(name, "area load with a linear field across: sum of the reactions", abs(r.reaction_sum(3)[2]), 0.5 * 6e3 * 4 * L, "N", "equilibrium", tol=1e-9),
+            result(name, "the same: moment in the girder at the heavy side", mid(3, 1), 0.5 * 6e3 * 4 * (2 / 3) * L * L / 8, "N.m", "two thirds of a triangular load", "cells of 0.25 m", tol=0.005)]
+    # plate: an area load over the whole plate against the uniform load
+    Es, nu, a, t, q = 3.0e10, 0.2, 8.0, 0.3, 1.0e4
+    D = Es * t ** 3 / (12 * (1 - nu ** 2))
+    B = Builder("traffic-free-loads-plate")
+    prop = B.shell_property(B.material(Es, nu), t)
+    N, m = _plate_mesh(B, prop, "quad4", 16, a)
+    for (i, j), nid in N.items():
+        sup = set()
+        if i in (0, m) or j in (0, m):
+            sup.add("z")
+        if i in (0, m):
+            sup.add("xx")
+        if j in (0, m):
+            sup.add("yy")
+        if (i, j) == (0, 0):
+            sup.update(("x", "y"))
+        if (i, j) == (m, 0):
+            sup.add("y")
+        if sup:
+            B.support(nid, sorted(sup))
+    lp = _plane(B)
+    lc, lc2 = B.loadcase("free area"), B.loadcase("face load")
+    B._obj("free_loads", "FreeAreaLoad", loadcase=lc, load_plane=lp, polygon=[[0, 0, 0], [a, 0, 0], [a, a, 0], [0, a, 0]], distribution="uniform", values={"fz": -q})
+    for e in B.elements:
+        B.load("ShellFaceLoad", lc2, shell=e["id"], coordinate_system="global", distribution="uniform", values={"fz": -q})
+    B.task("linear_static", [B.case("free", {lc: 1.0}), B.case("face", {lc2: 1.0})])
+    r = Run(B)
+    c = N[(m // 2, m // 2)]
+    out += [result(name, "plate: centre deflection under a Free Area Load / under the same Shell Face Load", r.u(c, 0)[2] / r.u(c, 1)[2], 1.0, "-", "the same load", "1024 point loads on 256 elements", tol=0.005),
+            result(name, "plate: sum of the reactions", abs(r.reaction_sum(0)[2]), q * a * a, "N", "equilibrium", tol=1e-9)]
+    return out
+
+
+BENCHMARKS = [influence_lines, influence_surface, traffic_one_lane, traffic_lanes, combinations, free_loads]

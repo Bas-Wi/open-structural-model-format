@@ -9,7 +9,7 @@ FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.can
         contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
         nonlinear.plastic_bar, nonlinear.plastic_shell, nonlinear.plastic_frames, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
-        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, cables.catenary_level,
+        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, traffic.combinations, traffic.free_loads, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
         staged.restrained_shrinkage, staged.made_continuous]
 
@@ -70,6 +70,8 @@ def test_traffic_results_are_valid_smr():
     from benchmarks.common import OUT
     traffic.influence_lines()
     traffic.traffic_lanes()
+    traffic.combinations()
+    assert (OUT / "solved" / "traffic-combinations_combinations.smr").exists()
     files = sorted((OUT / "solved").glob("traffic-*.smf")) + sorted((OUT / "solved").glob("traffic-*.smr"))
     assert len(files) >= 4
     report = Validator().validate_paths(files)
@@ -82,3 +84,9 @@ def test_notional_lanes():
     assert notional(5.7, None) == (2, 2.85)
     assert notional(11.0, None) == (3, 3.0)
     assert notional(7.4, {"rule": "fixed", "width": 3.5}) == (2, 3.5)
+
+
+def test_explicit_section_centroid():
+    from osmf_solver.sections import section_properties
+    p = section_properties({"id": "s", "definition": "explicit", "properties": {"area": 1.0, "i_y": 1.0, "i_z": 1.0, "i_t": 1.0, "centroid": [0.0, 0.2]}})
+    assert p["centroid"] == (0.0, 0.2)

@@ -32,7 +32,8 @@ def _write_quantity(grp, name, q, index):
     return g
 
 
-def write_smr(path, pkg, am, case_results):
+def write_smr(path, pkg, am, case_results, envelopes=()):
+    """envelopes: results of Combinations with choices and of Envelopes, dicts with id, quantities, configurations."""
     ids, index = _entities(am)
     with h5py.File(path, "w") as h:
         h.attrs["format_version"] = pkg.manifest.get("format_version", "0.9.0")
@@ -61,6 +62,16 @@ def write_smr(path, pkg, am, case_results):
                     sg.attrs[k] = v
                 for name, q in quantities.items():
                     _write_quantity(sg, name, q, index).attrs["entities"] = am.id
+        _write_envelopes(h, am, index, envelopes)
+
+
+def _write_envelopes(h, am, index, envelopes):
+    import h5py as _h
+    for env in envelopes:
+        g = h.create_group(f"envelopes/{env['id']}")
+        g.create_dataset("configurations", data=np.array(env["configurations"], dtype=object), dtype=_h.string_dtype())
+        for name, q in env["quantities"].items():
+            _write_quantity(g, name, q, index).attrs["entities"] = am.id
 
 
 def read_smr(path):
