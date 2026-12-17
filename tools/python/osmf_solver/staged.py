@@ -197,7 +197,7 @@ class Staged:
                 self.once("a cable is a bar with its Ernst modulus in every stage")
             if self.time_dependent and prev_sys is not None:
                 self.creep_interval(prev_sys, prev_time, time)
-            ids = {b.row["id"] for b in sys.beams} | {c.row["id"] for c in sys.continua} | {s.row["id"] for s in sys.springs}
+            ids = {b.row["id"] for b in sys.beams} | {c.row["id"] for c in sys.continua} | {s.row["id"] for s in sys.springs if s.row is not None}
             for rid in ids:
                 self.birth.setdefault(rid, prev_time)
             # forces of what was removed

@@ -222,14 +222,25 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         if cab:
             q["cable_geometry"] = dict(rows=[c[0] for c in cab], values=np.array([c[1:] for c in cab]), location_type="element_centroid", coordinate_system="element_deformed",
                                        components="sag length", units="m m")
-    if sys.springs:
-        f = np.zeros((len(sys.springs), 6))
-        d = np.zeros((len(sys.springs), 6))
-        for k, s in enumerate(sys.springs):
+    cont = getattr(sys, "contacts", [])
+    if cont:
+        # per slave node of a surface contact: normal force (compression positive), friction, pressure and opening
+        v = np.zeros((len(cont), 5))
+        for k, s in enumerate(cont):
+            dd = s.deformation(u)
+            ff, _ = (s.friction_state if s.mu is not None else s.state)(dd, sys.k_fixed)
+            v[k] = [-ff[0], ff[1], ff[2], -ff[0] / s.area, max(dd[0] + s.beh[0]["gap_neg"], 0.0)]
+        q["contact_force"] = dict(rows=[sys.am.node_ids[s.node] for s in cont], values=v, coordinate_system="element_local", location_type="node",
+                                  components="fn ft1 ft2 pressure opening", units="N N N Pa m")
+    own = [s for s in sys.springs if s.row is not None]
+    if own:
+        f = np.zeros((len(own), 6))
+        d = np.zeros((len(own), 6))
+        for k, s in enumerate(own):
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
             d[k] = s.deformation(u, shift)
             f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
-        rows = [s.row["id"] for s in sys.springs]
+        rows = [s.row["id"] for s in own]
         q["spring_force"] = dict(rows=rows, values=f, coordinate_system="element_local", location_type="element_centroid",
                                  components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
         q["spring_deformation"] = dict(rows=rows, values=d, coordinate_system="element_local", location_type="element_centroid",

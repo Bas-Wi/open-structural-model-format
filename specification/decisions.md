@@ -455,3 +455,4 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |
 | K16 | A Spring may have `friction` `{ mu }`: Coulomb friction between the normal `x` and the tangents `y`, `z`, with the slip remembered between load steps. | Proposed |
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
+| K17 | An Analysis Model may have `contacts`: pairs of surfaces (free faces of Solids, top or bottom of Shells) with friction, for meshes that do not match; results in `contact_force` at the slave nodes. | Proposed |

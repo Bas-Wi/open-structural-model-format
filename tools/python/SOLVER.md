@@ -98,6 +98,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
 | Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
+| Analysis Model | `contacts` | list of surface contacts: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
@@ -141,6 +142,25 @@ that contains it, else from the nearest Shell mid-surface, else from the nearest
 (plane sections, so a node off the axis follows the rotation). Rotations are prescribed too where the global
 element has them. Loads on the cut-out part must be given again in the local model. The global model is read
 without imperfections and in its base state.
+
+## Surface contact
+
+`contacts` on the Analysis Model (extension `osmf_solver`) is a list of
+
+```json
+{ "name": "plate on base", "slave": { "elements": ["..."], "side": "bottom" }, "master": { "elements": ["..."] },
+  "friction": 0.3, "stiffness": 4.0e14, "tolerance": 0.002 }
+```
+
+A surface is the free faces of the listed Solids, or the top (`side` `top`, along the element normal) or bottom of
+the listed Shells: the mid-surface moved by half the thickness. Without `side` the side that faces the other surface
+is taken. The meshes do not have to match. Every slave node is projected once, on the undeformed geometry, on the
+master face under it (within `tolerance`, default half a master face size) and becomes a contact element between the
+node and that point: open, or closed with `stiffness` (N/m3, default 10 E / face size) times its tributary area, and
+with Coulomb friction along the face (`friction`, the stick stiffness is a quarter of the normal stiffness). For
+Shells the rotations of the nodes take part in the slip of the surface. The pairing does not move with the slip:
+small sliding. Results per slave node are in the quantity `contact_force` (`fn ft1 ft2 pressure opening`).
+Friction makes a `linear_static` Case iterate with a line search; a load history needs `sequence`.
 
 ## Riveted joints
 

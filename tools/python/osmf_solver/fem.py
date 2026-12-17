@@ -394,6 +394,8 @@ class System:
                 self.continua.append(continuum.make(self, row, k))
             else:
                 self.warn(f"element shape {sh!r} is not supported and is skipped")
+        from . import contact
+        contact.build(self)                 # surface contacts become contact elements among the springs
         # fixed DOFs
         fixed = np.zeros(self.ndof, bool)
         self.support_dofs = np.zeros(self.ndof, bool)
@@ -425,7 +427,7 @@ class System:
         self.prescribed = {}   # loadcase -> {dof: value}
         bi = {b.row["id"]: b for b in self.beams}
         ci = {c.row["id"]: c for c in self.continua}
-        si = {s.row["id"]: s for s in self.springs}
+        si = {s.row["id"]: s for s in self.springs if s.row is not None}
         g = pkg.gravity
         for lc in pkg.structural.get("loadcases", []):
             self.P[lc["id"]] = np.zeros(self.ndof)

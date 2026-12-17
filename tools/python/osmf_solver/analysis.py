@@ -112,6 +112,7 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
     completion = "complete"
     nonlin = 0
     need_iter = geometric or any(s.nonlinear for s in sys.springs) or any(b.one_way for b in sys.beams)
+    friction = any(s.mu is not None for s in sys.springs)
     it = 0
     for it in range(1, max_iter + 1):
         K = sys.K_linear()
@@ -121,6 +122,20 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
         rhs = P - (fs - Ks @ u) - Kt @ up
         u_new = up + T @ _solve(_reduce(sys, Kt), T.T @ rhs)
         du = u_new - u
+        if friction and it > 1:
+            # contact with friction: shorten the step while the residual does not go down
+            def resid(v):
+                return np.linalg.norm(T.T @ (P - (K + Kg) @ v - spring_state(sys, v, factors)[0]))
+            r0, alpha, best = resid(u), 1.0, None
+            for _ in range(6):
+                rn = resid(u + alpha * du)
+                if best is None or rn < best[0]:
+                    best = (rn, alpha)
+                if rn < r0:
+                    break
+                alpha *= 0.5
+            du = best[1] * du
+            u_new = u + du
         u = u_new
         changed = False
         for b in sys.beams:                      # strut and tie
