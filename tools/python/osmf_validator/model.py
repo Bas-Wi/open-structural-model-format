@@ -278,8 +278,8 @@ def check_references(model: Model, report: Report, strict: bool) -> None:
             if owner is None or owner.data is not obj:
                 continue
             for key, value in obj.items():
-                if key in ("id", "extensions"):
-                    continue
+                if key in ("id", "extensions", "source_id"):
+                    continue  # source_id is an identifier of the source (a Tekla GUID has the form of a UUID) [GM2]
                 _check_value(model, report, strict, key, value, obj, owner, domain, f"{path}/{key}")
 
 
