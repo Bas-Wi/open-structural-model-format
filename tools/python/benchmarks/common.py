@@ -11,6 +11,7 @@ from osmf_solver.package import read_package
 from osmf_solver.shapes import shape as S
 
 OUT = Path(__file__).resolve().parent / "out"
+WRITTEN: list = []                          # every package a Run wrote, in order (for the example library)
 
 TET_SPLIT = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
 WEDGE_SPLIT = [(0, 1, 2, 4, 5, 6), (0, 2, 3, 4, 6, 7)]
@@ -101,6 +102,7 @@ class Run:
         self.B = B
         folder = Path(folder) if folder else OUT
         self.path = B.write(folder / f"{B.name}.smf")
+        WRITTEN.append(self.path)
         self.solved, self.out, self.log = solve_file(self.path, folder / "solved", quiet=True)
         self.pkg = read_package(self.path)
         self.am = self.pkg.analysis_models[B.am["id"]]

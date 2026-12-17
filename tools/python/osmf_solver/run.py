@@ -440,6 +440,7 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                     lc = "traffic-state-" + cid
                     conf = governing_load(tpkg, sys, done[st["case"]], st, lc, w)
                     factors[lc] = float(st.get("factor", 1.0))
+                    cr.placement = conf                            # in memory only, for drawing
                     msgs.append(f"Case {case.get('name', cid)}: the governing placement of the traffic Case ({len(conf['lanes'])} lanes, "
                                 f"{len(conf['vehicles'])} vehicles) is added to its loads (traffic_state)")
                 if kind in ("linear_static", "nonlinear_static"):

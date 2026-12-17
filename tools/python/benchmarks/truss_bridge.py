@@ -448,6 +448,7 @@ def truss_bridge(h_mesh=0.05, joints=("K1", "K2")):
 
 def truss_bridge_project():
     run, B, N, M, cross, locals_ = truss_bridge()
+    truss_bridge_project.keep = dict(run=run, B=B, N=N, M=M, cross=cross, locals_=locals_)   # for the figures
     name = "Truss bridge 60 m: Beam model with two joints as plate submodels"
     out = []
     caseidx = {cr.case_id: k for k, cr in enumerate(run.cases)}

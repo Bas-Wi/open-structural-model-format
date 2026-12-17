@@ -16,12 +16,12 @@ import numpy as np
 from reportlab.graphics.shapes import Circle, Drawing, Line
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from osmf_solver.package import read_package
 
-from . import bearings, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
-from .common import OUT
+from . import bearings, bolts, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
+from .common import WRITTEN
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
 # (function, title, how it works, what to look at)
@@ -134,6 +134,9 @@ EXAMPLES = [
     (bearings.spherical_pivot, "Punttaats: bolvormig deel in een kom",
      "Een half model van volume-elementen met een symmetrievlak: een bol met R = 200 mm in een kom met R = 220 mm. Eerst de verticale last, daarna de horizontale last erbij, met wrijving.",
      "De straal van het contactvlak en de piekdruk volgens Hertz voor bijna passende bollen, en de reacties."),
+    (bolts.bolt_in_tapped_hole, "Bout M24 10.9 in een tapgat, getrokken tot bezwijken",
+     "Een sector van 5° van volume-elementen: de bout en de plaat met de draad als groeven (zonder spoed), contact met wrijving op de draadflanken, plasticiteit in beide materialen. Een niet-lineaire taak met sequence trekt de bovenkant van de bout in stappen omhoog (SupportDisplacementLoad); de plaat steunt op een ring op zijn bovenkant.",
+     "node_reaction op de bovenkant van de bout maal 360/5 is de kracht in de bout; die loopt op tot een plateau: de plastische instorting. solid_plastic_strain laat zien waar de bout bezwijkt."),
     (truss_bridge.truss_bridge_project, "Vakwerkbrug met twee knopen als plaatmodel",
      "Eén pakket met drie Analysis Models: de brug als staven en twee knopen als membranen (tri6). De taken van de knopen zijn submodellen: de linker snede volgt de verplaatsingen van de brug, de andere sneden krijgen de snedekrachten (force_nodes), en de dwarsdrager en het windverband zijn belastingen op de knoop (loads). Voor verkeer drijft de maatgevende verkeersstand (traffic_state) het submodel aan.",
      "De reacties, de dwarskracht in een veld onder een puntlast, de verkeerskracht in de eerste diagonaal, en in de knopen de normaalkracht in de staafstroken gelijk aan de staafkracht uit het staafmodel."),
@@ -200,7 +203,34 @@ def contents(pkg):
     return rows, tasks
 
 
-def build(folder):
+# examples that also run related benchmarks (their checks, packages and figures go in the same document)
+EXTRA = {"line_rocker": [bearings.line_rocker_rolling], "roller_bearing": [bearings.roller_bearing_rolling],
+         "spherical_pivot": [bearings.spherical_pivot_shear]}
+
+
+def _figure(path, caption):
+    from PIL import Image as PILImage
+    w, h = PILImage.open(path).size
+    width = 174 * mm
+    return KeepTogether([Image(str(path), width=width, height=width * h / w), Spacer(1, 1.5 * mm), P(caption, small), Spacer(1, 4 * mm)])
+
+
+def _detail(name, figs):
+    """The extended description of an example: sections from example_texts.DETAIL with the figures they name."""
+    from .example_texts import DETAIL
+    story = []
+    for item in DETAIL.get(name, []):
+        head, paras, names = item[0], item[1], (item[2] if len(item) > 2 else [])
+        story.append(P(head, h1))
+        for t in paras:
+            story.append(P(t, body))
+        for n in names:
+            if n in figs:
+                story.append(_figure(*figs[n]))
+    return story
+
+
+def build(folder, names=None):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     index = ["# Voorbeeldenbibliotheek", "", "Elk voorbeeld is een map met een of meer OSMF-pakketten (.smf) en een pdf met de opzet, de werking en de verwachte uitkomsten.",
@@ -208,21 +238,37 @@ def build(folder):
              "| Nr | Voorbeeld | Pakketten | Controles |", "|---|---|---|---|"]
     bad = 0
     for k, (fn, ttl, how, look) in enumerate(EXAMPLES, start=1):
+        if names and fn.__name__ not in names:
+            continue
         t0 = time.time()
-        before = {p: p.stat().st_mtime_ns for p in OUT.glob("*.smf")}
+        start = len(WRITTEN)
         rows = fn()
-        files = sorted(p for p in OUT.glob("*.smf") if before.get(p) != p.stat().st_mtime_ns)
+        for extra in EXTRA.get(fn.__name__, []):
+            rows = rows + extra()
+        files = sorted(set(WRITTEN[start:]))
         slug = f"{k:02d}-{fn.__name__.replace('_', '-')}"
         dst = folder / slug
         if dst.exists():
             shutil.rmtree(dst)
         dst.mkdir()
+        figs = {}
+        try:
+            from . import figures
+            for f in [fn] + EXTRA.get(fn.__name__, []):
+                if f.__name__ in figures.FIGURES:
+                    for path, cap in figures.FIGURES[f.__name__](f, dst):
+                        figs[Path(path).stem] = (path, cap)
+        except ImportError:
+            print("matplotlib is not installed: the example is written without figures", flush=True)
         for p in files:
             shutil.copy(p, dst / p.name)
         bad += sum(not r["ok"] for r in rows)
         what = TEXT.get(fn.__name__, ("", ttl, ""))[2]
         story = [P(f"Voorbeeld {k}", ParagraphStyle_small()), P(ttl, title), Spacer(1, 2 * mm),
                  P("Wat erin zit", h1), P(what, body)]
+        story += _detail(fn.__name__, figs)
+        if figs:
+            story.append(P("De rekenpakketten", h1))
         for p in files[:3]:
             pkg = read_package(p)
             pic = picture(pkg)
@@ -249,7 +295,8 @@ def build(folder):
         doc.build(story)
         index.append(f"| {k} | [{ttl}]({slug}/{slug}.pdf) | {len(files)} | {len(rows)}{'' if all(r['ok'] for r in rows) else ' (niet alle binnen tolerantie)'} |")
         print(f"{slug}: {len(files)} packages, {len(rows)} checks, {time.time() - t0:.0f} s", flush=True)
-    (folder / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+    if not names:
+        (folder / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
     return bad
 
 
@@ -259,4 +306,4 @@ def ParagraphStyle_small():
 
 
 if __name__ == "__main__":
-    sys.exit(1 if build(sys.argv[1] if len(sys.argv) > 1 else "examples-library") else 0)
+    sys.exit(1 if build(sys.argv[1] if len(sys.argv) > 1 else "examples-library", sys.argv[2:] or None) else 0)

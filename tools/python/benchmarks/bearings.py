@@ -188,6 +188,7 @@ def line_rocker():
     out += [result(name, "slid onto the stop: horizontal displacement of the top / gap", u2 / gap, 1.0, "-", "the gap of 1 mm closes (plus the elastic part)", tol=0.1),
             result(name, "V again: horizontal displacement left / displacement at H = 0.3 V", u3 / u2, 1.0, "-", "the slip is remembered; only the elastic part returns", tol=0.1),
             result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
+    line_rocker.keep = dict(locals())  # the run and the model, for the figures
     return out
 
 
@@ -223,6 +224,7 @@ def line_rocker_rolling():
     fn = cf[:, 0]
     rc = run.case(1).quantities["node_reaction"]
     M = rc["values"][rc["rows"].index(m)][4]
+    line_rocker_rolling.keep = dict(locals())  # the run and the model, for the figures
     return [result(name, "sum of the contact forces / V", fn.sum() / (V * B.t), 1.0, "-", "equilibrium", tol=1e-3),
             result(name, "place of the contact resultant", (fn * xd).sum() / fn.sum(), R * theta, "m", src, tol=0.03),
             result(name, "horizontal displacement of the top", run.u(m, 1)[0], h * theta, "m", src, tol=0.03),
@@ -305,6 +307,7 @@ def roller_bearing():
                     result(name, f"{tag}: largest contact pressure", p0, p_ref, "Pa", JOHNSON, tol=0.03),
                     result(name, f"{tag}: contact half-width b", b, b_ref, "m", JOHNSON, tol=0.03)]
     out.append(result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0))
+    roller_bearing.keep = dict(locals())  # the run and the model, for the figures
     return out
 
 
@@ -329,20 +332,101 @@ def roller_bearing_rolling():
     out += [result(name, "horizontal force to move the superstructure / V", abs(H) / (V * B.t), 0.0, "-", "rolling needs no force (elastic rolling resistance is negligible)", tol=2e-3),
             result(name, "sum of the contact forces / 2 V (two contacts per roller)", cf[:, 0].sum() / (2 * V * B.t), 1.0, "-", "equilibrium", tol=1e-3),
             result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
+    roller_bearing_rolling.keep = dict(locals())  # the run and the model, for the figures
     return out
 
 
 # ------------------------------------------------------------------------------------------- spherical pivot
+PIVOT = dict(R1=0.20, R2=0.22, h=0.12, D=0.08, mu=0.2, V=1.0e6, H=1.0e5)
+
+
+def _pivot_hertz():
+    """Hertz for nearly conforming spheres: R = R1 R2 / (R2 - R1), a = (3 F R / 4 E*)^(1/3), p0 = 3 F / (2 pi a^2)."""
+    R = PIVOT["R1"] * PIVOT["R2"] / (PIVOT["R2"] - PIVOT["R1"])
+    a = (3 * PIVOT["V"] * R / (4 * ES)) ** (1 / 3)
+    return a, 3 * PIVOT["V"] / (2 * math.pi * a * a)
+
+
+PIVOT_SRC = "Hertz, point contact of nearly conforming spheres: a = (3 F R / 4 E*)^(1/3), p0 = 3 F / (2 pi a^2), R = R1 R2 / (R2 - R1) (Johnson, Contact Mechanics, 1985, ch. 4)"
+
+
 def spherical_pivot():
-    """A spherical pivot (punttaats), half model: a convex part R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN and
-    then H = 100 kN with friction 0.2. Hertz for nearly conforming spheres: R = R1 R2 / (R2 - R1) = 2.2 m."""
-    R1, R2, h, D, mu = 0.20, 0.22, 0.12, 0.08, 0.2
-    V, H = 1.0e6, 1.0e5
-    B = Builder("bearing-spherical-pivot")
+    """A spherical pivot (punttaats) under V: a convex part R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN. Under a
+    vertical load the problem is axisymmetric, so the model is a sector of 5 degrees (as the bolt in bolts.py) with a
+    contact zone of 0.5 mm elements."""
+    from .bolts import ALPHA, _graded, _Revolved
+    R1, R2, h, D, V = (PIVOT[k] for k in ("R1", "R2", "h", "D", "V"))
+    B = Builder("bearing-spherical-pivot", global_restraints={"xx": "fixed", "yy": "fixed", "zz": "fixed"})
     steel = B.solid_property(B.material(E, NU, name="hardened steel"))
-    dx = 0.002
+    dr = 0.0005
+    r_ball = np.concatenate([np.arange(0.0, 0.032 + 0.5 * dr, dr), _graded(0.032, 0.10, 10, 1.25)[1:]])
+    r_cup = np.concatenate([r_ball, _graded(0.10, 0.12, 2, 1.0)[1:]])
+    zc = lambda r: R1 - np.sqrt(R1 * R1 - r * r)
+    zk = lambda r: R2 - np.sqrt(R2 * R2 - r * r)
+    su = _lines(3 * dr, dr, h, 1.3)
+    sl = _lines(3 * dr, dr, D, 1.3)
+    Rb = np.repeat(r_ball[None, :], len(su), axis=0)
+    Zb = np.array([zc(r_ball) + s * (h - zc(r_ball)) / h for s in su])
+    Rc = np.repeat(r_cup[None, :], len(sl), axis=0)
+    Zc = np.array([zk(r_cup) - s * (zk(r_cup) + D) / D for s in sl[::-1]])
+    ball = _Revolved(B, Rb, Zb, steel)
+    cup = _Revolved(B, Rc, Zc, steel)
+    for g in (ball, cup):
+        for (j, i, side), nd in g.N.items():
+            if side == 0:
+                B.support(nd, ["y"])
+            if g.R[j, i] < 1e-12:
+                B.support(nd, ["x", "y"])
+    gs = B.ground_spring_property(x={"behaviour": "linear", "k": 1.0e13})
+    for g in (ball, cup):
+        for (j, i, side), nd in g.N.items():
+            if side == 1 and g.R[j, i] > 1e-12:
+                B.element("ground_spring1", [nd], gs, x_axis=[-math.sin(ALPHA), math.cos(ALPHA), 0.0], y_axis=[math.cos(ALPHA), math.sin(ALPHA), 0.0])
+    for (j, i, side), nd in cup.N.items():
+        if j == 0:
+            B.support(nd, ["x", "y", "z"])
+    jt = len(su) - 1
+    m = B.node(0.0, 0.0, h + 0.01)
+    B.support(m, ["x", "y"])
+    for nd in sorted({nd for (j, i, side), nd in ball.N.items() if j == jt}):
+        B.coupling(m, nd)
+    lv = B.loadcase("V", category="permanent")
+    B.load("NodeLoad", lv, node=m, coordinate_system="global", values={"fz": -V * ALPHA / (2 * math.pi)})
+    slave = [e for (j, i), e in ball.cells.items() if j == 0]
+    master = [e for (j, i), e in cup.cells.items() if j == len(sl) - 2]
+    B.contact(slave, master, friction=PIVOT["mu"], name="pivot in its cup", tolerance=0.0005)
+    B.task("nonlinear_static", [B.case("V", {lv: 1.0})], load_steps=1)
+    run = Run(B)
+    name = "Spherical pivot: R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN (sector of 5 degrees)"
+    a_ref, p_ref = _pivot_hertz()
+    rows, cf = _contact_rows(run, 0)
+    xyz = np.array([run.xyz(q) for q in rows])
+    on = (np.abs(xyz[:, 1]) < 1e-9) & (cf[:, 0] > 0)
+    rr, p = np.hypot(xyz[on, 0], xyz[on, 1]), cf[on, 3]
+    use = p > 0.4 * p.max()
+    k = np.polyfit(rr[use] ** 2, p[use] ** 2, 1)
+    p0, a = math.sqrt(k[1]), math.sqrt(-k[1] / k[0])
+    rc = run.case(0).quantities["node_reaction"]
+    base = {nd for (j, i, side), nd in cup.N.items() if j == 0}
+    Rz = sum(rc["values"][q][2] for q, nd in enumerate(rc["rows"]) if nd in base) * 2 * math.pi / ALPHA
+    out = [result(name, "vertical reaction under the cup / V", Rz / V, 1.0, "-", "equilibrium: the load goes through the contact", tol=1e-4),
+           result(name, "largest contact pressure (paraboloid through p^2)", p0, p_ref, "Pa", PIVOT_SRC, tol=0.03),
+           result(name, "radius of the contact circle a", a, a_ref, "m", PIVOT_SRC, tol=0.03),
+           result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
+    spherical_pivot.keep = dict(locals())  # the run and the model, for the figures
+    return out
+
+
+def spherical_pivot_shear():
+    """The same pivot as a half model of Solids, V = 1000 kN and then H = 100 kN with friction 0.2. H / V = 0.1 is
+    below mu, so the pivot does not slide, but the edge of the contact slips (Cattaneo 1938, Mindlin 1949): the
+    centre sticks within c = a (1 - H / mu V)^(1/3)."""
+    R1, R2, h, D, mu, V, H = (PIVOT[k] for k in ("R1", "R2", "h", "D", "mu", "V", "H"))
+    B = Builder("bearing-spherical-pivot-shear")
+    steel = B.solid_property(B.material(E, NU, name="hardened steel"))
+    dx = 0.003
     xu, yu = _sym(_lines(0.032, dx, 0.10)), _lines(0.032, dx, 0.10)
-    xl, yl = _sym(_lines(0.032, dx * 1.25, 0.12)), _lines(0.032, dx * 1.25, 0.12)
+    xl, yl = _sym(_lines(0.032, dx, 0.12)), _lines(0.032, dx, 0.12)
     su = _lines(3 * dx, dx, h, 1.3)
     sl = _lines(3 * dx, dx, D, 1.3)
     zc = lambda x, y: R1 - math.sqrt(R1 * R1 - x * x - y * y)
@@ -367,33 +451,31 @@ def spherical_pivot():
     B.task("nonlinear_static", [B.case("V", {lv: 1.0}), B.case("V and H", {lv: 1.0, lh: 1.0})], load_steps=1, solver={"sequence": True})
     run = Run(B)
     name = "Spherical pivot: R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN, then H = 100 kN, friction 0.2 (half model)"
-    Rr = R1 * R2 / (R2 - R1)
-    a_ref = (3 * V * Rr / (4 * ES)) ** (1 / 3)
-    p_ref = 3 * V / (2 * math.pi * a_ref ** 2)
-    src = "Hertz, point contact of nearly conforming spheres: a = (3 F R / 4 E*)^(1/3), p0 = 3 F / (2 pi a^2), R = R1 R2 / (R2 - R1)"
-    rows, cf = _contact_rows(run, 0)
-    xyz = np.array([run.xyz(q) for q in rows])
-    rr = np.hypot(xyz[:, 0], xyz[:, 1])
-    p = cf[:, 3]
-    use = p > 0.4 * p.max()
-    k = np.polyfit(rr[use] ** 2, p[use] ** 2, 1)
-    p0, a = math.sqrt(k[1]), math.sqrt(-k[1] / k[0])
-    spherical_pivot.data0 = (xyz, cf)
+    a_ref, p_ref = _pivot_hertz()
+    src = PIVOT_SRC
     rc = run.case(0).quantities["node_reaction"]
     base = {nd for (i, j, kk), nd in cup.N.items() if kk == cup.nk}
     Rz = sum(rc["values"][q][2] for q, nd in enumerate(rc["rows"]) if nd in base)
-    out = [result(name, "V: vertical reaction under the cup / (V / 2)", Rz / (V / 2), 1.0, "-", "equilibrium: the load goes through the contact", tol=1e-4),
-           result(name, "V: largest contact pressure (paraboloid through p^2)", p0, p_ref, "Pa", src, tol=0.05),
-           result(name, "V: radius of the contact circle a", a, a_ref, "m", src, tol=0.05)]
     rows, cf = _contact_rows(run, 1)
-    spherical_pivot.data = (np.array([run.xyz(q) for q in rows]), cf, a_ref, p_ref)
+    xyz = np.array([run.xyz(q) for q in rows])
     rc = run.case(1).quantities["node_reaction"]
     Rx = sum(rc["values"][q][0] for q, nd in enumerate(rc["rows"]) if nd in base)
-    ratio = np.hypot(cf[:, 1], cf[:, 2])[cf[:, 0] > 0] / (mu * cf[cf[:, 0] > 0, 0])
-    out += [result(name, "V and H: horizontal reaction under the cup / (H / 2)", -Rx / (H / 2), 1.0, "-", "equilibrium: H goes through the contact", tol=1e-4),
-            result(name, "V and H: share of the contact nodes that slide", float((ratio > 0.999).mean()), 0.0, "-", "H / V = 0.1 < mu and the cup takes part of H by the slope of its surface: no slip", tol=0.05),
-            result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
+    act = (cf[:, 0] > 0) & (cf[:, 3] > 0)
+    area = np.where(act, cf[:, 0] / np.where(cf[:, 3] > 0, cf[:, 3], 1.0), 0.0)      # tributary area of a node
+    ratio = np.zeros(len(cf))
+    ratio[act] = np.hypot(cf[act, 1], cf[act, 2]) / (mu * cf[act, 0])
+    stick = act & (ratio < 0.999)
+    c_fe = math.sqrt(2 * area[stick].sum() / math.pi)                                 # half model: half circles
+    a_fe = math.sqrt(2 * area[act].sum() / math.pi)
+    mindlin = (1 - H / (mu * V)) ** (1 / 3)
+    out = [result(name, "V: vertical reaction under the cup / (V / 2)", Rz / (V / 2), 1.0, "-", "equilibrium: the load goes through the contact", tol=1e-4),
+           result(name, "V and H: horizontal reaction under the cup / (H / 2)", -Rx / (H / 2), 1.0, "-", "equilibrium: H goes through the contact", tol=1e-4),
+           result(name, "V and H: radius of the sticking zone / radius of the contact (comparison)", c_fe / a_fe, mindlin, "-",
+                  "Cattaneo (1938), Mindlin (1949): c / a = (1 - H / mu V)^(1/3) for a Hertz contact of equal materials",
+                  note="A comparison: the nodes are 3 mm apart on a contact radius of 24 mm, the radii are taken from the tributary areas of the nodes that touch and that stick, and the surface of the cup is slightly inclined at the edge of the contact.", tol=0.10),
+           result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
+    spherical_pivot_shear.keep = dict(locals())  # the run and the model, for the figures
     return out
 
 
-BENCHMARKS = [line_rocker, line_rocker_rolling, roller_bearing, roller_bearing_rolling, spherical_pivot]
+BENCHMARKS = [line_rocker, line_rocker_rolling, roller_bearing, roller_bearing_rolling, spherical_pivot, spherical_pivot_shear]

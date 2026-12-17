@@ -796,6 +796,9 @@ def governing_load(pkg, sys, cr, sel, lc, warn):
             lost += F
     if lost:
         warn(f"traffic_state: {lost:.4g} N of the governing placement lands on no element of the Load Plane")
+    # kept in memory for drawing: the forces on the load points and the influence surface of the entry
+    conf["forces"] = [(np.asarray(pts[key], float), float(F)) for key, F in weights.items()]
+    conf["influence"] = (np.asarray(pts, float), np.concatenate([tr["full"][name][k0:k0 + len(s) * len(t), r] for road, s, t, k0 in tr["grids"]]))
     return conf
 
 
