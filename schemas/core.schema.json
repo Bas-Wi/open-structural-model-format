@@ -133,7 +133,8 @@
             "Spring",
             "GroundSpring",
             "Constraint",
-            "Tendon"
+            "Tendon",
+            "Contact"
           ]
         },
         "group": {

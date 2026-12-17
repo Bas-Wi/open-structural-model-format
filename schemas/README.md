@@ -19,6 +19,7 @@ JSON Schemas (draft 2020-12), normative together with the specification text.
 | [springs.schema.json](springs.schema.json) | [springs.md](../specification/springs.md) |
 | [calculations.schema.json](calculations.schema.json) | [calculations.md](../specification/calculations.md) |
 | [constraints-mass.schema.json](constraints-mass.schema.json) | [constraints-mass.md](../specification/constraints-mass.md) |
+| [contact.schema.json](contact.schema.json) | [contact.md](../specification/contact.md) |
 | [prestress.schema.json](prestress.schema.json) | [prestress.md](../specification/prestress.md) |
 | [traffic.schema.json](traffic.schema.json) | [traffic.md](../specification/traffic.md) |
 

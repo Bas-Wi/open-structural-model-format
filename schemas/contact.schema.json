@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/contact.schema.json",
+  "title": "OSMF Contact",
+  "description": "Contacts between Shells and Solids in structural/model.json [K17]; see specification/contact.md.",
+  "type": "object",
+  "properties": {
+    "contacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Contact"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "ContactSurface": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "core.schema.json#/$defs/Uuid"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "side": {
+          "enum": [
+            "top",
+            "bottom"
+          ]
+        },
+        "faces": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "region": {
+          "$ref": "shells-solids.schema.json#/$defs/Loop"
+        }
+      },
+      "required": [
+        "members"
+      ],
+      "additionalProperties": false
+    },
+    "Contact": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ElementBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Contact"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "group": true,
+        "geometry_source": true,
+        "inactive": {
+          "type": "boolean",
+          "default": false
+        },
+        "slave": {
+          "$ref": "#/$defs/ContactSurface"
+        },
+        "master": {
+          "$ref": "#/$defs/ContactSurface"
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "stiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sliding": {
+          "enum": [
+            "small",
+            "finite"
+          ],
+          "default": "small"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "number",
+        "group",
+        "slave",
+        "master"
+      ],
+      "unevaluatedProperties": false
+    }
+  }
+}

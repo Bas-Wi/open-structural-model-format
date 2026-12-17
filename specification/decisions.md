@@ -438,3 +438,26 @@ an earlier one, the entry states what it replaces.
 | TR7 | Notional lanes when a Carriageway has no `lanes`: rule `en_1991_2` (default, Table 4.1) or `fixed` with a lane width; lane numbering and position most unfavourable per result; Vehicles on the lane centre line; udl only where unfavourable. | Agreed |
 | TR8 | Analysis Type `traffic`: Carriageways, Traffic Load Model, influence grid `spacing`, optional `influence_case`. Its Case group holds extremes as an Envelope (values, governing, optional accompanying, `configurations` with lanes and vehicle positions). In a Combination it acts as an `either` of its maximum and minimum. | Agreed |
 | TR9 | Fatigue with vehicle crossings, lane directions for traffic flows and dynamic amplification are outside this version. | Agreed |
+
+## 23. Contact
+
+| # | Decision | Status |
+|---|----------|--------|
+| K17 | The Structural Model has `contacts`. A Contact is an element (number in the element sequence, `group`, `inactive`) with two Contact Surfaces, `slave` and `master`, `friction` (Coulomb, default 0), optional `stiffness` (N/m³) and `tolerance` (m), and `sliding` (`small`; `finite` reserved). A Contact Surface has `members` (Shells and Solids), for Shells an optional `side` (`top`, `bottom`), for one Solid optional `faces` (Face numbers) and an optional `region`: a Loop of Nodes that bounds the part that takes part, which is how a face of the geometry is stored. The elements of the Analysis Model find a Contact through their `source`; the Analysis Model file may hold `analysis_contacts` (Analysis Contact with `elements` and `source`), also without Structural Model. Result quantity `contact_force` (`fn ft1 ft2 pressure opening`, location `node` on the slave surface). Self contact, contact of Beams and of edges are outside the format. Decided by the owner, 17 December 2026. | Agreed |
+
+---
+
+## Proposed, December 2026
+
+Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| R34 | `geometric` of `nonlinear_static` becomes an enum `none`, `second_order`, `large_displacement`; a boolean is still read (`true` = `second_order`). | Proposed |
+| R35 | Analysis type `time_history`: linear, Newmark or modal superposition, loads per Loadcase times a Time Function, optional base acceleration, damping; one sub-result per stored step with `time`. | Proposed |
+| R36 | Analysis type `harmonic`: steady-state response at given frequencies, loads as amplitudes with a phase per Loadcase, damping; one sub-result per frequency, values with a real and an imaginary part. | Proposed |
+| M23 | A Material has an optional `nonlinear` object: `elastic_plastic` (yield stress, hardening), `concrete` (compression curve, tension) or `curve`; its values are those the calculation uses and are not derived from `strength`. | Proposed |
+| M24 | Nonlinear Materials act in the fibres of Beams with a parametric or geometry Section, in layers of Shells and in Solids; a bar of a geometry Section may have a `prestrain`; new results `beam_fibre_strain`, `shell_plastic_strain`, `solid_plastic_strain`. | Proposed |
+| R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |
+| K16 | A Spring may have `friction` `{ mu }`: Coulomb friction between the normal `x` and the tangents `y`, `z`, with the slip remembered between load steps. | Proposed |
+| R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |

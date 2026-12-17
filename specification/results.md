@@ -125,6 +125,7 @@ The names are short and follow the components of the Loads [P9, L17]:
 | `solid_strain` | `ex ey ez gxy gyz gzx` | element node or centroid | global [P7] |
 | `coupling_force` | `fx fy fz mx my mz` | node (the `target_node`) | global [P25] |
 | `cable_geometry` | `sag length` | element | – [P29] |
+| `contact_force` | `fn ft1 ft2 pressure opening` | node (of the slave surface) | normal and tangents of the master surface [K17]; see [`contact.md`](contact.md) §4 |
 
 Sign conventions:
 

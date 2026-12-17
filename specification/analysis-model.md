@@ -18,6 +18,7 @@ The file of an Analysis Model is an object with these keys:
 | `analysis_couplings` | §5 |
 | `analysis_masses` | §6 |
 | `loads` | §7 |
+| `analysis_contacts` | Analysis Contacts, see [`contact.md`](contact.md) §3 [K17] |
 
 ### 1.1 Table form
 

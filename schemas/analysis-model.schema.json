@@ -28,6 +28,12 @@
     },
     "loads": {
       "$ref": "loads.schema.json#/properties/loads"
+    },
+    "analysis_contacts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AnalysisContact"
+      }
     }
   },
   "required": [
@@ -1407,6 +1413,82 @@
         "node",
         "value",
         "origin"
+      ],
+      "unevaluatedProperties": false
+    },
+    "AnalysisContactSurface": {
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "core.schema.json#/$defs/Uuid"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "side": {
+          "enum": [
+            "top",
+            "bottom"
+          ]
+        }
+      },
+      "required": [
+        "elements"
+      ],
+      "additionalProperties": false
+    },
+    "AnalysisContact": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "AnalysisContact"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "source": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "slave": {
+          "$ref": "#/$defs/AnalysisContactSurface"
+        },
+        "master": {
+          "$ref": "#/$defs/AnalysisContactSurface"
+        },
+        "friction": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "stiffness": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "tolerance": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sliding": {
+          "enum": [
+            "small",
+            "finite"
+          ],
+          "default": "small"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "number",
+        "slave",
+        "master"
       ],
       "unevaluatedProperties": false
     }

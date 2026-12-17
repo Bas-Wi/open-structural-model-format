@@ -1,0 +1,220 @@
+# osmf-solve: a reference solver for OSMF
+
+`osmf-solve` runs the Analysis Tasks of an OSMF package and writes the results as `.smr` files. It is a
+reference implementation in Python (NumPy, SciPy): it shows how the calculation rules of the specification are
+meant, and it is checked against closed-form solutions, published benchmarks and Oasys GSA. It is not built for
+speed; a model of some 10 000 nodes solves in about a minute.
+
+Status: proposed, on the branch `claude/solver`. Nothing in `specification/` or `schemas/` is changed by it.
+
+## Install
+
+```sh
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e "tools/python[solver,test]"            # from the root of the repository
+pip install -e "tools/python[solver,ifc,report,test]"  # with the IFC importer and the PDF report
+```
+
+On a Mac with Apple Silicon (M-series) this works with the Python of Homebrew (`brew install python@3.12`) or of
+`uv`; NumPy, SciPy, h5py and ifcopenshell all have native arm64 wheels, so nothing is compiled. NumPy uses the
+Accelerate framework of macOS for linear algebra.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `osmf-solve model.smf -o out/` | Runs every Task and writes one `.smr` per Task in `out/` |
+| `osmf-compare model.smf` | Runs the package and compares with the results stored next to it |
+| `osmf-generate in.smf out.smf [--max-size 1.0] [--add-cases] [--self-weight] [--plane xz] [--fix-lowest]` | Structural Model of Beams to an Analysis Model |
+| `osmf-import-ifc model.ifc model.smf` | IFC (for example from Tekla Structures) to a Structural Model of Beams |
+| `osmf-validate model.smf out/*.smr` | The reference validator, see [`README.md`](README.md) |
+| `python -m benchmarks.run [--json bench.json] [names]` | Runs the benchmarks |
+| `python -m benchmarks.report bench.json report.pdf` | Writes the validation report |
+| `pytest` | The fast benchmarks and the validator tests |
+
+From IFC to results:
+
+```sh
+osmf-import-ifc hall.ifc hall.smf
+osmf-generate hall.smf hall-am.smf --max-size 1.0 --self-weight --add-cases --fix-lowest
+osmf-solve hall-am.smf -o results/
+```
+
+## What it calculates
+
+| Analysis Type | Supported |
+|---|---|
+| `linear_static` | Yes, with iteration of nonlinear springs, struts and ties [R32] |
+| `nonlinear_static` | Second-order theory (P-delta) in one step, or large displacements and rotations with load steps; load, displacement and arc-length control; plasticity of Solids, Shells and Beams; cables as exact catenaries |
+| `linear_buckling` | Yes |
+| `modal` | Yes, consistent or lumped mass, rigid-body modes by a shift |
+| `response_spectrum` | Yes: CQC, SRSS or absolute sum; directions by SRSS or 100/30 |
+| `staged` | Linear stages that add up; adding and removing elements, changing supports and Properties; creep and shrinkage of Beams by EN 1992-1-1 with `time_dependent` |
+| `influence` | Yes: a unit load on the load points of a line, of a list of points or of the grid of Carriageways; Shells and Beams (not Solids); Lists are not read |
+| `traffic` | Yes, by influence surfaces: notional or marked lanes, the most unfavourable lane numbering and Vehicle positions per result, uniform loads where unfavourable, `anywhere`; no `accompanying` |
+
+Outside the format, as functions: time history (Newmark) and harmonic response (`osmf_solver.analysis`), tendon
+forces with friction and anchor slip, the creep, shrinkage and relaxation functions and the long-term loss of
+prestress of EN 1992-1-1 (`osmf_solver.concrete`), and a reinforced concrete cross-section in bending with normal
+force: resistance, moment-curvature and cracked stiffness (`osmf_solver.rcsection`).
+
+### Reinforced concrete Beams
+
+A geometry Section with `bars` (and parts with their own Material) is a composite section. In every calculation
+its properties are weighted by elastic modulus relative to the Material of the Beam Property; a bar is added to
+the concrete around it, which is not taken out. Mass and self-weight use the area of the parts with the density
+of the Beam Property's Material. The Beam axis passes through the Section origin [B23]; the element lies on the
+weighted centroid, with a rigid arm between the two.
+
+Parts, lines and bars with `active_from` count only in that Structural State and its descendants [M15], so not
+in a Task without `structural_state`. In a `staged` Task each stage uses the Section of its State; the Beam
+forces of the stages are added, each about the centroid of the Section of its own stage. Stresses per part are
+not written.
+
+With `material: true` in a `nonlinear_static` Task each part and bar becomes fibres with the law of its own
+Material: steel with `strength.f_y` (or `f_p01`) is elastic-plastic; concrete (category `concrete` with
+`strength.f_ck`, in a Section with bars) carries no tension and follows `concrete_law` in compression. The result
+`beam_fibre_strain` gives per Beam the smallest and largest strain of its fibres and the largest plastic strain
+of its steel. The laws have no ultimate strain: check the strains yourself. A bar whose Material has a `prestrain`
+is a bonded tendon: its prestress acts through the fibres. Do not also give it as a Tendon or as loads in the
+same Case.
+
+| Element | Shapes | Notes |
+|---|---|---|
+| Beam | `beam2` | Timoshenko or Euler-Bernoulli, tapered, offsets, releases, bar, strut, tie, cable |
+| Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
+| Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
+| Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
+| Coupling | rigid, equal, distributing | |
+
+## Settings that the format does not have
+
+They are stored in the extension `osmf_solver`, which the package declares in its manifest.
+
+| Where | Key | Meaning |
+|---|---|---|
+| Task | `geometric_theory` | `second_order` or `large_displacement` for a `nonlinear_static` Task with `geometric` |
+| Task | `mass_formulation` | `consistent` (default) or `lumped` |
+| Task | `adaptive` | Arc length adapts its step (default `true`) |
+| Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
+| Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
+| Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
+| Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
+| Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
+| Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
+| Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
+| Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
+| Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
+| Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
+
+## How influence and traffic are calculated
+
+A unit load reaches the elements of the Load Plane like this (the specification leaves the algorithm free
+[F6]): a Shell under the point takes it at its nodes by its shape functions; a point on a Beam loads that Beam;
+otherwise the load spans between the nearest Beams on both sides by the lever rule, along `angle` for `single`
+and half along each plane axis for `two_way` and `multi_way`. With a Beam on one side only, that Beam takes
+the load, which is reported.
+
+Free Point, Line and Area Loads of a Loadcase that no analysis Load refers to by `source` are distributed the
+same way when the Task is calculated: a line in pieces of at most 0.25 m, an area in cells of about 0.25 m. A
+share that reaches no element is reported [F8].
+
+A `traffic` Task always computes its own influence surfaces on `spacing` (an `influence_case` is not reused).
+Between load points the surface is linear, so on a short span a coarse grid gives values that are too low: 0.5 %
+with 0.5 m on a 10 m span. Lanes move across in steps of the lane width divided by a whole number near the
+transverse spacing, measured from both edges. A Vehicle is on the centre line of its lane, along the axis, also
+partly on the bridge; a wheel with a contact area acts as four point loads. The Vehicle of a lane and its uniform
+load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
+is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
+
+## Submodelling
+
+A `linear_static` Task on a local Analysis Model can be driven by a Case of a global model in the same package.
+The Task extension names the boundary nodes and, per Case, the driving Case:
+
+```json
+"extensions": { "osmf_solver": { "submodel": {
+  "nodes": ["…"], "driving": { "<Case>": "<driving Case>" }, "tolerance": 0.05 } } }
+```
+
+Each boundary node gets the global displacement at its position as a prescribed displacement: from the Solid
+that contains it, else from the nearest Shell mid-surface, else from the nearest Beam axis within `tolerance`
+(plane sections, so a node off the axis follows the rotation). Rotations are prescribed too where the global
+element has them. Loads on the cut-out part must be given again in the local model. The global model is read
+without imperfections and in its base state.
+
+## Surface contact
+
+The solver calculates the Contacts of the format (`specification/contact.md`, K17): `contacts` of the Structural
+Model and `analysis_contacts` of the Analysis Model file.
+
+```json
+{ "id": "...", "type": "Contact", "number": 12, "group": "G1",
+  "slave": { "members": ["<Shell>"], "side": "bottom", "region": { "nodes": ["...", "...", "...", "..."] } },
+  "master": { "members": ["<Solid>"], "faces": [2] },
+  "friction": 0.3, "stiffness": 4.0e14, "tolerance": 0.002 }
+```
+
+For a Contact of the Structural Model the solver takes the analysis elements whose `source` is one of the `members`.
+A surface is the free faces of those Solids, or the top (`side` `top`, along the element normal) or bottom of the
+Shells: the mid-surface moved by half the thickness. Without `side` the side that faces the other surface is taken.
+`region` (a Loop of Nodes) and `faces` (Face numbers of one Solid) limit the surface to the element faces whose
+centre lies inside the Loop or on the Face, so the mesh should follow the outline. A Contact that an Analysis
+Contact names as `source` is taken from the Analysis Contact; `inactive` Contacts are skipped.
+
+The meshes do not have to match. Every slave node is projected once, on the undeformed geometry, on the master face
+under it (within `tolerance`, default half a master face size) and becomes a contact element between the node and
+that point: open, or closed with `stiffness` (N/m3, default 10 E / face size) times its tributary area, and with
+Coulomb friction along the face (`friction`, the stick stiffness is a quarter of the normal stiffness). For Shells
+the rotations of the nodes take part in the slip of the surface. The pairing does not move with the slip: `sliding`
+`small`; `finite` is read as `small` with a warning. Results per slave node are in the quantity `contact_force`
+(`fn ft1 ft2 pressure opening`). Friction makes a `linear_static` Case iterate with a line search; a load history
+needs `sequence`.
+
+`Builder.member_contact` writes a Contact of the Structural Model and `Builder.contact` an Analysis Contact, for a
+mesh without Structural Model. The older extension form (`contacts` in `osmf_solver` on the Analysis Model) is still
+read.
+
+## Riveted joints
+
+`benchmarks/rivets.py` holds the models of Rodenburg, Hengeveld and Maljaars (IABSE Ghent 2025) that the solver can make:
+the rivet rows as a system of springs, a strip with an open hole, a hole loaded by a pin through compression-only springs
+along the radius, and a web splice as two membranes with the rivets as springs. `riveted_joint_solid` is the solid model of one rivet column with rivets clamped by cooling and friction between
+all bodies, loaded and unloaded as a load history. Contact is node to node, so for small slip and matching meshes.
+
+## Combinations and Envelopes
+
+After the Tasks, `osmf-solve` calculates every Combination with a choice (a factor range, an `either`, a traffic
+Case) and every Envelope whose Cases it has just calculated, and writes them to `<package>_combinations.smr`
+under `envelopes/`, with `values`, `governing` and `configurations`. Each component has its own maximum and
+minimum. A Combination without choices is a plain sum and is not stored [P15]; it can be a term or a member.
+
+## How a staged Task is read
+
+The specification does not say when in a stage the loads act [R27]. This solver takes: the time between the
+`time` of the previous stage and of this stage passes on the structure of the previous stage, and at its `time`
+the changes of the State and the loads of the Case act at once. Concrete that is added in a stage starts its age
+at the time of the previous stage, so it is loaded at the age `time` − previous `time`. To get the state after a
+long time, add a last stage with an empty Case and a late `time`.
+
+## Known limits
+
+- Material nonlinearity for Solids, for Shells (von Mises in 9 layers, plane stress per layer) and for Beams (fibres, for the
+  parametric Sections rectangle, i_section and rectangular_hollow; a plastic hinge needs short elements: L/8 gives a
+  limit load that is 8 % too high, L/32 one that is 1.5 % too high) and for geometry Sections. Beams with releases, a taper
+  or an explicit or library Section stay elastic. Concrete in fibres has no memory (it unloads along its loading curve),
+  no tension stiffening and no shear failure; tendons act as loads, not as fibres with a prestrain.
+  `tri3` is up to 8 % too stiff in plastic bending.
+- Couplings keep their small-rotation form in a large-displacement calculation.
+- Struts and ties act in both directions in a calculation with load steps.
+- A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
+  mean, so the mesh has to follow the moment line. Relaxation and the long-term losses of Tendons are not included.
+- A Tendon is calculated as the Loads that `osmf-generate` makes of it (Tendons in straight Beams); its long-term losses are not.
+- Free Temperature Loads, Scaled Modes in Combinations and Envelopes, and Design Checks are not calculated.
+- `osmf-generate` handles Beams and the Tendons in them only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
+
+## Validation
+
+`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete
+and staged. Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.

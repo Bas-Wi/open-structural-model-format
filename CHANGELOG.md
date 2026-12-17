@@ -23,6 +23,14 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Contact [K17]: new element Contact in `structural/model.json`
+  (`contacts`): two Contact Surfaces of Shells and Solids, with `side`,
+  Solid `faces` or a `region` (Loop of Nodes) for a part of a member,
+  Coulomb `friction`, `stiffness`, `tolerance` and `sliding`. The Analysis
+  Model file may hold `analysis_contacts`. New result quantity
+  `contact_force`. New document `specification/contact.md` and schema
+  `contact.schema.json`.
+
 - Influence and traffic (#36): Analysis Types `influence` (unit load on a Load
   Plane at points, along a line or on a grid; results with a load-point axis)
   and `traffic` (most unfavourable placement of a Traffic Load Model, stored as

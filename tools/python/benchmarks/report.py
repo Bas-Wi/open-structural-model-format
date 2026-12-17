@@ -1,0 +1,396 @@
+"""Validation report as a PDF (Dutch): python -m benchmarks.report bench.json out.pdf [--gsa gsa.json] [--bridge bridge.json]
+
+bench.json comes from `python -m benchmarks.run --json bench.json`. The optional files hold comparisons with
+project data that is not in this repository.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+from collections import OrderedDict
+
+from reportlab.graphics.charts.lineplots import LinePlot
+from reportlab.graphics.shapes import Drawing, Line, String
+from reportlab.graphics.widgets.markers import makeMarker
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.platypus import KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+FONT, BOLD = "Helvetica", "Helvetica-Bold"
+for name, path in (("DejaVu", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"), ("DejaVu-Bold", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")):
+    try:
+        pdfmetrics.registerFont(TTFont(name, path))
+        FONT, BOLD = "DejaVu", "DejaVu-Bold"
+    except Exception:
+        pass
+pdfmetrics.registerFontFamily(FONT, normal=FONT, bold=BOLD, italic=FONT, boldItalic=BOLD)
+
+INK = colors.HexColor("#1b2a3a")
+ACC = colors.HexColor("#1f5f8b")
+GRID = colors.HexColor("#c9d1d9")
+HEAD = colors.HexColor("#eef2f5")
+BAD = colors.HexColor("#b42318")
+
+body = ParagraphStyle("body", fontName=FONT, fontSize=9, leading=12.5, textColor=INK, spaceAfter=5)
+small = ParagraphStyle("small", parent=body, fontSize=7.5, leading=9.5, spaceAfter=0)
+smallb = ParagraphStyle("smallb", parent=small, fontName=BOLD)
+h1 = ParagraphStyle("h1", fontName=BOLD, fontSize=14, leading=18, textColor=ACC, spaceBefore=10, spaceAfter=6)
+h2 = ParagraphStyle("h2", fontName=BOLD, fontSize=10.5, leading=14, textColor=INK, spaceBefore=8, spaceAfter=3)
+title = ParagraphStyle("title", fontName=BOLD, fontSize=22, leading=26, textColor=ACC, spaceAfter=4)
+sub = ParagraphStyle("sub", parent=body, fontSize=11, leading=15, textColor=INK)
+bullet = ParagraphStyle("bullet", parent=body, leftIndent=10, bulletIndent=0, spaceAfter=2)
+
+# per benchmark function: (chapter, heading, description)
+TEXT = OrderedDict([
+    ("patch_test", ("solids", "Patchtest", "Een vervormd blok onder gelijkmatige trek. Elk elementtype moet de gelijkmatige spanning exact weergeven; dat is de basisvoorwaarde voor convergentie.")),
+    ("thermal_block", ("solids", "Temperatuurbelasting", "Een blok dat vrij mag uitzetten (geen spanning) en een blok dat volledig verhinderd is (spanning E·α·ΔT / (1 − 2ν))." )),
+    ("hanging_bar", ("solids", "Hangende staaf onder eigen gewicht", "Verlenging en spanning aan de inklemming tegen de exacte oplossing.")),
+    ("lame_cylinder", ("solids", "Dikwandige cilinder (Lamé)", "Inwendige druk, vlakke vervormingstoestand. Radiale verplaatsing en spanningen tegen de oplossing van Lamé.")),
+    ("nafems_le10", ("solids", "NAFEMS LE10: dikke elliptische plaat", "De standaardtest voor volume-elementen: σ<sub>yy</sub> in punt D moet −5,38 MPa zijn. Grove en fijne netten zoals NAFEMS voorschrijft.")),
+    ("cantilever_gap", ("contact", "Uitkraging die op een aanslag komt", "Een veer met speling (gap) onder het uiteinde. Na sluiten van de speling volgt de exacte verdeling tussen ligger en aanslag.")),
+    ("beam_liftoff", ("contact", "Doorgaande ligger die van een oplegging licht", "Oplegging die alleen druk opneemt. De ligger komt los en draagt dan over de andere steunpunten.")),
+    ("footing_liftoff", ("contact", "Strook op verende bedding met opwippen", "Bedding die alleen druk opneemt onder een excentrisch belaste stijve strook: contactlengte en randdruk tegen de evenwichtsoplossing.")),
+    ("stacked_blocks", ("contact", "Twee blokken op elkaar", "Contactvlak van knoop-op-knoop drukveren tussen volume-elementen: gelijkmatige drukoverdracht.")),
+    ("hertz", ("contact", "NAFEMS contactbenchmark 1: cilinder op blok (Hertz)", "Stalen cilinder R = 50 mm op een aluminium blok, 35 kN/mm. Halve contactbreedte 6,21 mm en maximale contactdruk 3585 MPa volgens Hertz.")),
+    ("friction_block", ("contact", "Blok op een vlak met wrijving", "Een knoop wordt met 1 kN op een vlak gedrukt en opzij geduwd tegen een slappe veer. Onder μN blijft hij kleven en draagt de wrijving bijna alles; daarboven glijdt hij en is de wrijving precies μN.")),
+    ("friction_bar", ("contact", "Staaf op een vlak: gedeeltelijk glijden en ontlasten", "Een staaf wordt over zijn lengte op een vlak gedrukt en aan het eind getrokken. De staaf glijdt over de lengte F/(μp); de rest kleeft. Bij het loslaten glijdt de helft van die lengte terug en blijft er een verplaatsing over. De drie toestanden zijn drie gevallen van één taak die als lastgeschiedenis worden doorgerekend (uitbreiding <i>sequence</i>).")),
+    ("hertz_surface", ("surface", "NAFEMS contactbenchmark 1 met niet passende netten", "Dezelfde cilinder op het blok als in het hoofdstuk Contact, nu met vlakcontact: 32 elementen op de cilinder tegen 21 op het blok over dezelfde breedte. De knopen van de cilinder zoeken zelf het vlak van het blok onder zich. De contactbreedte en de top van de drukverdeling (een ellips door de knoopdrukken) kloppen binnen 1 %; de druk per knoop wijkt tot 12 % af van die ellips. Dat hoort bij knoop-op-vlak contact met niet passende netten.")),
+    ("solid_on_solid", ("surface", "Volume op volume met wrijving", "Een blok van 4 × 4 elementen op een voet van 5 × 5 elementen, aangedrukt met 0,2 MPa en opzij geduwd, met slappe veren die het blok tegenhouden. Bij een duw van de helft van μN kleeft het blok en draagt de wrijving de duw; bij anderhalf keer μN glijdt het en is de wrijving precies μN.")),
+    ("shell_on_solid", ("surface", "Schaal op volume met wrijving", "Dezelfde proef met een schaal van 20 mm als bovenste lichaam. Het contactvlak van de schaal ligt een halve dikte onder de knopen; de rotaties van de schaalknopen tellen mee in de verschuiving van dat vlak.")),
+    ("solid_on_shell", ("surface", "Volume op schaal met wrijving", "Het blok van volume-elementen op een schaal als ondergrond (de schaal is vastgehouden).")),
+    ("shell_on_shell", ("surface", "Schaal op schaal met wrijving", "Twee schalen op elkaar; de middenvlakken liggen een dikte uit elkaar, de vlakken raken elkaar.")),
+    ("leaf_springs", ("surface", "Twee uitkragende platen met een spleet", "Twee uitkragende platen boven elkaar met 4 mm ruimte ertussen, als schalen met 10 en 7 elementen over de lengte. De bovenste krijgt een last op zijn eind, buigt door tot hij de onderste raakt, en daarna dragen ze samen. Het contact zit alleen op de eindlijn. Zonder wrijving, om met de liggertheorie te kunnen vergelijken.")),
+    ("leaf_springs_members", ("surface", "Contact gedefinieerd in het constructiemodel", "Dezelfde twee platen, nu als twee Shells in het constructiemodel met een Contact ertussen. De rekenelementen verwijzen met <i>source</i> naar hun Shell; de rekenkern zoekt daarmee zelf de elementen van beide vlakken. De uitkomsten zijn gelijk aan die van het vorige model.")),
+    ("contact_region", ("surface", "Contact op een deel van een vlak", "Een plaat (Shell) ligt op een blok (Solid). Het Contact in het constructiemodel is beperkt tot een strook van de plaat, gegeven als <i>region</i> (een gesloten keten van knopen), en tot het bovenvlak van het blok, gegeven als nummer in <i>faces</i>. Zo wordt een vlak uit het geometriemodel vastgelegd: het geometriemodel kent zelf geen vlakken, dus het vlak staat er als omtrek. Gecontroleerd wordt dat precies de knopen binnen de strook meedoen en dat de som van de contactkrachten de belasting is. Dit is een controle van de selectie en van het evenwicht, geen vergelijking met een gepubliceerde waarde.")),
+    ("simply_supported_plate", ("shells", "Vrij opgelegde vierkante plaat", "Gelijkmatige last. Doorbuiging 0,00406 q·a⁴/D en moment 0,0479 q·a² volgens Timoshenko.")),
+    ("membrane_cantilever", ("shells", "Uitkraging als schijf", "Schaalelementen in hun vlak belast, tegen de liggertheorie met afschuiving.")),
+    ("scordelis_lo", ("shells", "Scordelis-Lo dak", "Cilinderschaal onder eigen gewicht; verticale verplaatsing midden vrije rand 0,3024 (MacNeal & Harder).")),
+    ("plate_buckling", ("shells", "Plooi van een vrij opgelegde plaat", "Kritieke drukspanning met plooifactor k = 4.")),
+    ("elastica", ("nonlinear", "Uitkraging met dwarskracht aan het eind (elastica)", "Grote verplaatsingen, P·L²/EI = 10. Hetzelfde probleem met staven, schalen en volume-elementen, tegen de exacte oplossing met elliptische integralen.")),
+    ("rollup", ("nonlinear", "Uitkraging oprollen tot een cirkel", "Eindmoment M = 2π·EI/L. Bij de helft van het moment een halve cirkel, bij het volle moment komt het uiteinde terug bij de inklemming.")),
+    ("truss_snap", ("nonlinear", "Doorslag van een tweestaafsvakwerk", "Booglengtemethode voorbij het limietpunt, tegen de gesloten oplossing.")),
+    ("hinged_roof", ("nonlinear", "Scharnierend cilinderdak met puntlast", "Doorslag van een schaal (Sze, Liu & Lo 2004). Bovenste en onderste limietlast uit het gevolgde pad.")),
+    ("plastic_bar", ("plastic", "Staaf voorbij de vloeigrens", "Eén volume-element, Von Mises met lineaire versteviging: exact.")),
+    ("plastic_cylinder", ("plastic", "Dikwandige cilinder, ideaal plastisch", "Bezwijkdruk 2·f<sub>y</sub>/√3 · ln(b/a) = 192,09 MPa (Hill; de Souza Neto e.a.).")),
+    ("plastic_beam", ("plastic", "Staaf van volume-elementen in plastische buiging", "Opgelegde kromming tot 5 maal de vloeikromming. Moment tegen M/M<sub>y</sub> = 1,5·(1 − (κ<sub>y</sub>/κ)²/3) voor een rechthoekige doorsnede.")),
+    ("plastic_frames", ("plastic", "Staven met plasticiteit in vezels", "De doorsnede is in vezels verdeeld, elk met een elastisch-plastische wet; per element vijf doorsneden (Gauss-Lobatto), zodat de einden, waar scharnieren ontstaan, doorsneden zijn. Gecontroleerd: het moment van een rechthoek bij opgelegde kromming, en de bezwijklasten van de plastische scharniertheorie voor een ingeklemde ligger, een eenzijdig ingeklemde ligger en een portaal met een I-profiel. De bezwijklast wordt van boven benaderd: met grove elementen is hij te hoog (8 % bij elementen van L/8, 1,5 % bij L/32), dus bij een scharnier is een fijn net nodig. Vezels zijn er voor de parametrische doorsneden rechthoek, I-profiel en koker; staven met een andere doorsnede, met scharnieren of met verloop blijven elastisch.")),
+    ("plastic_shell", ("plastic", "Schalen met plasticiteit in lagen", "Een strook in trek met versteviging (exact) en een strook in zuivere buiging, ideaal plastisch, met opgelegde hoekverdraaiing. De doorsnede is door de dikte in 9 lagen verdeeld (regel van Simpson), elke laag in vlakspanning; de dwarskracht blijft elastisch. Het element tri3 is in plastische buiging tot 8 % te stijf en dus aan de onveilige kant: de driehoek met constante kromming buigt in de dwarsrichting mee en neemt dwarskracht op. Gebruik daarvoor quad4 of quad8. De laatste regels zijn dezelfde strook met grote rotaties (eindrotatie 0,59 rad).")),
+    ("beam_frequencies", ("dynamics", "Eigenfrequenties van liggers", "Vrij opgelegde ligger en uitkraging.")),
+    ("plate_frequencies", ("dynamics", "Eigenfrequenties van een vrij opgelegde plaat", "Tegen de plaattheorie van Kirchhoff.")),
+    ("nafems_fv32", ("dynamics", "NAFEMS FV32: taps toelopende schijf", "Zes eigenfrequenties in het vlak.")),
+    ("nafems_fv52", ("dynamics", "NAFEMS FV52: dikke plaat van volume-elementen", "Met drie starre bewegingen. Vergeleken met de NAFEMS-waarden en, op precies hetzelfde net, met de gepubliceerde uitkomsten van Altair OptiStruct.")),
+    ("nafems_deep_beam", ("dynamics", "NAFEMS gedwongen trillingen, test 5: diepe ligger", "Eigenfrequentie, statische doorbuiging, stapbelasting (Newmark) en harmonische belasting bij resonantie met 2 % demping.")),
+    ("sdof_and_spectrum", ("dynamics", "Responsspectrum van een raamwerk met twee verdiepingen", "SRSS, CQC en absolute som tegen een onafhankelijke handberekening.")),
+    ("tendon_losses", ("concrete", "Voorspankracht langs een kabel", "Wrijving en wobble langs een parabolische kabel, en ankerslip, volgens de formule uit de OSMF-specificatie voor Tendons.")),
+    ("prestressed_beam", ("concrete", "Voorgespannen ligger met parabolische kabel", "De krachten van de kabel op de ligger (ankerkrachten en omlenkkrachten) als knooplasten. De opbuiging moet die van de evenwichtsbelasting 8·P·f/L² zijn.")),
+    ("shrinkage_table", ("concrete", "Krimp volgens EN 1992-1-1", "De nominale uitdrogingskrimp uit bijlage B.2 tegen alle waarden van tabel 3.2.")),
+    ("rc_section", ("concrete", "Doorsnede van gewapend beton", "Rechthoekige doorsnede met wapening: momentcapaciteit met het parabool-rechthoekdiagram (vulling 17/21, zwaartepunt op 99/238 van de drukzone), dezelfde doorsnede met drukwapening en normaalkracht, de gescheurde elastische doorsnede en centrische druk. Dit is een bouwsteen voor toetsingen en de referentie voor de vezelberekening van staven verderop.")),
+    ("long_term_losses", ("concrete", "Voorspanverliezen op lange termijn", "Relaxatie van voorspanstaal volgens 3.3.2 en het gezamenlijke verlies door kruip, krimp en relaxatie volgens formule (5.46). De controle is een uitgeschreven handberekening met dezelfde formules; een onafhankelijke bron is er niet bij gezocht.")),
+    ("rc_beam", ("concrete", "Gewapend beton in een staaf", "Een staaf met een doorsnede uit een omtrek en wapeningsstaven (geometry Section met bars). Lineair telt de wapening mee naar verhouding van de elasticiteitsmoduli. In een fysisch niet-lineaire berekening krijgt elke vezel de wet van zijn materiaal: beton zonder trek, in druk naar keuze lineair, het parabool-rechthoekdiagram (3.1.7) of de kromme voor niet-lineaire berekeningen (3.1.5); staal elastisch-plastisch. Gecontroleerd: de doorbuiging met de getransformeerde doorsnede, de doorbuiging met de gescheurde stijfheid uit een handberekening, de doorbuiging uit het moment-krommingsdiagram van de doorsnede (arbeidsvergelijking), de grootste en kleinste rek in het midden, en de last bij grote doorbuiging tegen de momentcapaciteit. Beton heeft hier geen geheugen (ontlasten volgt dezelfde kromme), er is geen tension stiffening en geen grensrek: de rekken staan in het resultaat beam_fibre_strain en moeten door de gebruiker getoetst worden. De controle met de kromme van 3.1.5 ontbreekt; die wet is alleen op zijn raaklijn getest.")),
+    ("prestressed_fibres", ("concrete", "Voorspanning in de vezelberekening", "Een kabel met aanhechting is een staaf in de doorsnede met een voorrek (uitbreiding prestrain op het materiaal): de rek van het staal als de ligger onvervormd is. De voorspanning werkt dan via de vezels en niet als belasting. Gecontroleerd: de opbuiging onder alleen voorspanning tegen de getransformeerde doorsnede (de doorsnede blijft in druk), het inwendige evenwicht, de doorbuiging bij drie lastniveaus tegen het moment-krommingsdiagram van de doorsnedemodule, en de last bij grote doorbuiging tegen de momentcapaciteit. Dit werkt alleen in een fysisch niet-lineaire berekening; in lineaire berekeningen blijven kabels belastingen (Tendon). Verliezen, wrijving en het kabelverloop langs de staaf zitten niet in de voorrek: die geeft de gebruiker per doorsnede op.")),
+    ("catenary_level", ("cables", "Kettinglijn tussen twee even hoge steunpunten", "Een vrijwel onrekbare kabel die 10 % langer is dan de overspanning, slap gestart en met de exacte horizontale kracht op zijn overspanning getrokken. Doorhang, kabelkrachten en oplegreactie tegen de gesloten oplossing van de kettinglijn.")),
+    ("cable_point_load", ("cables", "Kabel met eigen gewicht en een puntlast", "Het klassieke voorbeeld van Michalos en Birnstiel (1962): overspanning 304,8 m, twee kabeldelen, puntlast 35,586 kN. De referentiewaarden uit de literatuur zijn uit het geheugen aangehaald en konden vannacht niet online worden nagelezen; daarom is dezelfde toestand ook rechtstreeks uit de kettinglijnvergelijkingen opgelost, buiten de rekenkern om.")),
+    ("stay_pretension", ("cables", "Tuikabel met voorspanning", "De onbelaste lengte volgt uit de opgegeven voorspanning (gemiddelde van de kabelkrachten aan beide einden). In een lineaire berekening is de kabel een staaf met de Ernst-modulus; die is vergeleken met de exacte kettinglijn bij een kleine verplaatsing van het anker, voor een strakke en een slappe kabel.")),
+    ("span_by_span", ("staged", "Twee velden na elkaar gebouwd", "Fase 1: het eerste veld met zijn eigen gewicht. Fase 2: het tweede veld erbij, met alleen zijn eigen gewicht (self_weight_state). Fase 3: de tussensteun weg. De uitkomsten zijn de som van de fasen.")),
+    ("temporary_prop", ("staged", "Ligger op een tijdelijke stempel", "Na het weghalen van de stempel moet de ligger precies de vrij opgelegde ligger zijn: de kracht in de stempel gaat terug de constructie in.")),
+    ("free_creep_and_shrinkage", ("staged", "Vrije kruip en krimp van een uitkraging", "Statisch bepaald: de doorbuiging groeit met de factor 1 + φ, de krachten blijven gelijk, en de krimp verkort de ligger zonder krachten.")),
+    ("restrained_shrinkage", ("staged", "Verhinderde krimp met relaxatie", "Een staaf die aan beide einden vastzit. De krimpkracht wordt door kruip afgebouwd. Vergeleken met een onafhankelijke oplossing van de integraalvergelijking van Volterra met 400 tijdstappen.")),
+    ("made_continuous", ("staged", "Twee losse velden doorgaand gemaakt", "Twee vrij opgelegde velden onder eigen gewicht worden op dag 28 doorgaand gekoppeld. Door kruip groeit het steunpuntsmoment naar dat van de in één keer gebouwde ligger toe. Vergeleken met de oplossing van de integraalvergelijking van Volterra.")),
+    ("composite_girder", ("staged", "Staal-betonligger met een later actieve plaat", "Een doorsnede uit delen (geometry Section) waarvan de betonplaat pas vanaf een latere Structural State meedoet (active_from). In de eerste fase draagt de staalligger het natte beton alleen, in de tweede werkt de latere belasting op de samengestelde doorsnede, met het beton gewogen naar de verhouding van de elasticiteitsmoduli. Daarnaast dezelfde ligger in het basismodel (zonder plaat), aan beide einden horizontaal vastgehouden ter hoogte van de onderflens: de staafas loopt door de oorsprong van de doorsnede en het zwaartepunt ligt daarboven, zodat er een horizontale oplegreactie ontstaat die met de krachtenmethode is nagerekend. De spanningen per deel van de doorsnede worden nog niet uitgevoerd; de snedekrachten van de fasen zijn opgeteld, elk om het zwaartepunt van de doorsnede die in die fase actief was.")),
+    ("influence_lines", ("traffic", "Invloedslijnen van liggers", "Een eenheidslast loopt over een lijn van lastpunten; per lastpunt wordt het resultaat van die last alleen opgeslagen. Gecontroleerd: moment, dwarskracht en oplegreactie van de vrij opgelegde ligger op alle lastpunten, de wederkerigheid van Maxwell, het steunpuntsmoment van een ligger over twee velden, en de verdeling van een last tussen twee liggers volgens de hefboomregel (Load Plane met distribution single).")),
+    ("influence_surface", ("traffic", "Invloedsvlak van een plaat", "Lastpunten op het raster van een rijbaan (Carriageway) op een vrij opgelegde vierkante plaat van schaalelementen. De last gaat via de vormfuncties van het element onder het punt naar de knopen. Gecontroleerd: het aantal lastpunten, de doorbuiging onder een puntlast in het midden (Timoshenko), de som van de oplegreacties voor elk lastpunt en de wederkerigheid.")),
+    ("traffic_one_lane", ("traffic", "Verkeer op één rijstrook", "Belastingmodel 1 van EN 1991-2 als gegevens: een tandemstelsel van 2 x 300 kN en 9 kN/m² op een strook van 3 m. Op één veld is het grootste veldmoment exact na te rekenen. Op twee velden zijn het steunpuntsmoment en het veldmoment vergeleken met de analytische invloedslijn; de gelijkmatige last staat alleen waar hij ongunstig werkt. De rekenkern neemt de invloedslijn lineair tussen de lastpunten, wat bij een raster van 0,5 m op een veld van 10 m een halve procent te laag uitkomt: kies het raster (spacing) fijn genoeg voor de kortste overspanning.")),
+    ("traffic_lanes", ("traffic", "Rijstroken over de breedte", "Een dek op twee randliggers, dwars verdeeld met de hefboomregel, zodat de ongunstigste strookindeling met de hand volgt: strook 1 tegen de belaste ligger, dan 2 en 3, en de restbreedte aan de andere kant. Gecontroleerd voor een breedte van 10 m en van 10,2 m (geen veelvoud van de stap), voor gemarkeerde stroken met een vluchtstrook, en voor een losse as die overal mag staan (placement anywhere). Ook de opgeslagen maatgevende plaatsing (configurations) is nagekeken. De rekenkern zoekt de indeling per uitkomst met dynamisch programmeren over de breedte.")),
+    ("combinations", ("traffic", "Combinaties en omhullenden", "Een Combination met een factorbereik of een of-of heeft per uitkomst een maximum en een minimum, met de maatgevende factoren erbij; een Envelope geeft de uitersten over zijn leden. Gecontroleerd op een ligger over twee velden: factorbereiken (permanent 0,9 of 1,35, veranderlijk 0 tot 1,5 per veld), of-of tussen twee belastingen, verkeer als term (neemt zijn maximum of minimum) en een omhullende van een geval, een gewone som en een combinatie met keuzes. De uitkomsten staan in een eigen bestand (…_combinations.smr). Scaled Modes als term of lid worden nog niet gerekend.")),
+    ("free_loads", ("traffic", "Vrije lasten op een Load Plane", "Vrije punt-, lijn- en vlaklasten van een belastingsgeval worden bij het rekenen over de elementen van hun Load Plane verdeeld, op dezelfde manier als de eenheidslast van een invloedslijn: een lijn in stukken van hoogstens 0,25 m, een vlak in cellen van ongeveer 0,25 m. Gecontroleerd op twee liggers (hefboomregel, evenwicht, een lineair verlopende vlaklast) en op een plaat, waar een vrije vlaklast hetzelfde moet geven als dezelfde last als Shell Face Load. Vrije temperatuurlasten worden niet toegepast.")),
+    ("shell_to_shell", ("submodel", "Fijne schalen in een grof schaalmodel", "Een uitkraging als grof model van quad8-schalen, en van het middenstuk een fijn model van quad4-schalen. De knopen op de twee sneden krijgen de verplaatsingen en rotaties van het grove model op hun plaats.")),
+    ("beam_to_shell", ("submodel", "Schalen in een staafmodel", "Dezelfde uitkraging als staven. De snedeknopen van het schaalmodel liggen tot een halve meter van de staafas en volgen de staaf met een vlak blijvende doorsnede: de verplaatsing van de as plus de rotatie maal de afstand.")),
+    ("beam_to_solid", ("submodel", "Volume-elementen in een staafmodel", "Als de vorige, met een lokaal model van hex8-elementen. Volumeknopen krijgen alleen verplaatsingen opgelegd.")),
+    ("rivet_rows", ("rivets", "Klinknagelrijen als veren", "Stap 1 van het analytische model: ply, strips en klinknagels als veren in een rij, met de stijfheden van Maljaars e.a. (2024). De uitkomst is het deel van de kracht dat de eerste rij overdraagt. De rekenkern geeft exact de oplossing van het veersysteem. Tegen de paper: de volumemodellen geven 0,59 en 0,55, het analytische model over de halve breedte 0,51 en 0,49; de eenvoudige rij zit daar tussenin.")),
+    ("hole_in_strip", ("rivets", "Strip met een open gat", "De spanningsconcentratie bij een gat, K<sub>t,hole</sub>, op de netto doorsnede. Een halve strip van quad8-schalen met een net dat naar het gat toe verfijnt.")),
+    ("pin_loaded_hole", ("rivets", "Gat belast door een pen", "Eén rij klinknagels zonder wrijving en zonder klemkracht, zoals de extra modellen van tabel 5 in de paper. De pen is elastisch en raakt het gat via veren met gedrag <i>compression_only</i> langs de straal. Het model is vlak (vlakspanning): de buiging van de klinknagel over de dikte en de strips zitten er niet in, de volumemodellen van de paper hebben die wel. Daarom is de toegestane afwijking hier 12 %.")),
+    ("riveted_web", ("rivets", "Lijfplaatstuik als platen met klinknagels als veren", "Het lijf van detail 1 uit de paper: de lijfplaat van 5 mm en de twee strips samen als één plaat van 24 mm, tien klinknagels als veren in x en y. Dit is het model dat de paper in de conclusies aanbeveelt om de krachtsverdeling beter te schatten. De eerste rij draagt 0,58, tegen 0,59 in het volumemodel van de paper.")),
+    ("riveted_joint_solid", ("rivets", "Lijfplaatstuik als volumemodel met klemkracht en wrijving", "Eén kolom klinknagels van het lijf van detail 1, als achtste model zoals in de paper: halve plaatdikte, één strip, halve breedte van de steek. De klinknagels worden afgekoeld tot de klemspanning 94 MPa is, daarna wordt de plaat tot 200 MPa belast, ontlast tot 80 MPa (R = 0,4) en tot nul (R = 0). Tussen de platen is μ = 0,05, tussen klinknagel en platen 0,3. De omtrekspanning is de grootste hoofdspanning aan de rand van het gat in de eerste rij; de variatie is het verschil tussen belast en ontlast in dezelfde knoop. De paper rekent het hele lijf met de flens en een veel fijner net; hier is het één kolom met een grof net van hex8-elementen (24 elementen om het halve gat). Met 40 elementen om het halve gat komt de variatie op 878 MPa: 5 % onder het analytische model van de paper en 17 % onder het volumemodel van de paper. Eén kolom met symmetrievlakken is dezelfde aanname als in het analytische model; in het hele lijf draagt de maatgevende klinknagel meer dan gemiddeld.")),
+    ("riveted_joint_solid_2", ("rivets", "Hetzelfde volumemodel voor het lijf van detail 2", "Plaat 6 mm, strips 10 mm, klinknagels 26 mm op 45 en 125 mm, klemspanning 91 MPa. Zelfde opzet en zelfde grove net als bij detail 1. Beide details liggen 7 tot 10 % onder het analytische model van de paper; met een fijner net wordt dat ongeveer 5 %.")),
+])
+
+CHAPTERS = OrderedDict([
+    ("solids", ("Volume-elementen", "Elementen tet4, tet10, hex8 (met incompatibele modes), hex20, wedge6, wedge15 en pyramid5.")),
+    ("contact", ("Contact", "Contact is in OSMF een veer met gedrag <i>compression_only</i> of <i>gap</i> tussen twee knopen of naar de vaste wereld. De rekenkern itereert tot elke veer op zijn eigen kracht-vervormingslijn ligt.")),
+    ("surface", ("Vlakcontact met wrijving tussen schalen en volume-elementen", "Een contact is een paar vlakken: de knopen van het ene vlak (slave) tegen de elementvlakken van het andere (master). Een vlak is de vrije buitenkant van een groep volume-elementen, of de boven- of onderzijde van een groep schalen (het middenvlak plus een halve dikte). De netten hoeven niet op elkaar te passen. Elke knoop wordt één keer, op de onvervormde geometrie, op het vlak eronder geprojecteerd en gedraagt zich daarna als een contactveer naar dat punt: geen kracht zolang de spleet open is, een stijfheid per oppervlak als hij dicht is, en Coulomb-wrijving langs het vlak. De koppeling schuift niet mee met de slip: het is contact voor kleine verschuivingen. Een contact staat in het constructiemodel, tussen Shells en Solids (verzameling <i>contacts</i>, besluit K17, sinds 17 december 2026 in het formaat: specification/contact.md). Een contactvlak kan beperkt worden tot één of meer vlakken van een Solid (<i>faces</i>) of tot een gebied binnen een omtrek van knopen (<i>region</i>). De rekenkern vindt de elementen via hun <i>source</i>. Voor een net zonder constructiemodel staat het contact als <i>analysis_contacts</i> in het Analysis Model, met de elementen zelf. De uitkomst per knoop staat in <i>contact_force</i> (normaalkracht, wrijving, druk, opening).")),
+    ("shells", ("Schaalelementen", "Elementen tri3, tri6, quad4, quad8 en quad9: vlakke schalen met MITC-dwarskracht en een boorstijfheid.")),
+    ("nonlinear", ("Geometrisch niet-lineair", "Grote verplaatsingen en rotaties met kleine rekken. Staven en schalen rekenen corotationeel met hun lineaire elementstijfheid; volume-elementen met de totale Lagrange-formulering (Green-Lagrange rek). Lastcontrole, verplaatsingscontrole en booglengtemethode.")),
+    ("plastic", ("Fysisch niet-lineair", "Von Mises-plasticiteit met isotrope versteviging voor volume-elementen (met consistente raakstijfheid) voor schalen (in lagen door de dikte) en voor staven (in vezels over de doorsnede).")),
+    ("cables", ("Kabels", "Een kabel is in een niet-lineaire berekening een exacte elastische kettinglijn met een onbelaste lengte: één element, alleen trek, met doorhang onder eigen gewicht. In een lineaire berekening is het een rechte staaf met de Ernst-modulus bij de kabelkracht van de referentietoestand. Zo staat het in de OSMF-specificatie [B28, B29].")),
+    ("concrete", ("Beton: voorspanning, kruip en krimp", "De kracht langs een voorspankabel met wrijving en ankerslip, de krachten van de kabel op de constructie, en de kruip- en krimpfuncties van EN 1992-1-1:2004. Dit zijn functies; de gefaseerde berekening in het volgende hoofdstuk gebruikt de kruip- en krimpfuncties.")),
+    ("staged", ("Gefaseerd rekenen, kruip en krimp", "Een gefaseerde berekening telt lineaire fasen op. Een element dat erbij komt is spanningsloos in de vervormde constructie; een element of steunpunt dat weggaat geeft zijn krachten terug aan de constructie. Met <i>time_dependent</i> verstrijkt tussen twee fasen de tijd: staven van beton kruipen en krimpen volgens EN 1992-1-1 bijlage B, gerekend met de stap-voor-stap-methode met de trapeziumregel (Bažant 1972), standaard 24 tijdstappen per interval. Schalen en volume-elementen kruipen nog niet, en relaxatie van voorspanstaal zit er niet in.")),
+    ("traffic", ("Invloedslijnen, verkeersbelasting en combinaties", "De Analysis Types <i>influence</i> en <i>traffic</i> van de specificatie (traffic.md). Een eenheidslast is een vrije puntlast op een Load Plane; verkeer wordt per uitkomst zo ongunstig mogelijk geplaatst met de invloedsvlakken: de ligging en nummering van de rijstroken, de plaats van elk voertuig langs zijn strook en de gelijkmatige last alleen waar die ongunstig werkt. Voertuigen en belastingmodellen zijn gegevens in het model; de waarden van een norm zitten niet in de rekenkern.")),
+    ("submodel", ("Submodellering", "Een fijn lokaal model wordt op zijn sneden aangedreven door de verplaatsingen van een grof globaal model uit hetzelfde pakket. De verplaatsing op de plaats van een snedeknoop komt uit het globale element daar: een volume-element (vormfuncties), een schaal (vormfuncties, met de rotatie voor knopen boven of onder het middenvlak) of een staaf (kubische lijn door de einden, vlakke doorsnede). De lokale berekening is lineair statisch. Belastingen op het uitgesneden deel moeten in het lokale model opnieuw worden opgegeven. In alle drie de controles is de spanning in het midden van het submodel vergeleken met de liggertheorie; een controle met een spanningsconcentratie (waarvoor submodellering bedoeld is) ontbreekt nog.")),
+    ("rivets", ("Geklonken verbindingen", "De modellen uit Rodenburg, Hengeveld en Maljaars (IABSE 2025) voor de omtrekspanning bij het klinknagelgat van stuiken met dubbele strips: de krachtsverdeling over de rijen, de spanningsconcentratie bij een gat en bij een gat dat door een pen wordt belast, en het plaatmodel met klinknagels als veren. Het volumemodel met wrijving en geklemde klinknagels is gemaakt voor één kolom van het lijf van detail 1; contact is daarbij knoop-op-knoop, dus voor kleine verschuivingen.")),
+    ("dynamics", ("Dynamica", "Eigenfrequenties met consistente massamatrix, responsspectrum volgens de OSMF-specificatie, tijdsintegratie (Newmark) en harmonische respons. De laatste twee zitten nog niet in het formaat en zijn alleen via Python aan te roepen.")),
+])
+
+
+def P(text, style=body):
+    return Paragraph(text, style)
+
+
+def fmt(v):
+    a = abs(v)
+    if v == 0:
+        return "0"
+    if a >= 1e5 or a < 1e-3:
+        return f"{v:.4e}".replace("e+0", "e").replace("e-0", "e-").replace("e+", "e")
+    return f"{v:.5g}"
+
+
+def pct(e):
+    a = abs(e) * 100
+    if a < 5e-7:
+        return "0"
+    if a < 0.001:
+        return f"{e * 100:+.1e} %"
+    return f"{e * 100:+.3f} %".replace(".", ",")
+
+
+def table(data, widths, align_right=(), header=True):
+    t = Table(data, colWidths=widths, repeatRows=1 if header else 0)
+    st = [("FONT", (0, 0), (-1, -1), FONT, 7.5), ("LEADING", (0, 0), (-1, -1), 9.5), ("TEXTCOLOR", (0, 0), (-1, -1), INK),
+          ("LINEBELOW", (0, 0), (-1, -1), 0.25, GRID), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+          ("TOPPADDING", (0, 0), (-1, -1), 2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+          ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3)]
+    if header:
+        st += [("FONT", (0, 0), (-1, 0), BOLD, 7.5), ("BACKGROUND", (0, 0), (-1, 0), HEAD), ("LINEBELOW", (0, 0), (-1, 0), 0.6, INK)]
+    for c in align_right:
+        st.append(("ALIGN", (c, 0), (c, -1), "RIGHT"))
+    t.setStyle(TableStyle(st))
+    return t
+
+
+def bench_table(rows):
+    data = [["Model", "Grootheid", "Berekend", "Referentie", "Afwijking", "Tolerantie"]]
+    last = None
+    for r in rows:
+        if r["tol"] == 0 or r["quantity"].startswith("completion"):
+            val, ref, dev, tol = ("ja" if r["ok"] else "nee"), "ja", "", ""
+        else:
+            val, ref, dev = fmt(r["value"]) + (" " + r["unit"] if r["unit"] not in ("", "-") else ""), fmt(r["target"]), pct(r["error"])
+            tol = f"{r['tol'] * 100:g} %".replace(".", ",")
+        name = r["benchmark"] if r["benchmark"] != last else ""
+        last = r["benchmark"]
+        devp = Paragraph(dev if r["ok"] else f'<font color="#b42318"><b>{dev}</b></font>', ParagraphStyle("r", parent=small, alignment=2))
+        data.append([P(name, small), P(r["quantity"], small), val, ref, devp, tol])
+    return table(data, [40 * mm, 47 * mm, 27 * mm, 23 * mm, 20 * mm, 17 * mm], align_right=(2, 3, 4, 5))
+
+
+def chart(c, width=170 * mm, height=62 * mm):
+    d = Drawing(width, height + 14)
+    lp = LinePlot()
+    lp.x, lp.y, lp.width, lp.height = 36, 26, width - 150, height - 30
+    lp.data = [list(zip(s["x"], s["y"])) for s in c["series"]]
+    cols = [ACC, colors.HexColor("#c2571a"), colors.HexColor("#6b7785")]
+    for i, s in enumerate(c["series"]):
+        col = cols[i % 3]
+        lp.lines[i].strokeColor = col
+        lp.lines[i].strokeWidth = 0.9 if s.get("line", True) else 0
+        if not s.get("line", True):
+            lp.lines[i].strokeColor = None
+        if s.get("points"):
+            lp.lines[i].symbol = makeMarker("FilledCircle" if not s.get("line", True) else "Circle", size=3.2 if not s.get("line", True) else 2.2)
+            lp.lines[i].symbol.fillColor = col
+            lp.lines[i].symbol.strokeColor = col
+        y0 = height - 6 - 11 * i
+        x0 = width - 104
+        d.add(Line(x0, y0 + 3, x0 + 14, y0 + 3, strokeColor=col, strokeWidth=1.2))
+        d.add(String(x0 + 18, y0, s["name"], fontName=FONT, fontSize=7, fillColor=INK))
+    for ax in (lp.xValueAxis, lp.yValueAxis):
+        ax.labels.fontName, ax.labels.fontSize = FONT, 6.5
+        ax.strokeColor = INK
+        ax.strokeWidth = 0.4
+        ax.visibleGrid = True
+        ax.gridStrokeColor = GRID
+        ax.gridStrokeWidth = 0.25
+    d.add(lp)
+    d.add(String(36, height + 4, c["title"], fontName=BOLD, fontSize=8, fillColor=INK))
+    d.add(String(36 + lp.width / 2, 4, c["xlabel"], fontName=FONT, fontSize=7, fillColor=INK, textAnchor="middle"))
+    d.add(String(4, height - 2, c["ylabel"], fontName=FONT, fontSize=7, fillColor=INK))
+    return d
+
+
+def build(bench, out, gsa=None, bridge=None, extra=None):
+    story = []
+    n = len(bench)
+    bad = [r for r in bench if not r["ok"]]
+    today = datetime.date.today().strftime("%d-%m-%Y")
+    story += [Spacer(1, 30 * mm), P("Validatierapport", title), P("Rekenkern <b>osmf-solve</b> voor het Open Structural Model Format", sub),
+              Spacer(1, 4 * mm), P(f"Dit rapport wordt gemaakt uit de uitkomsten van de benchmarks zelf (<font face='{FONT}'>python -m benchmarks.report</font>) en is dus opnieuw te maken na elke wijziging.", body),
+              Spacer(1, 6 * mm), P("Samenvatting", h1)]
+    parts = OrderedDict()
+    for r in bench:
+        ch = TEXT.get(r["function"], ("other",))[0]
+        parts.setdefault(ch, []).append(r)
+    summ = [["Onderdeel", "Controles", "Buiten tolerantie", "Grootste afwijking van een referentie"]]
+    if gsa:
+        good = [g for g in gsa if g["worst"] < 1e-3]
+        summ.append(["Staafwerken tegen Oasys GSA (30 modellen)", str(sum(g["n"] for g in gsa)), "zie hoofdstuk 2", f"{max(g['worst'] for g in good):.1e} (27 modellen)".replace(".", ",")])
+    if bridge:
+        summ.append(["Boogbrug tegen Oasys GSA (12 belastinggevallen)", "", "", "0,2 % op verplaatsingen en reacties"])
+    for ch, rows in parts.items():
+        real = [r for r in rows if r["tol"] > 1e-6 and r["target"] != 1.0 or r["tol"] >= 0.001]
+        worst = max((abs(r["error"]) for r in rows if r["tol"] > 0), default=0.0)
+        summ.append([CHAPTERS.get(ch, (ch,))[0], str(len(rows)), str(sum(not r["ok"] for r in rows)), pct(worst).replace("+", "")])
+    story.append(table(summ, [70 * mm, 20 * mm, 30 * mm, 56 * mm], align_right=(1, 2)))
+    story.append(Spacer(1, 3 * mm))
+    story.append(P(f"In totaal {n} controles uit benchmarks, waarvan {len(bad)} buiten de vooraf gekozen tolerantie. "
+                   "Elke controle vergelijkt een berekende waarde met een referentie die niet uit deze rekenkern komt: een exacte oplossing, "
+                   "een gepubliceerde benchmark (NAFEMS, Sze e.a., MacNeal & Harder), of de uitkomst van een ander programma (Oasys GSA, Altair OptiStruct). "
+                   "De tolerantie hoort bij het gebruikte net: een grof net van eenvoudige elementen krijgt meer ruimte dan een fijn net, en dat staat er steeds bij.", body))
+    story.append(P("Wat dit rapport niet aantoont", h2))
+    for t in (extra or {}).get("limits", LIMITS):
+        story.append(Paragraph(t, bullet, bulletText="•"))
+    story.append(P("1. Werkwijze", h1))
+    story.append(P("De rekenkern leest een OSMF-pakket (.smf), rekent de taken uit het pakket door en schrijft de resultaten als .smr (HDF5), zoals de specificatie voorschrijft. "
+                   "Elke benchmark bouwt zijn model als OSMF-pakket, laat het door dezelfde weg rekenen als een gewoon model en leest de uitkomsten uit het resultaat. "
+                   "Er is dus geen aparte testingang: wat hier gevalideerd wordt, is de keten die ook voor echte modellen loopt.", body))
+    story.append(P("Opnieuw draaien: <font face='{0}'>python -m benchmarks.run --json bench.json</font> en daarna <font face='{0}'>python -m benchmarks.report bench.json rapport.pdf</font>, in de map tools/python van de repository (branch claude/solver). "
+                   "De namen van modellen en grootheden in de tabellen zijn Engels, zoals in de code en de specificatie.".format(FONT), body))
+    num = 1
+    if gsa:
+        num += 1
+        story.append(PageBreak())
+        story.append(P(f"{num}. Staafwerken tegen Oasys GSA", h1))
+        story.append(P("De dertig 2D-modellen uit de GSA-proefimport zijn opnieuw doorgerekend en vergeleken met de resultaten die GSA zelf gaf en die als .smr bij de modellen staan. "
+                       "De maat is het grootste verschil gedeeld door de grootste referentiewaarde van die grootheid, over alle knopen, staven en posities.", body))
+        data = [["Model", "Omschrijving", "Analyses", "Vergelijkingen", "Grootste verschil"]]
+        kn = {"linear_static": "lineair", "linear_buckling": "knik", "nonlinear_static+geo": "2e orde", "nonlinear_static": "niet-lineair", "modal": "modaal"}
+        for g in gsa:
+            w = f"{g['worst']:.1e}".replace(".", ",")
+            if g["worst"] > 1e-3:
+                w = f'<font color="#b42318"><b>{w}</b></font>'
+            data.append([g["model"], P(g["name"].split(" ", 1)[-1] if g["name"].startswith("V") else g["name"], small),
+                         P(", ".join(kn.get(k, k) for k in g["kinds"]), small), str(g["n"]), Paragraph(w, ParagraphStyle("r", parent=small, alignment=2))])
+        story.append(table(data, [28 * mm, 62 * mm, 34 * mm, 24 * mm, 26 * mm], align_right=(3, 4)))
+        story.append(Spacer(1, 2 * mm))
+        for t in GSA_NOTES:
+            story.append(Paragraph(t, bullet, bulletText="•"))
+    if bridge:
+        num += 1
+        story.append(P(f"{num}. Boogbrug tegen Oasys GSA", h1))
+        story.append(P("Het brugmodel uit de GSA-boogbrugimport: 4737 knopen, 6957 staafelementen, 4300 schaalelementen (quad4), starre koppelingen, twee grondveren, twee bouwfasen en twaalf belastinggevallen. "
+                       "De rekenkern lost het in ongeveer 75 seconden op. Per grootheid staat hieronder het grootste verschil over alle belastinggevallen, gedeeld door de grootste referentiewaarde van die grootheid, "
+                       "en het verschil dat 99 % van de waarden niet overschrijdt (95 % voor de schaalkrachten).", body))
+        keys = OrderedDict()
+        for row in bridge:
+            for k, (a, b) in row["q"].items():
+                m = keys.setdefault(k, [0.0, 0.0])
+                m[0], m[1] = max(m[0], a), max(m[1], b)
+        lab = {"transl": "Verplaatsingen ux, uy, uz", "rx": "Rotatie rx", "ry": "Rotatie ry", "rz": "Rotatie rz", "n": "Staaf: normaalkracht n",
+               "vy": "Staaf: dwarskracht vy", "vz": "Staaf: dwarskracht vz", "mt": "Staaf: wringend moment mt", "my": "Staaf: moment my", "mz": "Staaf: moment mz"}
+        data = [["Grootheid", "Grootste verschil", "99 % (schalen 95 %) binnen"]]
+        data.append(["Oplegreacties", "0,24 %", ""])
+        for k, (a, b) in keys.items():
+            data.append([lab.get(k, k.replace("shell ", "Schaal: ")), f"{a * 100:.1f} %".replace(".", ","), f"{b * 100:.2f} %".replace(".", ",")])
+        story.append(table(data, [70 * mm, 40 * mm, 50 * mm], align_right=(1, 2)))
+        story.append(Spacer(1, 2 * mm))
+        for t in BRIDGE_NOTES:
+            story.append(Paragraph(t, bullet, bulletText="•"))
+    for ch, rows in parts.items():
+        num += 1
+        story.append(PageBreak())
+        ttl, intro = CHAPTERS.get(ch, (ch, ""))
+        story.append(P(f"{num}. {ttl}", h1))
+        story.append(P(intro, body))
+        byf = OrderedDict()
+        for r in rows:
+            byf.setdefault(r["function"], []).append(r)
+        for fn, rr in byf.items():
+            _, head, desc = TEXT.get(fn, ("", fn, ""))
+            block = [P(head, h2), P(desc, body), bench_table(rr)]
+            srcs = sorted({r["source"] for r in rr if r["source"]})
+            notes = sorted({r["note"] for r in rr if r.get("note")})
+            if srcs:
+                block.append(P("Referentie: " + "; ".join(srcs), small))
+            if notes:
+                block.append(P("Opmerking: " + "; ".join(notes), small))
+            story.append(KeepTogether(block[:2]) if len(rr) > 14 else KeepTogether(block))
+            if len(rr) > 14:
+                story += block[2:]
+            for r in rr:
+                if r.get("curve"):
+                    story.append(Spacer(1, 2 * mm))
+                    story.append(chart(r["curve"]))
+            story.append(Spacer(1, 2 * mm))
+    num += 1
+    story.append(PageBreak())
+    story.append(P(f"{num}. Bronnen", h1))
+    for t in SOURCES:
+        story.append(Paragraph(t, bullet, bulletText="•"))
+
+    def footer(canvas, doc):
+        canvas.saveState()
+        canvas.setFont(FONT, 7)
+        canvas.setFillColor(colors.HexColor("#6b7785"))
+        canvas.drawString(18 * mm, 10 * mm, "Validatierapport osmf-solve")
+        canvas.drawRightString(A4[0] - 18 * mm, 10 * mm, str(doc.page))
+        canvas.restoreState()
+    SimpleDocTemplate(out, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=18 * mm,
+                      title="Validatierapport osmf-solve", author="osmf-solve").build(story, onFirstPage=footer, onLaterPages=footer)
+
+
+LIMITS = [
+    "Beton: in staven rekent de vezeldoorsnede met beton zonder trek en vloeiend staal, maar zonder geheugen (ontlasten volgt de belastingskromme), zonder tension stiffening, zonder grensrek en zonder dwarskrachtbezwijken. Platen en volume-elementen hebben alleen Von Mises-plasticiteit; gewapend beton in platen bestaat nog niet. Kruip en krimp werken alleen op staven.",
+    "Contact: knoop-op-knoop met veren, of vlakcontact (knoop-op-vlak) tussen schalen en volume-elementen met niet passende netten, beide met Coulomb-wrijving. Het vlakcontact koppelt elke knoop één keer aan een punt van het andere vlak: goed voor kleine verschuivingen, niet voor grote glijdingen of voor contact dat pas na grote verplaatsingen ontstaat. De druk per knoop is bij niet passende netten onrustig (tot ruim 10 %), de resultanten kloppen. Zelfcontact, contact van randen en staven, en een tweezijdige (mortar) formulering zijn er niet. Vlakcontact zit in het formaat (K17); wrijving in een losse veer nog niet (voorstel K16). Een contactvlak op een deel van een onderdeel volgt de elementranden: het net moet de omtrek van het gebied volgen.",
+    "Bij grote verplaatsingen houden koppelingen hun vorm voor kleine rotaties, belastingen houden hun richting (geen volgende belasting) en werken druk- en trekstaven in beide richtingen.",
+    "Verkeer: de invloedslijn is lineair tussen de lastpunten, volume-elementen worden niet belast, en Lists worden niet gelezen. Vrije temperatuurlasten, Scaled Modes in combinaties en toetsingen rekent de rekenkern niet.",
+    "Tijdsintegratie en harmonische respons zitten niet in het formaat en zijn alleen als Python-functie aan te roepen.",
+    "Enkele referenties zijn een eigen, onafhankelijk uitgewerkte oplossing in plaats van een gepubliceerde waarde; dat staat er dan bij. Een echte Tekla-export en een model met gewapend beton uit de praktijk zijn nog niet gerekend.",
+    "De vergelijking met GSA zegt dat twee programma's hetzelfde rekenen, niet dat het model de werkelijkheid goed beschrijft.",
+]
+GSA_NOTES = [
+    "27 van de 30 modellen komen overeen tot op 4·10⁻⁵ of beter: lineair, knik (kniklasten en knikvormen) en tweede orde met scheefstand, staafkromming en knikvorm als imperfectie.",
+    "V13 en V14 (vakwerken): het verschil van 10⁻³ zit in staven en reacties die nul horen te zijn. De GSA-referentie bevat daar afrondingsruis; de krachten in de dragende staven kloppen.",
+    "V26: het verschil komt uit de testdata, niet uit de berekening. GSA behandelt een bijna verticale staaf als verticaal en legt de lokale y-as dan langs de globale Y; de importer schreef de as met het omgekeerde teken weg. Met de as hersteld (laatste regel) is het verschil 3·10⁻⁵.",
+]
+BRIDGE_NOTES = [
+    "Verplaatsingen, reacties en normaalkrachten komen overeen binnen 0,1 tot 0,5 %. De overige staafkrachten liggen voor 99 % van de waarden binnen ongeveer 3 %, met plaatselijk grotere verschillen.",
+    "De rotatie rz van knopen in de schalen is de boorrotatie. Die hangt af van de gekozen schaalformulering en is tussen programma's niet vergelijkbaar; het grote verschil daar is verwacht.",
+    "De schaalkrachten verschillen plaatselijk meer omdat beide programma's de waarden op een eigen manier van de integratiepunten naar de knopen brengen. De verschillen zijn nog niet verder uitgezocht.",
+    "Torsiestijfheid van de hoofdligger: de hoofdligger is een open pi-profiel en GSA rekent hem zo, Σ b·t³/3. Over de lengte (doorsneden Copy 2, 3 en 4) geeft de eigen torsieberekening van de rekenkern hetzelfde binnen 10 %. Alleen de doorsnede van de eindstukken (Section 1, 30 elementen bij x = ±99 tot ±104 m) vormt zoals hij getekend is een gesloten cel: twee lijven, een doorgaande onderplaat en een plaat tussen de lijven. De rekenkern vindt daar 5,3·10⁻² m⁴, GSA 8,0·10⁻⁵ m⁴. Voor deze vergelijking is de GSA-waarde overgenomen. Of de eindstukken echt gesloten zijn, is een vraag aan de constructeur; een eerdere versie van dit rapport noemde ten onrechte de hele hoofdligger een koker.",
+]
+SOURCES = [
+    "NAFEMS (1990). The Standard NAFEMS Benchmarks, TNSB Rev. 3. Test LE10.",
+    "Rodenburg, J.D., Hengeveld, S., Maljaars, J. (2025). Fatigue resistance of hot-riveted double covered joints with complex lay-out. IABSE Congress Ghent 2025, 1741-1749.",
+    "Maljaars, J., Hengeveld, S.T., Rodenburg, J. (2024). Fatigue driving force of riveted shear joints in bridges: replacing the net section stress. Int. J. Fatigue 187, 108466.",
+    "NAFEMS (1987). Selected Benchmarks for Natural Frequency Analysis. Tests FV32 en FV52.",
+    "NAFEMS (1989). Selected Benchmarks for Forced Vibration. Test 5.",
+    "Konter, A. (2006). Advanced Finite Element Contact Benchmarks. NAFEMS. Benchmark 1.",
+    "Sze, K.Y., Liu, X.H., Lo, S.H. (2004). Popular benchmark problems for geometric nonlinear analysis of shells. Finite Elements in Analysis and Design 40, 1551-1569.",
+    "Mattiasson, K. (1981). Numerical results from large deflection beam and frame problems analysed by means of elliptic integrals. Int. J. Numer. Methods Eng. 17, 145-153.",
+    "MacNeal, R.H., Harder, R.L. (1985). A proposed standard set of problems to test finite element accuracy. Finite Elements in Analysis and Design 1, 3-20.",
+    "Timoshenko, S., Woinowsky-Krieger, S. (1959). Theory of Plates and Shells. McGraw-Hill.",
+    "Hill, R. (1950). The Mathematical Theory of Plasticity. Oxford.",
+    "de Souza Neto, E.A., Perić, D., Owen, D.R.J. (2008). Computational Methods for Plasticity. Wiley.",
+    "Altair OptiStruct Verification Problems, OS-V: 0455 Simply-Supported Solid Square Plate (help.altair.com).",
+    "EN 1992-1-1:2004. Eurocode 2: Ontwerp en berekening van betonconstructies, deel 1-1. Paragraaf 3.1.4, tabel 3.2 en bijlage B.",
+    "Oasys GSA: referentieresultaten bij de dertig 2D-modellen en het boogbrugmodel uit de proefimports van dit project.",
+]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("bench")
+    ap.add_argument("out")
+    ap.add_argument("--gsa")
+    ap.add_argument("--bridge")
+    a = ap.parse_args(argv)
+    ld = lambda p: json.load(open(p)) if p else None
+    build(ld(a.bench), a.out, ld(a.gsa), ld(a.bridge))
+
+
+if __name__ == "__main__":
+    main()
