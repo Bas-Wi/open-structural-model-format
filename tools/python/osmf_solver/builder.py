@@ -122,7 +122,7 @@ class Builder:
 
     def contact(self, slave, master, friction=0.0, name="contact", slave_side=None, master_side=None, **keys):
         """Analysis Contact [K17]: the nodes of the slave elements against the faces of the master elements."""
-        sl, ma = {"elements": list(slave)}, {"elements": list(master)}
+        sl, ma = (dict(v) if isinstance(v, dict) else {"elements": list(v)} for v in (slave, master))
         if slave_side:
             sl["side"] = slave_side
         if master_side:

@@ -42,6 +42,29 @@
       },
       "stiffness": 50000000000.0,
       "sliding": "small"
+    },
+    {
+      "id": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e03",
+      "type": "Contact",
+      "number": 603,
+      "name": "Edge of the cantilever slab against the tunnel wall, pairing follows the sliding",
+      "group": "G2",
+      "slave": {
+        "edges": [
+          {
+            "shell": "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c03",
+            "edge": 2
+          }
+        ],
+        "width": 0.25
+      },
+      "master": {
+        "members": [
+          "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c02"
+        ]
+      },
+      "friction": 0.5,
+      "sliding": "finite"
     }
   ]
 }

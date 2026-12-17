@@ -171,6 +171,27 @@ the rotations of the nodes take part in the slip of the surface. The pairing doe
 (`fn ft1 ft2 pressure opening`). Friction makes a `linear_static` Case iterate with a line search; a load history
 needs `sequence`.
 
+Finite sliding (`sliding` `finite`, K18): the pairing is made again on the deformed geometry at the start of every
+iteration (the first 25 of a `linear_static` Case, the first 15 of a load step), and the contact law is linear around
+the latest pairing. A node that was in contact stays connected for one iteration after its pairing moved, so that a
+body held only by contact keeps its support; the next pairing lets it go if it pulls. A point that slid at the end of a step starts the next step with the sliding tangent, and when the first solve was made
+with the tangent of sticking before there was pressure, the pairing waits one iteration. A long
+slide without friction can be one `linear_static` Case; with friction it is a history: `nonlinear_static` with load
+steps of about half an element; the convergence is then slow (the solver cuts steps: the benchmark of 18 steps
+takes almost five minutes). Limits: no geometric stiffness of the contact itself, and the test that a Solid face
+looks at the master uses the undeformed normal of the slave (moderate rotations).
+
+Self contact (K18): slave and master with the same elements. Every node of the surface is tested against the faces
+of that surface, except its own faces and their neighbours. Contact that arises only after deformation needs
+`finite`; that combination is implemented but has no benchmark yet.
+
+Lines (K18): Beams (`members`, or beam elements in `elements`) and Shell edges (`edges`, or `nodes`) with `offset`
+and `width`. A line against a surface: the nodes of the line are slave nodes with the tributary length times `width`
+as area, at `offset` from the axis; a surface named as slave against a line is turned round. Line against line:
+one contact point where two segments cross (between the closest points, with both offsets), and node on segment
+where the lines run along each other (within 20 degrees). Line against line is small sliding, edges are straight,
+and the rotation of a Beam does not move its contact line.
+
 `Builder.member_contact` writes a Contact of the Structural Model and `Builder.contact` an Analysis Contact, for a
 mesh without Structural Model. The older extension form (`contacts` in `osmf_solver` on the Analysis Model) is still
 read.

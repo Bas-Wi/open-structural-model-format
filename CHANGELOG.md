@@ -31,6 +31,11 @@ Combinations and Envelopes).
   `contact_force`. New document `specification/contact.md` and schema
   `contact.schema.json`.
 
+- Contact [K18]: a Contact Surface may hold Beams (`members`) and Shell
+  edges (`edges`) as lines, with `offset` and `width`; `slave` and `master`
+  may be the same surface (self contact); `sliding` `finite` is defined. An
+  Analysis Contact Surface has `nodes` for a line of analysis nodes.
+
 - Influence and traffic (#36): Analysis Types `influence` (unit load on a Load
   Plane at points, along a line or on a grid; results with a load-point axis)
   and `traffic` (most unfavourable placement of a Traffic Load Model, stored as

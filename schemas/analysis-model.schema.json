@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/analysis-model.schema.json",
   "title": "OSMF Analysis Model",
-  "description": "One Analysis Model file (analysis/<UUID>.json). See specification/analysis-model.md. Nodes and elements are tables (§1.1). Unit vectors, property types, State activity and references are checked by validators.",
+  "description": "One Analysis Model file (analysis/<UUID>.json). See specification/analysis-model.md. Nodes and elements are tables (\u00a71.1). Unit vectors, property types, State activity and references are checked by validators.",
   "type": "object",
   "properties": {
     "analysis_model": {
@@ -1432,12 +1432,38 @@
             "top",
             "bottom"
           ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "core.schema.json#/$defs/Uuid"
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "offset": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
-      "required": [
-        "elements"
-      ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "elements"
+          ]
+        },
+        {
+          "required": [
+            "nodes"
+          ]
+        }
+      ]
     },
     "AnalysisContact": {
       "allOf": [

@@ -222,7 +222,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         if cab:
             q["cable_geometry"] = dict(rows=[c[0] for c in cab], values=np.array([c[1:] for c in cab]), location_type="element_centroid", coordinate_system="element_deformed",
                                        components="sag length", units="m m")
-    cont = getattr(sys, "contacts", [])
+    cont = [s for s in getattr(sys, "contacts", []) if s.paired]
     if cont:
         # per slave node of a surface contact: normal force (compression positive), friction, pressure and opening
         v = np.zeros((len(cont), 5))

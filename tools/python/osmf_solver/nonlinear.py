@@ -224,9 +224,11 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     sys.K_linear()          # sets k_fixed
     sol = NLSolution(sys, factors)
     f0 = dict(start.factors) if start is not None else {}
+    from . import contact
     if start is None:
         for sp in sys.springs:
             sp.slip = np.zeros(2)
+        contact.reset(sys)
     has_cable = any(b.cable for b in sys.beams)
     friction = any(sp.mu is not None for sp in sys.springs)
     for b in sys.beams:
@@ -275,6 +277,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             # a slack cable without weight has no stiffness: under load control its weight and loads are at the
             # value of the end of the step from the first iteration on
             cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
+            contact.update(sys, u, it)            # finite sliding: the pairing follows the deformation
             fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
             r = P0 + lam * P1 - fint
             ref = max(np.linalg.norm(fint), np.linalg.norm(P0 + lam * P1), 1e-3 * model.fscale, 1e-30)
@@ -356,6 +359,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         if abs(lam - 1.0) < 1e-9:
             lam = 1.0
         model.commit()
+        contact.committed(sys, u)
         du_prev = Du
         lam_max = max(lam_max, lam)
         sol.u, sol.Rn, sol.load_factor, sol.max_load_factor, sol.steps = u, Rn, lam, lam_max, step

@@ -107,6 +107,21 @@ EXAMPLES = [
     (surface.contact_region, "Contact op een deel van een vlak: plaat op een blok",
      "De plaat is een Shell en het blok een Solid in het constructiemodel. Het Contact noemt van de plaat een gebied (region: een gesloten keten van vier knopen, een strook van 0,3 m) en van het blok het bovenvlak (faces: [2]). Zo leg je een contact op een vlak van de geometrie vast. De belasting staat alleen op de strook.",
      "In contact_force staan alleen knopen binnen de strook, vijftien stuks; de som van de normaalkrachten is de belasting van 36 kN."),
+    (surface.sliding_block, "Grote verschuiving: een blok over een strook geschoven",
+     "Het blok ligt op een vrij opgelegde strook en wordt 0,45 m verschoven, negen elementlengtes. Het Analysis Contact heeft sliding: finite, zodat de koppeling tussen blokknopen en strookvlakken met het blok meegaat. De verschuiving is een opgelegde verplaatsing van de knopen midden boven op het blok.",
+     "De resultante van contact_force ligt onder het midden van het verschoven blok (x = 0,75 m) en de doorbuiging van de strook volgt de liggertheorie voor de last op de nieuwe plaats."),
+    (surface.self_contact, "Zelfcontact: een gevouwen strook die op zichzelf sluit",
+     "Eén strook met twee benen en een lijf. Het contact noemt dezelfde elementen als slave en als master. Het bovenste been wordt belast en komt na 4 mm op het onderste te liggen.",
+     "De contactkracht en de doorbuiging van beide benen volgens de liggertheorie."),
+    (surface.beam_on_plate_members, "Contact van een staaf op een plaat",
+     "Een Beam en een Shell in het constructiemodel met een Contact ertussen. Bij de Beam staan offset (de halve hoogte: de afstand van de as tot de onderkant) en width (de breedte van de contactstrook).",
+     "De contactkracht aan het uiteinde en de doorbuiging van staaf en plaat volgens de liggertheorie."),
+    (surface.crossing_beams, "Contact van twee kruisende staven",
+     "Twee vrij opgelegde staven kruisen elkaar met 2 mm ruimte; de assen liggen een staafhoogte plus de ruimte uit elkaar en beide vlakken hebben offset een halve hoogte. De bovenste wordt in het midden belast.",
+     "Eén contactpunt op de kruising; de contactkracht en de doorbuigingen volgens de liggertheorie."),
+    (surface.edge_on_plate_members, "Contact van een plaatrand op een plaat",
+     "Een strook op zijn kant boven een plaat. Het Contact noemt rand 1 van de Shell (edges) als slave en de plaat als master.",
+     "De contactkracht en de doorbuigingen volgens de liggertheorie, met afschuifvervorming van de strook."),
 ]
 
 
