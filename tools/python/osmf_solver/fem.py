@@ -310,6 +310,17 @@ class SpringEl:
             self.Bm = np.hstack([-R6, R6])
         self.nonlinear = any(is_nonlinear(b) for b in self.beh)
         self.ground_shift = {}     # loadcase -> imposed ground displacement (local)
+        # Coulomb friction (extension osmf_solver.friction = {mu}): x is the normal, y and z slide when their
+        # force exceeds mu times the compression in x
+        ext = ((row.get("extensions") or {}).get("osmf_solver") or {}) if "dofs" in row else \
+            ((pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {})
+        fr = ext.get("friction")
+        self.mu = float(fr["mu"]) if fr else None
+        self.slip = np.zeros(2)
+        self.slip_trial = np.zeros(2)
+        self.sliding = False
+        if self.mu is not None:
+            self.nonlinear = True
 
     def deformation(self, u, shift=None):
         d = self.Bm @ u[self.dofs]
@@ -325,6 +336,38 @@ class SpringEl:
 
     def Ke(self, kt):
         return self.Bm.T @ (kt[:, None] * self.Bm)
+
+    def friction_state(self, d, k_fixed):
+        """Force and local tangent (6 x 6) with Coulomb friction between the normal x and the tangents y, z."""
+        f, kt = self.state(d, k_fixed)
+        K = np.diag(kt)
+        k = kt[1:3].copy()
+        _, k0 = self.state(np.zeros(6), k_fixed)
+        k = np.where(k > 0, k, k0[1:3])
+        N = max(0.0, -f[0])
+        self.sliding = False
+        if not np.all(k > 0):
+            return f, K
+        trial = k * (d[1:3] - self.slip)
+        nt = float(np.hypot(*trial))
+        lim = self.mu * N
+        if nt <= lim or nt == 0.0:
+            f[1:3] = trial
+            K[1, 1], K[2, 2] = k
+            self.slip_trial = self.slip.copy()
+        else:
+            n = trial / nt
+            f[1:3] = lim * n
+            self.slip_trial = d[1:3] - f[1:3] / k
+            # a small part of the stick stiffness stays in the tangent, so that a body that only slides is not singular
+            K[1:3, 1:3] = (lim / nt) * (np.eye(2) - np.outer(n, n)) * k[None, :] + 1.0e-6 * np.diag(k)
+            if N > 0:
+                K[1:3, 0] = -self.mu * kt[0] * n          # more compression, more friction
+            self.sliding = True
+        return f, K
+
+    def commit(self):
+        self.slip = self.slip_trial.copy()
 
 
 class System:

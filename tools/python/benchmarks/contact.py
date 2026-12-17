@@ -232,4 +232,78 @@ def stacked_blocks():
             result("Stacked blocks with a contact interface", "uz at the top", r.u(up.node(0, 0, 2))[2], -p * 2 / E, "m", src, tol=1e-4)]
 
 
-BENCHMARKS = [cantilever_gap, beam_liftoff, footing_liftoff, stacked_blocks, hertz]
+
+
+
+FRICTION = lambda mu: {"extensions": {"osmf_solver": {"friction": {"mu": mu}}}}
+
+
+def friction_block():
+    """A block pressed on a plane and pushed sideways against a soft spring: sticks below mu N, slides above."""
+    mu, N, kn, kt, kr = 0.3, 1000.0, 1.0e9, 1.0e8, 1.0e5
+    out = []
+    name = "Block on a plane with Coulomb friction (mu = 0.3, N = 1 kN)"
+    for T in (200.0, 500.0):
+        B = Builder(f"contact-friction-block-{int(T)}", global_restraints={k: "fixed" for k in ("y", "xx", "yy", "zz")})
+        g = B.node(0, 0, 0, support=["x", "y", "z"])
+        n = B.node(0, 0, 0)
+        w = B.node(1, 0, 0, support=["x", "y", "z"])
+        c = B.element("spring2", [g, n], x_axis=[0.0, 0.0, 1.0], y_axis=[1.0, 0.0, 0.0],
+                      dofs={"x": {"behaviour": "compression_only", "k": kn}, "y": {"behaviour": "linear", "k": kt}, "z": {"behaviour": "linear", "k": kt}}, **FRICTION(mu))
+        r = B.element("spring2", [n, w], x_axis=[1.0, 0.0, 0.0], y_axis=[0.0, 1.0, 0.0], dofs={"x": {"behaviour": "linear", "k": kr}})
+        lc = B.loadcase("F")
+        B.load("NodeLoad", lc, node=n, coordinate_system="global", values={"fz": -N, "fx": T})
+        B.task("linear_static", [B.case("F", {lc: 1.0})])
+        run = Run(B)
+        q = run.case().quantities["spring_force"]
+        fc = q["values"][q["rows"].index(c)]
+        fr = q["values"][q["rows"].index(r)]
+        stick = T <= mu * N
+        fric = T * kt / (kt + kr) if stick else mu * N
+        out.append(result(name, f"friction force at T = {T:.0f} N ({'sticks' if stick else 'slides'})", abs(fc[1]), fric, "N", "Coulomb", tol=1e-6))
+        out.append(result(name, f"force in the retaining spring at T = {T:.0f} N", abs(fr[0]), T - fric, "N", "equilibrium", tol=1e-6))
+        out.append(result(name, f"displacement at T = {T:.0f} N", run.u(n)[0], (T - fric) / kr, "m", "equilibrium", tol=1e-6))
+    return out
+
+
+def friction_bar(ne=200):
+    """A bar pressed on a plane and pulled at its end: slip over a part of the length, then unloaded (a load history)."""
+    L, EA, p, mu, F = 2.0, 2.0e8, 5.0e4, 0.3, 1.2e4
+    a = F / (mu * p)                                        # slip length 0.8 m
+    B = Builder("contact-friction-bar", global_restraints={k: "fixed" for k in ("y", "xx", "yy", "zz")})
+    Emod = 2.0e11
+    A = EA / Emod
+    prop = _beam(B, E=Emod, I=1.0e-6, A=A)
+    h = L / ne
+    nodes = [B.node(i * h, 0, 0) for i in range(ne + 1)]
+    for i in range(ne):
+        B.element("beam2", [nodes[i], nodes[i + 1]], prop)
+    press, pull = B.loadcase("press"), B.loadcase("pull")
+    springs = []
+    for i, n in enumerate(nodes):
+        g = B.node(i * h, 0, 0, support=["x", "y", "z"])
+        wgt = 0.5 if i in (0, ne) else 1.0
+        springs.append(B.element("spring2", [g, n], x_axis=[0.0, 0.0, 1.0], y_axis=[1.0, 0.0, 0.0],
+                                 dofs={"x": {"behaviour": "compression_only", "k": 1.0e10 * wgt}, "y": {"behaviour": "linear", "k": 1.0e11 * wgt},
+                                       "z": {"behaviour": "linear", "k": 1.0e11 * wgt}}, **FRICTION(mu)))
+        B.load("NodeLoad", press, node=n, coordinate_system="global", values={"fz": -p * h * wgt})
+    B.load("NodeLoad", pull, node=nodes[-1], coordinate_system="global", values={"fx": F})
+    B.task("nonlinear_static", [B.case("pressed", {press: 1.0}), B.case("pulled", {press: 1.0, pull: 1.0}), B.case("released", {press: 1.0})],
+           load_steps=4, solver={"sequence": True})
+    run = Run(B)
+    name = f"Bar on a plane with friction, pulled and released ({ne} elements)"
+    src = "shear lag with Coulomb friction: slip length F / (mu p), end displacement F^2 / (2 EA mu p)"
+    u1, u2 = run.u(nodes[-1], 1)[0], run.u(nodes[-1], 2)[0]
+    q = run.case(1).quantities["spring_force"]
+    fy = np.array([abs(q["values"][q["rows"].index(s)][1]) for s in springs])
+    lim = mu * p * h * np.array([0.5 if i in (0, ne) else 1.0 for i in range(ne + 1)])
+    slipping = (fy > 0.999 * lim).sum() * h
+    ok = all(c.attrs.get("completion") == "complete" for c in run.cases)
+    return [result(name, "end displacement under the pull", u1, F ** 2 / (2 * EA * mu * p), "m", src, tol=0.01),
+            result(name, "slip length under the pull", slipping, a, "m", src, tol=0.02),
+            result(name, "sum of the friction forces", fy.sum(), F, "N", "equilibrium", tol=1e-6),
+            result(name, "end displacement left after release", u2, F ** 2 / (4 * EA * mu * p), "m", "reversed slip over half the length", tol=0.01),
+            result(name, "all steps converged", 1.0 if ok else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
+
+
+BENCHMARKS = [cantilever_gap, beam_liftoff, footing_liftoff, stacked_blocks, hertz, friction_block, friction_bar]

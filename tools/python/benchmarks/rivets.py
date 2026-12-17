@@ -324,4 +324,217 @@ def riveted_web():
             result(name, "outer rivet / mean of the first row", first[0] / first.mean(), 1.0, "-", PAPER + ", figure 15", tol=0.10)]
 
 
-BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web]
+def riveted_joint_solid():
+    """The web splice of detail 1 with solids: rivets clamped by cooling, friction between all bodies, loaded and unloaded."""
+    return _solid_joint()[0]
+
+
+BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web, riveted_joint_solid]
+
+
+# ---------------------------------------------------------------- solid model with clamping and friction
+
+class _Part:
+    """hex8 / wedge6 mesh of one body; nodes are merged by position within the body."""
+
+    def __init__(self, B, prop):
+        self.B, self.prop, self.N, self.E = B, prop, {}, []
+
+    def node(self, x, y, z):
+        key = (round(x * 1e7), round(y * 1e7), round(z * 1e7))
+        if key not in self.N:
+            self.N[key] = self.B.node(x, y, z)
+        return self.N[key]
+
+    def has(self, x, y, z):
+        return (round(x * 1e7), round(y * 1e7), round(z * 1e7)) in self.N
+
+    def extrude(self, quads, zs):
+        """quads: lists of four (x, y) counter-clockwise (three for a wedge); zs: the z lattice."""
+        for q in quads:
+            for k in range(len(zs) - 1):
+                nodes = [self.node(x, y, zs[k]) for x, y in q] + [self.node(x, y, zs[k + 1]) for x, y in q]
+                self.E.append(self.B.element("hex8" if len(q) == 4 else "wedge6", nodes, self.prop))
+
+
+def _cell(xc, cx, w, r, m, s):
+    """Lattice points P[a][b] of half an O-grid around a hole at (xc, 0) in the rectangle xc +- cx, 0..w."""
+    nth = 4 * m
+    th = np.pi * np.arange(nth + 1) / nth
+
+    def outer(b):
+        if b <= m:
+            return cx, w * b / m
+        if b <= 3 * m:
+            return cx - 2 * cx * (b - m) / (2 * m), w
+        return -cx, w * (1 - (b - 3 * m) / m)
+    P = []
+    for a in range(len(s)):
+        row = []
+        for b in range(nth + 1):
+            xo, yo = outer(b)
+            xi, yi = r * math.cos(th[b]), r * math.sin(th[b])
+            row.append((xc + xi + s[a] * (xo - xi), yi + s[a] * (yo - yi)))
+        P.append(row)
+    return P, th
+
+
+def _quads(P, a0, a1):
+    return [[P[a][b], P[a + 1][b], P[a + 1][b + 1], P[a][b + 1]] for a in range(a0, a1) for b in range(len(P[0]) - 1)]
+
+
+def _grid_quads(xs, ys):
+    return [[(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])] for i in range(len(xs) - 1) for j in range(len(ys) - 1)]
+
+
+def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False):
+    """One column of the web splice of detail 1: half the width of a rivet pitch, half the ply thickness, one strap.
+
+    Bodies touch through node-to-node springs with Coulomb friction; the rivets are cooled by dT to clamp the plates.
+    """
+    d = DETAILS["detail 1 web"]
+    r, w, tp, ts = d["r"] * 1e-3, d["w"] * 1e-3, d["tp"] * 1e-3, d["ts"] * 1e-3
+    rows, cx, x_strap, x_ply = [0.040, 0.130], 0.040, 0.170, 0.300
+    hh, mu_plate, mu_rivet = 0.6 * 2 * r * 0.5, 0.05, 0.3
+    B = Builder(name, global_restraints={k: "fixed" for k in ("xx", "yy", "zz")})
+    mat = B.material(E, NU, alpha=1.2e-5, name="Steel")
+    prop = B.solid_property(mat)
+    s = _graded(nr, 5.0)
+    kh = max(1, int(np.searchsorted(s, 0.6 * r / (cx - r))))            # rings under the rivet head
+    zp = np.linspace(0.0, tp / 2, 3)
+    zs = tp / 2 + np.linspace(0.0, ts, 5)
+    zh = zs[-1] + np.linspace(0.0, hh, 3)
+    ys = w * np.arange(m + 1) / m
+    ply, strap = _Part(B, prop), _Part(B, prop)
+    rivets, cells = [], []
+    for xc in rows:
+        P, th = _cell(xc, cx, w, r, m, s)
+        cells.append((P, th))
+        ply.extrude(_quads(P, 0, nr), zp)
+        strap.extrude(_quads(P, 0, nr), zs)
+        rv = _Part(B, prop)
+        rad = r * np.array([0.0, 0.35, 0.7, 1.0])
+        ring = lambda q, b: (xc + rad[q] * math.cos(th[b]), rad[q] * math.sin(th[b]))
+        core = [[ring(0, 0), ring(1, b), ring(1, b + 1)] for b in range(len(th) - 1)]
+        shaft = [[ring(q, b), ring(q + 1, b), ring(q + 1, b + 1), ring(q, b + 1)] for q in (1, 2) for b in range(len(th) - 1)]
+        zall = np.concatenate([zp, zs[1:], zh[1:]])
+        rv.extrude(core + shaft, zall)
+        rv.extrude(_quads(P, 0, kh), zh)
+        rivets.append(rv)
+    fill = _grid_quads([rows[0] + cx, rows[1] - cx], ys)
+    ply.extrude(fill, zp)
+    strap.extrude(fill, zs)
+    xe = x_strap + (x_ply - x_strap) * _graded(8, 3.0)
+    ply.extrude(_grid_quads(xe, ys), zp)
+    # supports: symmetry planes
+    key = lambda v: round(v * 1e7)
+    for part in [ply, strap] + rivets:
+        for (kx, ky, kz), n in part.N.items():
+            sup = []
+            if ky == 0 or (ky == key(w) and part in (ply, strap)):
+                sup.append("y")
+            if kz == 0:
+                sup.append("z")
+            if part is strap and kx == 0:
+                sup.append("x")
+            if sup:
+                B.support(n, sup)
+    # tributary areas of the faces in contact
+    def trib(quads):
+        A = {}
+        for q in quads:
+            x = np.array(q)
+            c2 = lambda u, v: u[0] * v[1] - u[1] * v[0]
+            a = 0.5 * abs(c2(x[2] - x[0], x[3] - x[1])) if len(q) == 4 else 0.5 * abs(c2(x[1] - x[0], x[2] - x[0]))
+            for p in q:
+                kk = (key(p[0]), key(p[1]))
+                A[kk] = A.get(kk, 0.0) + a / len(q)
+        return A
+    kn, kt = 4.0e14, 1.0e14                                   # contact stiffness per area [N/m3]
+    springs = dict(plates=[], head=[], hole_ply=[], hole_strap=[])
+
+    def contact(group, n1, n2, normal, tangent, area, mu):
+        beh = {"x": {"behaviour": "compression_only", "k": kn * area}, "y": {"behaviour": "linear", "k": kt * area}, "z": {"behaviour": "linear", "k": kt * area}}
+        springs[group].append(B.element("spring2", [n1, n2], x_axis=list(normal), y_axis=list(tangent), dofs=beh,
+                                        extensions={"osmf_solver": {"friction": {"mu": mu}}}))
+    plane = []
+    for P, th in cells:
+        plane += _quads(P, 0, nr)
+    plane += fill
+    zi = zp[-1]
+    for (kx, ky), a in trib(plane).items():
+        x, y = kx * 1e-7, ky * 1e-7
+        contact("plates", ply.node(x, y, zi), strap.node(x, y, zi), (0, 0, 1), (1, 0, 0), a, mu_plate)
+    for (P, th), rv in zip(cells, rivets):
+        for (kx, ky), a in trib(_quads(P, 0, kh)).items():
+            x, y = kx * 1e-7, ky * 1e-7
+            contact("head", strap.node(x, y, zs[-1]), rv.node(x, y, zs[-1]), (0, 0, 1), (1, 0, 0), a, mu_rivet)
+        dth = th[1] - th[0]
+        for part, zz, group in ((ply, zp, "hole_ply"), (strap, zs, "hole_strap")):
+            for b, ang in enumerate(th):
+                c, sn = math.cos(ang), math.sin(ang)
+                x, y = P[0][b]
+                for k, z in enumerate(zz):
+                    hz = (zz[min(k + 1, len(zz) - 1)] - zz[max(k - 1, 0)]) / 2
+                    a = r * dth * (0.5 if b in (0, len(th) - 1) else 1.0) * hz
+                    contact(group, rv.node(x, y, z), part.node(x, y, z), (c, sn, 0), (-sn, c, 0), a, mu_rivet)
+    cool, load = B.loadcase("cool"), B.loadcase("pull")
+    eids = set(e for rv in rivets for e in rv.E)
+    for e in eids:
+        B.load("SolidThermalLoad", cool, solid=e, values={"dt": dT})
+    for j, y in enumerate(ys):
+        for k, z in enumerate(zp):
+            wy = (ys[min(j + 1, m)] - ys[max(j - 1, 0)]) / 2
+            wz = (zp[min(k + 1, 2)] - zp[max(k - 1, 0)]) / 2
+            B.load("NodeLoad", load, node=ply.node(x_ply, y, z), coordinate_system="global", values={"fx": sigma * wy * wz})
+    cases = [B.case("clamped", {cool: 1.0})]
+    if not clamp_only:
+        cases += [B.case("maximum load", {cool: 1.0, load: 1.0}), B.case("minimum load", {cool: 1.0})]
+    B.task("nonlinear_static", cases, load_steps=2, solver={"sequence": True})
+    return B, dict(ply=ply, strap=strap, rivets=rivets, cells=cells, springs=springs, r=r, w=w, tp=tp, zp=zp, rows=rows, sigma=sigma)
+
+
+def _spring_x(run, ids, n=0):
+    q = run.case(n).quantities["spring_force"]
+    return np.array([q["values"][q["rows"].index(s)][0] for s in ids])
+
+
+def _solid_joint(m=6, nr=6):
+    """The web splice of detail 1 with solids: rivets clamped by cooling, friction between all bodies, loaded and unloaded."""
+    d = DETAILS["detail 1 web"]
+    target = 94.0e6 * math.pi * (d["r"] * 1e-3) ** 2 / 2          # clamping force of half a rivet
+    dT0 = -100.0
+    B, M = _joint("rivet-solid-clamp", dT0, clamp_only=True, m=m, nr=nr)
+    run = Run(B)
+    n0 = -_spring_x(run, M["springs"]["head"]).sum() / 2             # mean of the two rivets
+    dT = dT0 * target / n0
+    B, M = _joint("rivet-solid-detail-1-web", dT, m=m, nr=nr)
+    run = Run(B)
+    name = "Riveted web splice with solids, clamping and friction (detail 1, web)"
+    nh = len(M["springs"]["head"]) // 2
+    clamp = -_spring_x(run, M["springs"]["head"][nh:], 0).sum()
+    # hoop stress: largest principal stress at the edge of the hole of the first row, in the ply
+    P, th = M["cells"][1]
+    ply = M["ply"]
+    edge = {ply.node(x, y, z): (b, z) for b, (x, y) in enumerate(P[0]) for z in M["zp"]}
+
+    def s1(n):
+        q = run.case(n).quantities["solid_stress"]
+        i1 = q["components"].split().index("s1")
+        val = {}
+        for row, eid in enumerate(q["rows"]):
+            nodes = run.am.elements[run.am.element_index[eid]]["nodes"]
+            for local, nd in enumerate(nodes):
+                if nd in edge:
+                    val.setdefault(nd, []).append(q["values"][row][local][i1])
+        return {nd: float(np.mean(v)) for nd, v in val.items()}
+    smax, smin = s1(1), s1(2)
+    hot = max(smax, key=smax.get)
+    rng = smax[hot] - smin[hot]
+    F = M["sigma"] * M["w"] * M["tp"] / 2
+    done = all(c.attrs.get("completion") == "complete" for c in run.cases)
+    return [result(name, "clamping stress in the rivet after cooling", clamp / (math.pi * M["r"] ** 2 / 2), 94.0e6, "Pa", PAPER + ", section 4.1", tol=0.03),
+            result(name, "hoop stress range at the hole of the first row, R = 0", rng, 1058.0e6, "Pa", PAPER + ", table 6 (FE of the whole web with the flange; this model is one rivet column)", tol=0.25),
+            result(name, "the same against the analytical model of the paper", rng, 924.0e6, "Pa", PAPER + ", table 6", tol=0.12),
+            result(name, "angle of the governing point from the load direction", math.degrees(th[edge[hot][0]]), 90.0, "deg", PAPER + ": close to or in the net section", tol=0.20),
+            result(name, "all steps converged", 1.0 if done else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)], dict(run=run, M=M, hot=hot, smax=smax, smin=smin, F=F)

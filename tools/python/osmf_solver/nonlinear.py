@@ -12,8 +12,13 @@ from __future__ import annotations
 import numpy as np
 import scipy.sparse.linalg as spla
 
+import os
+
 from . import analysis
 from .corot import Corot, expm, logm
+
+
+DEBUG = bool(os.environ.get("OSMF_DEBUG"))
 
 
 class NLSolution:
@@ -117,8 +122,18 @@ class Model:
         for c in sys.continua:
             if c.kind == "solid":
                 pl = c.plastic if self.material else None
-                fe, Ke, new = c.nl_state(ut[c.nodes], factors, self.geometric, pl, self.hist[id(c)], tangent)
-                self.trial[id(c)] = new
+                if not self.geometric and not pl and sol is None:
+                    # linear element: its stiffness and the forces of its imposed strains, as in the linear solver
+                    Ke = getattr(c, "_Ke_lin", None)
+                    if Ke is None:
+                        Ke = c._Ke_lin = c.Ke()
+                    fe = Ke @ u[c.dofs]
+                    for lc, fac in factors.items():
+                        if lc in c.feq_strain:
+                            fe = fe - fac * c.feq_strain[lc]
+                else:
+                    fe, Ke, new = c.nl_state(ut[c.nodes], factors, self.geometric, pl, self.hist[id(c)], tangent)
+                    self.trial[id(c)] = new
             elif self.material and c.plastic:
                 box = {}
 
@@ -172,6 +187,9 @@ class Model:
         return fe, Ke
 
     def commit(self):
+        for sp in self.sys.springs:
+            if sp.mu is not None:
+                sp.commit()
         for k, new in self.trial.items():
             self.hist[k] = dict(ep=new["ep"], peeq=new["peeq"], a=new["a"])
 
@@ -192,28 +210,38 @@ def _apply(u, Rn, du):
 
 
 def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
-                    control=None, on_step=None):
+                    control=None, on_step=None, start=None):
     """Follows the equilibrium path from lambda = 0 to 1.
 
     path     None or a Path Following object {method, node, dof, target, max_steps}
     control  DOF index of the control DOF (for displacement control and for the stored path)
     on_step  called as on_step(sol) after every converged step
+    start    the solution of an earlier call: the path then runs from its loads and state to `factors`
+             (a load history; lambda is the fraction of this part)
     """
     method = (path or {}).get("method", "load")
-    model = Model(sys, geometric, material)
+    model = start.model if start is not None else Model(sys, geometric, material)
     sys.K_linear()          # sets k_fixed
     sol = NLSolution(sys, factors)
+    f0 = dict(start.factors) if start is not None else {}
+    if start is None:
+        for sp in sys.springs:
+            sp.slip = np.zeros(2)
     has_cable = any(b.cable for b in sys.beams)
+    friction = any(sp.mu is not None for sp in sys.springs)
     for b in sys.beams:
         if b.cable:
             b.cable["t0"] = None
     sol.geometric = geometric
-    P1 = sys.load_vector(factors, strain=False, cables=False)
-    up1 = sys.prescribed_vector(factors)
+    P0 = sys.load_vector(f0, strain=False, cables=False) if f0 else 0.0
+    P1 = sys.load_vector(factors, strain=False, cables=False) - P0
+    up1 = sys.prescribed_vector(factors) - (sys.prescribed_vector(f0) if f0 else 0.0)
     T = sys.T
     tmask = np.zeros(sys.ndof, bool)
     for k in range(3):
         tmask[k::6] = True
+    if start is not None:
+        sol.u, sol.Rn = start.u.copy(), start.Rn.copy()
     u, Rn, lam = sol.u, sol.Rn, 0.0
     if control is not None:
         sol.path.append((0.0, 0.0))
@@ -228,7 +256,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     finishing = False         # last step under load control to lambda = 1
 
     def scaled(l):
-        return {lc: f * l for lc, f in factors.items()}
+        if not f0:
+            return {lc: f * l for lc, f in factors.items()}
+        return {lc: f0.get(lc, 0.0) + l * (factors.get(lc, 0.0) - f0.get(lc, 0.0)) for lc in set(f0) | set(factors)}
 
     def solver(K):
         Kr, dead = analysis._stabilise((T.T @ K @ T).tocsc())
@@ -246,9 +276,11 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             # value of the end of the step from the first iteration on
             cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
             fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
-            r = lam * P1 - fint
-            ref = max(np.linalg.norm(fint), abs(lam) * np.linalg.norm(P1), 1e-3 * model.fscale, 1e-30)
+            r = P0 + lam * P1 - fint
+            ref = max(np.linalg.norm(fint), np.linalg.norm(P0 + lam * P1), 1e-3 * model.fscale, 1e-30)
             rn = np.linalg.norm(T.T @ r)
+            if DEBUG:
+                print(f"step {step} it {it} lam {lam:.4f} residual {rn / ref:.3e}", flush=True)
             if it > 1 and rn <= tol * ref and dnorm <= 1e-6 * max(np.linalg.norm(u[tmask]), 1e-30) + 1e-14:
                 converged = True
                 break
@@ -278,6 +310,19 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             du = du1 + dlam * du2
             if not np.all(np.isfinite(du)):
                 break
+            if friction and mode == "load" and it > 1:
+                # contact with friction: shorten the step while the residual does not go down
+                alpha, best = 1.0, None
+                for _ in range(5):
+                    ut_, Rn_ = _apply(u, Rn, alpha * du)
+                    f_, _, _ = model.evaluate(ut_, Rn_, scaled(lam + dlam), tangent=False)
+                    rn_ = np.linalg.norm(T.T @ (P0 + (lam + dlam) * P1 - f_))
+                    if best is None or rn_ < best[0]:
+                        best = (rn_, alpha)
+                    if rn_ < rn:
+                        break
+                    alpha *= 0.5
+                du = best[1] * du
             dnorm = np.linalg.norm(du[tmask])
             u, Rn = _apply(u, Rn, du)
             Du += du
@@ -334,7 +379,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     # final state: residual for the reactions and the element results
     lam = sol.load_factor
     fint, _, _ = model.evaluate(sol.u, sol.Rn, scaled(lam), tangent=False, sol=sol)
-    sol.residual = fint - lam * P1
+    sol.residual = fint - (P0 + lam * P1)
     sol.model = model
     sol.factors = scaled(lam)
     return sol

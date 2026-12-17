@@ -98,6 +98,8 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
 | Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
+| Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
+| Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
@@ -144,8 +146,8 @@ without imperfections and in its base state.
 
 `benchmarks/rivets.py` holds the models of Rodenburg, Hengeveld and Maljaars (IABSE Ghent 2025) that the solver can make:
 the rivet rows as a system of springs, a strip with an open hole, a hole loaded by a pin through compression-only springs
-along the radius, and a web splice as two membranes with the rivets as springs. The solid models of the paper with friction
-between the plates and pretensioned rivets need surface contact with friction, which is not there yet.
+along the radius, and a web splice as two membranes with the rivets as springs. `riveted_joint_solid` is the solid model of one rivet column with rivets clamped by cooling and friction between
+all bodies, loaded and unloaded as a load history. Contact is node to node, so for small slip and matching meshes.
 
 ## Combinations and Envelopes
 

@@ -89,6 +89,12 @@ EXAMPLES = [
     (rivets.riveted_web, "Lijfplaatstuik met klinknagels als veren (detail 1 uit de paper)",
      "De lijfplaat en de twee strips zijn membranen van quad8-schalen op hetzelfde net; tien veren in x en y verbinden ze op de plaats van de klinknagels. De strips lopen door over het symmetrievlak, de lijfplaat eindigt daar.",
      "De krachten per klinknagel (spring_force): de eerste rij draagt 58 % van de last, en binnen de rij verschillen de klinknagels enkele procenten."),
+    (contact.friction_bar, "Wrijving: staaf op een vlak, trekken en loslaten",
+     "Elke knoop van de staaf heeft een contactveer met de uitbreiding friction: x is de normaal, y en z glijden zodra hun kracht groter wordt dan mu maal de druk. De taak is nonlinear_static met de uitbreiding sequence: de drie gevallen (aandrukken, trekken, loslaten) zijn een lastgeschiedenis.",
+     "De sliplengte volgt uit welke veren op hun grens zitten (spring_force); na het loslaten blijft de helft van de eindverplaatsing over."),
+    (rivets.riveted_joint_solid, "Geklonken stuik als volumemodel: klemmen, belasten, ontlasten",
+     "Een achtste model van één kolom klinknagels: plaat, strip en twee klinknagels van hex8-elementen. Alle raakvlakken zijn contactveren met wrijving. Geval 1 koelt de klinknagels af (klemkracht), geval 2 zet de trek erop, geval 3 haalt hem weer weg; de taak rekent ze als lastgeschiedenis. Rekentijd ongeveer drie minuten.",
+     "De omtrekspanning is s1 in solid_stress aan de rand van het gat in de eerste rij; de variatie is het verschil tussen geval 2 en geval 3 in dezelfde knoop."),
 ]
 
 

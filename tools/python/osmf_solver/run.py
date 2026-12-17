@@ -172,7 +172,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for s in sys.springs:
             if s.ground:
                 shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
-                fl, _ = s.state(s.deformation(u, shift), sys.k_fixed)
+                fl, _ = (s.friction_state if s.mu is not None else s.state)(s.deformation(u, shift), sys.k_fixed)
                 r[s.nodes[0]] -= s.Bm.T @ fl
                 has[s.nodes[0]] = True
         idx = np.flatnonzero(has)
@@ -228,7 +228,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for k, s in enumerate(sys.springs):
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
             d[k] = s.deformation(u, shift)
-            f[k], _ = s.state(d[k], sys.k_fixed)
+            f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
         rows = [s.row["id"] for s in sys.springs]
         q["spring_force"] = dict(rows=rows, values=f, coordinate_system="element_local", location_type="element_centroid",
                                  components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
@@ -398,6 +398,7 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
             sys = System(tpkg, am, offsets=off, warn=w)
             consistent = ((t.get("extensions") or {}).get("osmf_solver") or {}).get("mass_formulation", "consistent") != "lumped"
             res = []
+            prev_sol = None
             for cid in t.get("cases", []):
                 case = cases[cid]
                 factors = {l["loadcase"]: l["factor"] for l in case["loads"]}
@@ -415,13 +416,17 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         or theory == "large_displacement") and theory != "second_order"
                     if kind == "nonlinear_static" and any(b.cable for b in sys.beams):
                         stepped = True      # a cable is an exact catenary in every nonlinear calculation [B28]
+                    sequence = kind == "nonlinear_static" and bool(ext.get("sequence"))
+                    stepped = stepped or sequence
                     if stepped:
                         from . import nonlinear
                         control = 6 * am.node_index[pf["node"]] + ["ux", "uy", "uz", "rx", "ry", "rz"].index(pf["dof"]) if pf.get("node") else None
                         conv = at.get("convergence") or {}
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
-                                                        control=control, tol=conv.get("tolerance", 1e-8))
+                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None)
+                        if sequence and sol.completion == "complete":
+                            prev_sol = sol
                         if sol.path:
                             cr.path = np.array(sol.path)
                     else:
