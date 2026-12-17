@@ -572,7 +572,7 @@ def solve_traffic(pkg, sys, task, case, positions, warn, extract, CaseResult):
         pts += [road.point(a, b) for a in s for b in t]
     kept, blocks = inf.solve(np.array(pts), extract, positions, names)
     cr = CaseResult(case["id"], dict(label=case.get("name", ""), task=task["id"], analysis_model=sys.am.id, analysis_type="traffic"))
-    confs, index = [], {}
+    confs, index, state = [], {}, {}
     anywhere = model.get("placement", "lanes") == "anywhere"
     for name, blk in blocks.items():
         vals = blk["values"]
@@ -596,7 +596,10 @@ def solve_traffic(pkg, sys, task, case, positions, warn, extract, CaseResult):
                     confs.append(key)
                 gov[r, side] = index[key]
         cr.quantities[name] = dict(blk, values=out.reshape(shape + (2,)), governing=gov.reshape(shape + (2,)))
+        state[name] = full
     cr.configurations = confs
+    # kept in memory (not written) for Cases that take a governing placement as their load (extension traffic_state)
+    cr.traffic = dict(grids=grids, full=state, model=model, dt=dt, plane=cws[0]["load_plane"], direction=inf.direction)
     warn("traffic: Vehicles act as point loads per quarter of their contact area; the uniform loads act where they are unfavourable, "
          "on straight strips along the axis; lanes move across in steps of the lane width divided by a whole number near the grid spacing")
     return cr
@@ -681,3 +684,129 @@ def apply_free_loads(sys):
         sys.warn(f"Free Load {name}: {100 * share:.1f} % of the load lands on no element of its Load Plane and is lost [F8]")
     if any(d.lost_moment for _, d in dists.values()):
         sys.warn("some Free Load points have Beams on one side only: their load goes to that Beam, without its moment [F8]")
+
+
+# ------------------------------------------------------------ a governing placement as a load (extension traffic_state)
+def entry_index(cr, sel):
+    """(quantity, flat entry index, side 0 = max / 1 = min) of a selector
+    {quantity, element, position, component, extreme} on the result of a traffic Case."""
+    name = sel.get("quantity", "beam_force")
+    q = cr.quantities[name]
+    rows = list(q["rows"])
+    shape = np.asarray(q["values"]).shape[:-1]
+    comps = q["components"].split()
+    idx = [rows.index(sel["element"])]
+    if len(shape) == 3:
+        idx.append(int(sel.get("position", 0)) % shape[1])
+    idx.append(comps.index(sel["component"]))
+    return name, int(np.ravel_multi_index(tuple(idx), shape)), 0 if sel.get("extreme", "max") == "max" else 1
+
+
+def governing_load(pkg, sys, cr, sel, lc, warn):
+    """Adds to the synthetic Loadcase lc of sys the placement of the traffic Case result cr that governs the
+    selected entry: the uniform loads on the parts of their lanes (or of the remaining area) where the influence is
+    unfavourable, and the wheels of the Vehicles. Every force goes to the load points of the Carriageway grid with the
+    weights that the traffic calculation gives them, so that the static result of lc is the traffic value."""
+    tr = getattr(cr, "traffic", None)
+    if tr is None:
+        raise ValueError("the traffic Case was not calculated in this run")
+    name, r, side = entry_index(cr, sel)
+    sign = 1.0 if side == 0 else -1.0
+    conf = json.loads(cr.configurations[int(np.asarray(cr.quantities[name]["governing"]).reshape(-1, 2)[r, side])])
+    model = tr["model"]
+    dist = Distributor(sys, Plane(pkg.obj(tr["plane"]), pkg.gravity), warn)
+    lanes_of = lambda k: (model.get("lanes") or [{}])[min(k, len(model.get("lanes") or [{}])) - 1]
+    weights = {}                                              # load point index -> force (N, along the direction)
+    for road, s, t, k0 in tr["grids"]:
+        I = sign * tr["full"][name][k0:k0 + len(s) * len(t), r].reshape(len(s), len(t))
+        cid = road.cw["id"]
+        lanes = [ln for ln in conf["lanes"] if ln["carriageway"] == cid]
+
+        def add(si, tt, F):
+            """F at (s[si], tt), split linearly between the grid lines of t."""
+            j = int(min(max(np.searchsorted(t, tt, side="right") - 1, 0), len(t) - 2))
+            w = min(max((tt - t[j]) / (t[j + 1] - t[j]), 0.0), 1.0)
+            for jj, ww in ((j, 1 - w), (j + 1, w)):
+                if ww:
+                    key = k0 + si * len(t) + jj
+                    weights[key] = weights.get(key, 0.0) + F * ww
+
+        def strip(t0, t1, q, n=None):
+            if q <= 0 or t1 - t0 <= 1e-12:
+                return
+            n = n or max(1, int(round((t1 - t0) / tr["dt"])))
+            h = (t1 - t0) / n
+            ds = np.diff(s)
+            trap = np.r_[ds, 0.0] / 2 + np.r_[0.0, ds] / 2
+            for i in range(n):
+                tc = t0 + (i + 0.5) * h
+                j = int(min(max(np.searchsorted(t, tc, side="right") - 1, 0), len(t) - 2))
+                w = min(max((tc - t[j]) / (t[j + 1] - t[j]), 0.0), 1.0)
+                ln = (1 - w) * I[:, j] + w * I[:, j + 1]
+                for si in np.flatnonzero(ln > 0):
+                    add(si, tc, q * trap[si] * h)
+        W = road.width
+        q_rem = model.get("remaining_udl", 0.0)
+        if road.cw.get("lanes"):
+            # marked lanes: a lane without a number carries nothing; the remaining area is outside all loaded lanes
+            marked = [m for m in road.cw["lanes"] if m.get("loaded", True)]
+            cuts = sorted((m["offset"] - m["width"] / 2, m["offset"] + m["width"] / 2) for m in marked)
+            t_at = -W / 2
+            for a, b in cuts:
+                strip(t_at, a, q_rem)
+                t_at = b
+            strip(t_at, W / 2, q_rem)
+            for ln in lanes:
+                strip(ln["offset"] - ln["width"] / 2, ln["offset"] + ln["width"] / 2, lanes_of(ln["number"]).get("udl", 0.0))
+        else:
+            cuts = sorted((ln["offset"] - ln["width"] / 2, ln["offset"] + ln["width"] / 2, ln["number"]) for ln in lanes)
+            t_at = -W / 2
+            for a, b, k in cuts:
+                strip(t_at, a, q_rem)
+                strip(a, b, lanes_of(k).get("udl", 0.0))
+                t_at = b
+            strip(t_at, W / 2, q_rem)
+        for v in conf["vehicles"]:
+            if "lane" in v:
+                ln = next(x for x in lanes if x["number"] == v["lane"])
+                veh, tc, sgn = pkg.obj(lanes_of(v["lane"])["vehicle"]), ln["offset"], 1.0
+            else:
+                veh = pkg.obj(model["vehicle"])
+                o, e, _ = road.frame(0.0)
+                sgn = 1.0 if np.dot(v["heading"], e) > 0 else -1.0
+                tc = float(np.dot(np.asarray(v["position"]) - road.point(0.0, 0.0), road.frame(0.0)[2]))
+            s0 = float(np.dot(np.asarray(v["position"]) - road.pts[0], road.dir[0])) if len(road.len) == 1 else _along(road, v["position"])
+            for a in veh["axles"]:
+                for wh in a["wheels"]:
+                    cw, cl = wh.get("contact") or (0.0, 0.0)
+                    pts = [(0.0, 0.0)] if not cw else [(dx * cl / 4, dy * cw / 4) for dx in (-1, 1) for dy in (-1, 1)]
+                    for dx, dy in pts:
+                        sv = s0 + sgn * a["position"] + dx
+                        if sv < s[0] - 1e-9 or sv > s[-1] + 1e-9:
+                            continue
+                        k = int(np.clip(np.searchsorted(s, sv, side="right") - 1, 0, len(s) - 2))
+                        w = float(np.clip((sv - s[k]) / (s[k + 1] - s[k]), 0.0, 1.0))
+                        for kk, ww in ((k, 1 - w), (k + 1, w)):
+                            if ww:
+                                add(kk, round(tc + sgn * wh["offset"] + dy, 9), wh["load"] / len(pts) * ww)
+    pts = [road.point(a, b) for road, s, t, k0 in tr["grids"] for a in s for b in t]
+    lost = 0.0
+    for key, F in weights.items():
+        if not dist.apply(pts[key], F * np.asarray(tr["direction"], float), lc):
+            lost += F
+    if lost:
+        warn(f"traffic_state: {lost:.4g} N of the governing placement lands on no element of the Load Plane")
+    return conf
+
+
+def _along(road, X):
+    """Position s along a polyline axis of the point X (nearest segment)."""
+    X = np.asarray(X, float)
+    best = None
+    for k in range(len(road.len)):
+        d = X - road.pts[k]
+        a = min(max(float(d @ road.dir[k]), 0.0), road.len[k])
+        dist = np.linalg.norm(d - a * road.dir[k])
+        if best is None or dist < best[0]:
+            best = (dist, road.cum[k] + a)
+    return best[1]

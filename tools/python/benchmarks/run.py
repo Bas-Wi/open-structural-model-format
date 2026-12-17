@@ -7,9 +7,9 @@ import time
 
 
 def collect(names=None):
-    from . import cables, concrete, contact, dynamics, frames, nonlinear, rivets, shells, solids, staged, submodel, surface, traffic  # noqa: F401
+    from . import bearings, cables, concrete, contact, dynamics, frames, nonlinear, rivets, shells, solids, staged, submodel, surface, traffic, truss_bridge  # noqa: F401
     rows = []
-    for mod in (frames, solids, contact, shells, nonlinear, cables, dynamics, concrete, staged, traffic, submodel, rivets, surface):
+    for mod in (frames, solids, contact, shells, nonlinear, cables, dynamics, concrete, staged, traffic, submodel, rivets, surface, bearings, truss_bridge):
         for fn in getattr(mod, "BENCHMARKS", []):
             if names and not any(n in fn.__name__ for n in names):
                 continue

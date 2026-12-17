@@ -85,7 +85,7 @@ same Case.
 | Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
 | Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
 | Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
-| Coupling | rigid, equal, distributing | |
+| Coupling | rigid, equal, distributing | A prescribed displacement of a source node is passed on to its targets |
 
 ## Settings that the format does not have
 
@@ -97,7 +97,8 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `mass_formulation` | `consistent` (default) or `lumped` |
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
-| Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
+| Task | `submodel` | `{ nodes, driving, tolerance, force_nodes, force_factor, loads }`: see Submodelling |
+| Analysis Case | `traffic_state` | `{ case, quantity, element, position, component, extreme, factor }`: the governing placement of one traffic result as a load; see How influence and traffic are calculated |
 | Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
@@ -127,6 +128,15 @@ partly on the bridge; a wheel with a contact area acts as four point loads. The 
 load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
 is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
 
+A Case of a `linear_static` Task with the extension `traffic_state` carries the governing placement of one result
+of a traffic Case as an ordinary load: `case` (the traffic Case), `quantity`, `element`, `position` (index of the
+result position; negative counts from the end), `component`, `extreme` (`max` or `min`) and `factor` (default 1).
+The Vehicles are put back at their places and the uniform loads on the parts of their strips where the influence
+surface is unfavourable (for marked lanes the remaining area outside the loaded lanes too); every load point goes
+through the same distribution as the unit load. The result of that Case at the chosen position equals the
+envelope value. The traffic Case must be calculated in the same run, as its influence surfaces are kept in memory
+only.
+
 ## Submodelling
 
 A `linear_static` Task on a local Analysis Model can be driven by a Case of a global model in the same package.
@@ -142,6 +152,20 @@ that contains it, else from the nearest Shell mid-surface, else from the nearest
 (plane sections, so a node off the axis follows the rotation). Rotations are prescribed too where the global
 element has them. Loads on the cut-out part must be given again in the local model. The global model is read
 without imperfections and in its base state.
+
+A local model that is stiffer than the Beams it replaces draws too much force when every cut is displacement
+driven (a gusset plate in a truss: 1.3 to 2.2 times the member forces). Then drive one cut by displacements
+(`nodes`, which also removes the rigid body motion) and the others by forces:
+
+- `force_nodes`: boundary nodes that get the section forces of the global Beam at their place instead of a
+  displacement. Nodes are grouped by nearest Beam and position along it; the force of each group is spread
+  equally over its nodes and its moment linearly over their distance to the group centroid. `force_factor`
+  scales these forces (0.5 when the local model is one of two symmetric halves, such as one plate of two).
+- `loads`: a list of `{ beam, node, nodes, factor }`: the end force of a global Beam that ends in the cut-out part
+  but is not in the local model (a cross girder, a bracing bar), applied on the local `nodes` in the same way.
+
+A driving Case of a `linear_static` Task supplies its own load factors (also synthetic ones such as a
+`traffic_state`); for other Cases the factors are read from the Case.
 
 ## Surface contact
 
@@ -236,6 +260,7 @@ long time, add a last stage with an empty Case and a late `time`.
 
 ## Validation
 
-`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete
-and staged. Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
+staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling) and truss_bridge (a project with
+submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.

@@ -698,10 +698,13 @@ class System:
         return P
 
     def prescribed_vector(self, factors):
+        """Prescribed displacements of supported DOFs; a coupled DOF whose source is prescribed follows it."""
         up = np.zeros(self.ndof)
         for lc, f in factors.items():
             for d, v in self.prescribed.get(lc, {}).items():
                 up[d] += f * v
+        if getattr(self, "slaves", None) and up.any():
+            up = self.T_all @ up
         return up
 
     def element_mass(self):

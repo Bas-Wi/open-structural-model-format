@@ -20,7 +20,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from osmf_solver.package import read_package
 
-from . import cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic
+from . import bearings, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
 from .common import OUT
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
@@ -122,6 +122,21 @@ EXAMPLES = [
     (surface.edge_on_plate_members, "Contact van een plaatrand op een plaat",
      "Een strook op zijn kant boven een plaat. Het Contact noemt rand 1 van de Shell (edges) als slave en de plaat als master.",
      "De contactkracht en de doorbuigingen volgens de liggertheorie, met afschuifvervorming van de strook."),
+    (traffic.traffic_state, "De maatgevende verkeersstand als belastingsgeval",
+     "Na een taak traffic staat per uitkomst de maatgevende plaatsing vast. Een Analysis Case in een lineair statische taak met de uitbreiding osmf_solver.traffic_state (geval, grootheid, element, plaats, uiterste) zet die plaatsing als gewone belasting op het model, zodat de hele constructie in die stand te zien is.",
+     "De uitkomst van het geval is precies het maximum uit de omhullende; de som van de reacties is de verkeerslast die met de hand is opgeteld."),
+    (bearings.line_rocker, "Lijntaats onder verticale en horizontale last",
+     "Een plak van volume-elementen (vlakke rek): een cilindrisch bovendeel op een vlakke plaat met vlakcontact, wrijving en een aanslag. Een niet-lineaire taak met sequence rekent de gevallen na elkaar: eerst V, dan H erbij in twee stappen, dan H weer weg. Elk geval bevat de totale belasting op dat moment.",
+     "contact_force: de druk over de contactbreedte volgt Hertz; solid_stress op de as volgt McEwen. Bij H = 0,1 V blijft het contact kleven, bij 0,3 V schuift het tot de aanslag en blijft na ontlasten een verschuiving over."),
+    (bearings.roller_bearing, "Stalen roloplegging met twee afgeplatte rollen",
+     "Twee afgeplatte rollen tussen twee platen, vier contacten. De bovenplaat is star gekoppeld aan een masterknoop waarop de last staat, zodat de last als een stijf bovendeel inleidt.",
+     "Per contact de contactbreedte en de piekdruk volgens Hertz voor een cilinder op een vlak; elke rol draagt de halve last."),
+    (bearings.spherical_pivot, "Punttaats: bolvormig deel in een kom",
+     "Een half model van volume-elementen met een symmetrievlak: een bol met R = 200 mm in een kom met R = 220 mm. Eerst de verticale last, daarna de horizontale last erbij, met wrijving.",
+     "De straal van het contactvlak en de piekdruk volgens Hertz voor bijna passende bollen, en de reacties."),
+    (truss_bridge.truss_bridge_project, "Vakwerkbrug met twee knopen als plaatmodel",
+     "Eén pakket met drie Analysis Models: de brug als staven en twee knopen als membranen (tri6). De taken van de knopen zijn submodellen: de linker snede volgt de verplaatsingen van de brug, de andere sneden krijgen de snedekrachten (force_nodes), en de dwarsdrager en het windverband zijn belastingen op de knoop (loads). Voor verkeer drijft de maatgevende verkeersstand (traffic_state) het submodel aan.",
+     "De reacties, de dwarskracht in een veld onder een puntlast, de verkeerskracht in de eerste diagonaal, en in de knopen de normaalkracht in de staafstroken gelijk aan de staafkracht uit het staafmodel."),
 ]
 
 

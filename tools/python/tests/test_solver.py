@@ -90,3 +90,30 @@ def test_explicit_section_centroid():
     from osmf_solver.sections import section_properties
     p = section_properties({"id": "s", "definition": "explicit", "properties": {"area": 1.0, "i_y": 1.0, "i_z": 1.0, "i_t": 1.0, "centroid": [0.0, 0.2]}})
     assert p["centroid"] == (0.0, 0.2)
+
+
+def test_prescribed_displacement_of_a_coupling_source_moves_its_targets():
+    """A Support Displacement Load on the source node of rigid Couplings moves the targets as a rigid body:
+    u = u0 + theta x r (linear, small rotation), and a free Beam hanging on a target follows without force."""
+    import numpy as np
+    from osmf_solver.builder import Builder
+    from benchmarks.common import Run
+    B = Builder("coupling-prescribed-source")
+    steel = B.material(210e9, 0.3, name="steel")
+    prop = B.beam_property(steel, B.section_parametric("rectangle", h=0.1, b=0.1))
+    m = B.node(0, 0, 0, support=["x", "y", "z", "xx", "yy", "zz"])
+    t1, t2 = B.node(1, 0, 0), B.node(0, 0.5, 2)
+    free = B.node(2, 0, 0)
+    for t in (t1, t2):
+        B.coupling(m, t)
+    B.element("beam2", [t1, free], prop)
+    B.element("beam2", [t1, t2], prop)
+    u0, th = np.array([1e-3, -2e-3, 5e-4]), np.array([0.004, -0.01, 0.02])
+    lc = B.loadcase("imposed", category="permanent")
+    B.load("SupportDisplacementLoad", lc, node=m, values=dict(zip(("ux", "uy", "uz", "rx", "ry", "rz"), [*u0, *th])))
+    B.task("linear_static", [B.case("imposed", {lc: 1.0})])
+    run = Run(B)
+    for nd, r in ((t1, (1, 0, 0)), (t2, (0, 0.5, 2)), (free, (2, 0, 0))):
+        u = np.asarray(run.u(nd, 0), float)
+        assert np.allclose(u[:3], u0 + np.cross(th, r), rtol=0, atol=1e-12), (nd, u)
+        assert np.allclose(u[3:6], th, rtol=0, atol=1e-12), (nd, u)
