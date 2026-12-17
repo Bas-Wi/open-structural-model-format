@@ -103,7 +103,8 @@ class Run:
         self.path = B.write(folder / f"{B.name}.smf")
         self.solved, self.out, self.log = solve_file(self.path, folder / "solved", quiet=True)
         self.pkg = read_package(self.path)
-        self.am = next(iter(self.pkg.analysis_models.values()))
+        self.am = self.pkg.analysis_models[B.am["id"]]
+        self.ams = self.pkg.analysis_models
         self.cases = [cr for res in self.out.values() for cr in res]
         self.messages = [m for _, msgs in self.log for m in msgs] + list(getattr(solve_file, "notes", []))
         self.envelopes = dict(getattr(solve_file, "envelopes", {}))

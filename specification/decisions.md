@@ -452,4 +452,4 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R36 | Analysis type `harmonic`: steady-state response at given frequencies, loads as amplitudes with a phase per Loadcase, damping; one sub-result per frequency, values with a real and an imaginary part. | Proposed |
 | M23 | A Material has an optional `nonlinear` object: `elastic_plastic` (yield stress, hardening), `concrete` (compression curve, tension) or `curve`; its values are those the calculation uses and are not derived from `strength`. | Proposed |
 | M24 | Nonlinear Materials act in the fibres of Beams with a parametric or geometry Section, in layers of Shells and in Solids; a bar of a geometry Section may have a `prestrain`; new results `beam_fibre_strain`, `shell_plastic_strain`, `solid_plastic_strain`. | Proposed |
-
+| R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |

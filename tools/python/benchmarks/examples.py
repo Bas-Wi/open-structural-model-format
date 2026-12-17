@@ -1,0 +1,214 @@
+"""Example library: python -m benchmarks.examples <folder>
+
+Writes one folder per example with the OSMF package(s) and a PDF (Dutch) that says what is in the example, how
+the calculation works and what must come out. The examples are benchmarks of this package, so every expected
+value in a PDF is checked each time the library is built.
+"""
+from __future__ import annotations
+
+import datetime
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+from reportlab.graphics.shapes import Circle, Drawing, Line
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+from osmf_solver.package import read_package
+
+from . import cables, concrete, contact, dynamics, nonlinear, rivets, shells, solids, staged, submodel, traffic
+from .common import OUT
+from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
+
+# (function, title, how it works, what to look at)
+EXAMPLES = [
+    (shells.simply_supported_plate, "Vrij opgelegde plaat onder gelijkmatige last",
+     "Een lineair statische taak met één belastingsgeval. De plaat is met vijf elementtypen gemodelleerd, elk in een eigen pakket, zodat je de elementen kunt vergelijken. De randen zijn opgelegd in z; de rotatie langs de rand is vastgehouden (harde oplegging).",
+     "De doorbuiging in het midden staat in node_displacement (uz); de momenten in shell_force (mx, my) op de knopen van de elementen."),
+    (solids.nafems_le10, "Dikke elliptische plaat van volume-elementen (NAFEMS LE10)",
+     "Een kwart van de plaat met symmetrievlakken als opleggingen en een druk op het bovenvlak (Solid Surface Load). Grove en fijne netten van hex20 en tet10, zoals NAFEMS voorschrijft.",
+     "De spanning sy in punt D staat in solid_stress op de elementknopen; het gemiddelde over de elementen aan dat punt moet -5,38 MPa zijn."),
+    (contact.hertz, "Cilinder op een blok: contact volgens Hertz",
+     "Contact is een rij veren met gedrag compression_only tussen de knopen van cilinder en blok. De rekenkern herhaalt de lineaire berekening tot elke veer op zijn eigen lijn ligt: dicht en op druk, of open en krachtloos.",
+     "De halve contactbreedte volgt uit welke veren dragen (spring_force), de contactdruk uit de veerkrachten gedeeld door hun oppervlak."),
+    (nonlinear.elastica, "Uitkraging met grote verplaatsingen (elastica)",
+     "Een taak nonlinear_static met geometric en lastcontrole in stappen. Staven en schalen rekenen corotationeel: het element draait mee en houdt zijn lineaire stijfheid.",
+     "De verplaatsing van het uiteinde bij elke laststap, tegen de oplossing met elliptische integralen."),
+    (nonlinear.plastic_frames, "Bezwijklast van liggers en een portaal",
+     "Een taak nonlinear_static met material en verplaatsingscontrole (path_following). De doorsnede is in vezels verdeeld; bij het vloeimoment ontstaat een plastisch scharnier. Gebruik korte elementen bij de scharnieren.",
+     "De lastfactor (attribuut load_factor van het geval) maal de opgegeven last is de bezwijklast; vergelijk met de plastische scharniertheorie."),
+    (cables.stay_pretension, "Tuikabel met voorspanning",
+     "Een kabel is een staaf met element_type cable en een onbelaste lengte of een voorspankracht. In een niet-lineaire berekening is het een exacte kettinglijn; in een lineaire een staaf met de Ernst-modulus.",
+     "De kabelkracht in beam_force (n) en de doorhang en lengte in cable_geometry."),
+    (staged.span_by_span, "Brug veld voor veld gebouwd",
+     "Een gefaseerde taak met drie Structural States: eerste veld, tweede veld erbij, tussensteunpunt weg. Elke fase heeft zijn eigen belasting; het eigen gewicht van het tweede veld werkt alleen op wat in die fase bijkomt (self_weight_state).",
+     "Per fase een geval met de opgetelde uitkomsten: momenten in beam_force, doorbuiging in node_displacement."),
+    (staged.made_continuous, "Twee velden doorgaand gemaakt: herverdeling door kruip",
+     "Een gefaseerde taak met time_dependent. Het materiaal heeft kruipgegevens (EN 1992-1-1 bijlage B). Tussen de fasen verstrijkt de tijd en kruipt het beton, waardoor het steunpuntsmoment groeit.",
+     "Het steunpuntsmoment na 10 000 dagen, tegen de oplossing van de integraalvergelijking."),
+    (staged.composite_girder, "Staal-betonligger in twee bouwfasen",
+     "Eén doorsnede uit delen (geometry Section). De betonplaat heeft active_from en doet pas mee vanaf de tweede fase. Het beton telt mee naar verhouding van de elasticiteitsmoduli.",
+     "De doorbuiging na elke fase, en in het tweede pakket de horizontale oplegreactie doordat de staafas door de onderflens loopt."),
+    (concrete.rc_beam, "Ligger van gewapend beton tot bezwijken",
+     "Een geometry Section met wapeningsstaven (bars). Met material = true krijgt het beton een wet zonder trek en vloeit het staal. Het materiaal kiest de betonwet met de uitbreiding concrete_law.",
+     "Doorbuiging bij 50 % en 90 % van de last, de rekken in beam_fibre_strain en de last bij grote doorbuiging tegen de momentcapaciteit."),
+    (concrete.prestressed_fibres, "Voorgespannen ligger met de kabel in de doorsnede",
+     "De kabel is een staaf in de doorsnede met een voorrek (prestrain) op zijn materiaal. De voorspanning werkt via de vezels: de ligger buigt op zonder belasting en scheurt pas bij hogere last.",
+     "De opbuiging onder alleen voorspanning, de doorbuiging bij drie lastniveaus en de bezwijklast."),
+    (traffic.influence_lines, "Invloedslijnen van liggers",
+     "Een taak influence met een Load Plane en lastpunten op een lijn. Een eenheidslast van 1 N staat om de beurt op elk lastpunt; het resultaat heeft een extra eerste as met de lastpunten.",
+     "beam_force/values[lastpunt, element, positie, component] is de invloedswaarde; load_points geeft de plaats van elk lastpunt."),
+    (traffic.traffic_lanes, "Verkeer op rijstroken (belastingmodel 1 en 2)",
+     "Een Carriageway op de Load Plane, voertuigen (tandemstelsels) en een Traffic Load Model met de last per strooknummer. De taak traffic zoekt per uitkomst de ongunstigste strookindeling, nummering en voertuigpositie.",
+     "values heeft per uitkomst een maximum en een minimum; governing wijst naar de rij van configurations met de maatgevende plaatsing."),
+    (traffic.combinations, "Combinaties en omhullenden",
+     "Combinations met een factorbereik en met of-of, verkeer als term, en een Envelope over gevallen en combinaties. De rekenkern schrijft ze na de taken weg in een eigen resultaatbestand.",
+     "In …_combinations.smr staan onder envelopes/ de uitersten met de maatgevende factoren per uitkomst."),
+    (traffic.free_loads, "Vrije lasten op een Load Plane",
+     "Vrije punt-, lijn- en vlaklasten staan in globale coördinaten en worden bij het rekenen verdeeld over de liggers (hefboomregel) of de schalen onder het punt.",
+     "De momenten in de liggers en de som van de oplegreacties; een deel van de last dat nergens op valt, wordt gemeld."),
+    (submodel.beam_to_shell, "Submodel van schalen in een staafmodel",
+     "Het pakket bevat twee Analysis Models: de uitkraging als staven, en het middenstuk als fijn schaalmodel. De taak van het schaalmodel noemt de snedeknopen en het aandrijvende geval (uitbreiding submodel).",
+     "De spanning en doorbuiging in het midden van het submodel moeten die van de liggertheorie zijn."),
+    (dynamics.beam_frequencies, "Eigenfrequenties van een ligger",
+     "Een taak modal met het aantal gevraagde trillingsvormen. De massa komt uit de dichtheid van het materiaal (consistente massamatrix).",
+     "Elke trillingsvorm is een deelresultaat met het attribuut frequency; node_displacement is de vorm."),
+    (rivets.rivet_rows, "Geklonken stuik: krachtsverdeling over de rijen als veersysteem",
+     "Ply, strips en klinknagels zijn veren (spring2) in een rij, één kolom klinknagels. De stijfheden komen uit de formules van Maljaars, Hengeveld en Rodenburg (2024); de geometrie is die van de lijven van detail 1 en 2 uit Rodenburg e.a. (IABSE 2025).",
+     "De kracht in de veer van de eerste rij gedeeld door de last (spring_force) is de fractie f1 waarmee het analytische model de omtrekspanning bepaalt."),
+    (rivets.hole_in_strip, "Strip met een gat: spanningsconcentratie",
+     "Een halve strip van quad8-schalen als membraan, met een net dat naar het gat toe verfijnt. De trek staat als knooplasten op de twee einden.",
+     "De grootste hoofdspanning aan de rand van het gat (shell_force gedeeld door de dikte), gedeeld door de spanning op de netto doorsnede."),
+    (rivets.pin_loaded_hole, "Gat belast door een klinknagel: contact zonder wrijving",
+     "Dezelfde strip, nu met een elastische pen in het gat. Pen en gat raken elkaar via veren met gedrag compression_only langs de straal; de pen is in zijn kern vastgehouden. De zijranden zijn symmetrievlakken: een rij klinknagels.",
+     "Welke veren dragen (spring_force) geeft de contactboog; de grootste hoofdspanning aan de rand van het gat geeft K_t,pin. De volumemodellen van de paper liggen 5 tot 10 % hoger, omdat daar de klinknagel over de dikte buigt."),
+    (rivets.riveted_web, "Lijfplaatstuik met klinknagels als veren (detail 1 uit de paper)",
+     "De lijfplaat en de twee strips zijn membranen van quad8-schalen op hetzelfde net; tien veren in x en y verbinden ze op de plaats van de klinknagels. De strips lopen door over het symmetrievlak, de lijfplaat eindigt daar.",
+     "De krachten per klinknagel (spring_force): de eerste rij draagt 58 % van de last, en binnen de rij verschillen de klinknagels enkele procenten."),
+]
+
+
+def picture(pkg, width=170 * mm, height=60 * mm):
+    """The Analysis Models of a package drawn in the plane of their two largest dimensions."""
+    d = Drawing(width, height)
+    segs, pts = [], []
+    for am in pkg.analysis_models.values():
+        X = np.asarray(am.xyz, float)
+        for e in am.elements:
+            idx = [am.node_index[n] for n in e["nodes"]]
+            shp = e["shape"]
+            if shp.startswith(("beam", "spring")) and len(idx) == 2:
+                segs.append((X[idx[0]], X[idx[1]], 1.0))
+            elif shp.startswith(("tri", "quad")):
+                nc = 3 if shp.startswith("tri") else 4
+                segs += [(X[idx[a]], X[idx[(a + 1) % nc]], 0.35) for a in range(nc)]
+            else:
+                edges = {"tet": [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)], "hex": [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)],
+                         "wed": [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)], "pyr": [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 4), (2, 4), (3, 4)]}[shp[:3]]
+                segs += [(X[idx[a]], X[idx[b]], 0.25) for a, b in edges]
+        for i, s in enumerate(am.supports):
+            if s:
+                pts.append(X[i])
+    if not segs:
+        return d
+    allp = np.array([p for s in segs for p in s[:2]])
+    ext = allp.max(axis=0) - allp.min(axis=0)
+    ax = sorted(np.argsort(-ext)[:2])
+    if ext[2] > 1e-9 and 2 not in ax:
+        pass
+    lo = allp[:, ax].min(axis=0)
+    span = np.maximum(allp[:, ax].max(axis=0) - lo, 1e-9)
+    sc = min((width - 10) / span[0], (height - 10) / span[1])
+    off = [(width - sc * span[0]) / 2, (height - sc * span[1]) / 2]
+    m = lambda p: (off[0] + sc * (p[ax[0]] - lo[0]), off[1] + sc * (p[ax[1]] - lo[1]))
+    if len(segs) > 6000:
+        segs = segs[::len(segs) // 6000 + 1]
+    for a, b, w in segs:
+        (x0, y0), (x1, y1) = m(a), m(b)
+        d.add(Line(x0, y0, x1, y1, strokeColor=INK, strokeWidth=w))
+    for p in pts[:400]:
+        x, y = m(p)
+        d.add(Circle(x, y, 1.6, fillColor=ACC, strokeColor=ACC))
+    return d, "xyz"[ax[0]] + "-" + "xyz"[ax[1]]
+
+
+def contents(pkg):
+    rows = [["Analysis Model", "Knopen", "Elementen", "Opleggingen"]]
+    for am in pkg.analysis_models.values():
+        kinds = {}
+        for e in am.elements:
+            kinds[e["shape"]] = kinds.get(e["shape"], 0) + 1
+        rows.append([am.raw["analysis_model"].get("name", ""), str(am.n_nodes), ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())), str(sum(1 for s in am.supports if s))])
+    tasks = [["Taak", "Soort", "Gevallen"]]
+    cases = {c["id"]: c.get("name", "") for c in pkg.calculations.get("analysis_cases", [])}
+    for t in pkg.calculations.get("analysis_tasks", []):
+        at = t["analysis_type"]
+        extra = [k for k in ("geometric", "material", "time_dependent") if at.get(k)]
+        tasks.append([t.get("name", ""), at["kind"] + (" (" + ", ".join(extra) + ")" if extra else ""), P(", ".join(cases.get(c, "") for c in t.get("cases", []))[:300], small)])
+    return rows, tasks
+
+
+def build(folder):
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    index = ["# Voorbeeldenbibliotheek", "", "Elk voorbeeld is een map met een of meer OSMF-pakketten (.smf) en een pdf met de opzet, de werking en de verwachte uitkomsten.",
+             "De bibliotheek wordt gemaakt met `python -m benchmarks.examples <map>` in `tools/python`; de verwachte waarden worden daarbij opnieuw gerekend en gecontroleerd.", "",
+             "| Nr | Voorbeeld | Pakketten | Controles |", "|---|---|---|---|"]
+    bad = 0
+    for k, (fn, ttl, how, look) in enumerate(EXAMPLES, start=1):
+        t0 = time.time()
+        before = {p: p.stat().st_mtime_ns for p in OUT.glob("*.smf")}
+        rows = fn()
+        files = sorted(p for p in OUT.glob("*.smf") if before.get(p) != p.stat().st_mtime_ns)
+        slug = f"{k:02d}-{fn.__name__.replace('_', '-')}"
+        dst = folder / slug
+        if dst.exists():
+            shutil.rmtree(dst)
+        dst.mkdir()
+        for p in files:
+            shutil.copy(p, dst / p.name)
+        bad += sum(not r["ok"] for r in rows)
+        what = TEXT.get(fn.__name__, ("", ttl, ""))[2]
+        story = [P(f"Voorbeeld {k}", ParagraphStyle_small()), P(ttl, title), Spacer(1, 2 * mm),
+                 P("Wat erin zit", h1), P(what, body)]
+        for p in files[:3]:
+            pkg = read_package(p)
+            pic = picture(pkg)
+            story.append(P(f"<b>{p.name}</b>", body))
+            if isinstance(pic, tuple):
+                story += [pic[0], P(f"Het rekenmodel in het vlak {pic[1]}; de stippen zijn opgelegde knopen.", small), Spacer(1, 2 * mm)]
+            a, b = contents(pkg)
+            story += [table(a, [50 * mm, 20 * mm, 80 * mm, 24 * mm]), Spacer(1, 2 * mm), table(b, [50 * mm, 50 * mm, 74 * mm]), Spacer(1, 3 * mm)]
+        if len(files) > 3:
+            story.append(P("Verder in deze map, met dezelfde opzet: " + ", ".join(p.name for p in files[3:]) + ".", body))
+        story += [P("Hoe het werkt", h1), P(how, body), P("Zelf rekenen", h2),
+                  P(f"<font face='{FONT}'>osmf-solve {files[0].name if files else '<pakket>.smf'} -o resultaten/</font> schrijft per taak een .smr (HDF5) in de map resultaten, met een kopie van het pakket waarin de gevallen als gerekend staan. "
+                    f"<font face='{FONT}'>osmf-validate</font> controleert pakket en resultaten tegen de specificatie.", body),
+                  P("Wat eruit moet komen", h1), P(look, body), bench_table(rows), Spacer(1, 3 * mm)]
+        notes = list(dict.fromkeys(r["note"] for r in rows if r.get("note")))
+        srcs = list(dict.fromkeys(r["source"] for r in rows if r.get("source")))
+        if srcs:
+            story.append(P("Referentie: " + "; ".join(srcs) + ".", small))
+        for n in notes:
+            story.append(Paragraph(n, bullet, bulletText="•"))
+        story.append(Spacer(1, 4 * mm))
+        story.append(P(f"Gemaakt op {datetime.date.today().isoformat()} met osmf-solve. De namen van grootheden en modellen zijn Engels, zoals in de specificatie.", small))
+        doc = SimpleDocTemplate(str(dst / f"{slug}.pdf"), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=16 * mm, bottomMargin=16 * mm, title=ttl)
+        doc.build(story)
+        index.append(f"| {k} | [{ttl}]({slug}/{slug}.pdf) | {len(files)} | {len(rows)}{'' if all(r['ok'] for r in rows) else ' (niet alle binnen tolerantie)'} |")
+        print(f"{slug}: {len(files)} packages, {len(rows)} checks, {time.time() - t0:.0f} s", flush=True)
+    (folder / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+    return bad
+
+
+def ParagraphStyle_small():
+    from reportlab.lib.styles import ParagraphStyle
+    return ParagraphStyle("kicker", parent=small, textColor=ACC, fontSize=9)
+
+
+if __name__ == "__main__":
+    sys.exit(1 if build(sys.argv[1] if len(sys.argv) > 1 else "examples-library") else 0)

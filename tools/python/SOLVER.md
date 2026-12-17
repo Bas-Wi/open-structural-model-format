@@ -97,6 +97,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `mass_formulation` | `consistent` (default) or `lumped` |
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
+| Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
@@ -122,6 +123,29 @@ transverse spacing, measured from both edges. A Vehicle is on the centre line of
 partly on the bridge; a wheel with a contact area acts as four point loads. The Vehicle of a lane and its uniform
 load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
 is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
+
+## Submodelling
+
+A `linear_static` Task on a local Analysis Model can be driven by a Case of a global model in the same package.
+The Task extension names the boundary nodes and, per Case, the driving Case:
+
+```json
+"extensions": { "osmf_solver": { "submodel": {
+  "nodes": ["…"], "driving": { "<Case>": "<driving Case>" }, "tolerance": 0.05 } } }
+```
+
+Each boundary node gets the global displacement at its position as a prescribed displacement: from the Solid
+that contains it, else from the nearest Shell mid-surface, else from the nearest Beam axis within `tolerance`
+(plane sections, so a node off the axis follows the rotation). Rotations are prescribed too where the global
+element has them. Loads on the cut-out part must be given again in the local model. The global model is read
+without imperfections and in its base state.
+
+## Riveted joints
+
+`benchmarks/rivets.py` holds the models of Rodenburg, Hengeveld and Maljaars (IABSE Ghent 2025) that the solver can make:
+the rivet rows as a system of springs, a strip with an open hole, a hole loaded by a pin through compression-only springs
+along the radius, and a web splice as two membranes with the rivets as springs. The solid models of the paper with friction
+between the plates and pretensioned rivets need surface contact with friction, which is not there yet.
 
 ## Combinations and Envelopes
 

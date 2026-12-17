@@ -349,6 +349,36 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 out[t["id"]] = res
                 log.append((t, msgs))
                 continue
+            sub = ((t.get("extensions") or {}).get("osmf_solver") or {}).get("submodel")
+            if sub:
+                from . import submodel
+                if kind != "linear_static":
+                    log.append((t, ["a submodel is calculated linear static only; Task skipped"]))
+                    continue
+                if any(d not in done for d in sub["driving"].values()):
+                    again.append(t)
+                    continue
+                res = []
+                for cid in t.get("cases", []):
+                    case = cases[cid]
+                    drv = done[sub["driving"][cid]]
+                    gsys = System(pkg, pkg.analysis_models[drv.attrs["analysis_model"]], warn=lambda m: None)
+                    field = submodel.Field(gsys, drv.u, sub.get("tolerance", 0.05))
+                    am2, values = submodel.prepare(am, field, sub["nodes"], w)
+                    sys = System(tpkg, am2, offsets=off, warn=w)
+                    factors = {l["loadcase"]: l["factor"] for l in case["loads"]}
+                    factors["submodel-boundary"] = 1.0
+                    submodel.apply(sys, values, "submodel-boundary")
+                    sol = analysis.solve_static(sys, factors)
+                    cr = CaseResult(cid, dict(label=case.get("name", ""), task=t["id"], analysis_model=am.id, analysis_type=kind))
+                    cr.u = sol.u
+                    cr.quantities = extract(sys, sol, pos_of(cid))
+                    done[cid] = cr
+                    res.append(cr)
+                    msgs += [m for m in sys.warnings if m not in msgs]
+                out[t["id"]] = res
+                log.append((t, msgs))
+                continue
             if kind in ("influence", "traffic"):
                 from . import traffic
                 if kind == "traffic" and at.get("influence_case") and at["influence_case"] not in done:

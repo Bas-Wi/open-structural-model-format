@@ -174,6 +174,12 @@ class Builder:
                 ax = shell_axes(X, {})
             e["x_axis"], e["y_axis"] = [float(v) for v in ax[0]], [float(v) for v in ax[1]]
 
+    def attach(self, other):
+        """Adds the Analysis Model, definitions and calculations of another Builder to this package."""
+        self.attached = getattr(self, "attached", []) + [other]
+        other.am["number"] = len(self.attached) + 1
+        return other
+
     def files(self):
         self._axes()
         cols = sorted({k for e in self.elements for k in e}, key=lambda k: (k not in ("id", "number", "shape", "nodes", "property"), k))
@@ -189,9 +195,21 @@ class Builder:
         if self.loads:
             am["loads"] = self.loads
         dump = lambda o: json.dumps(o, separators=(",", ":")).encode()
-        return {"project.json": ("project", dump(self.project)), "structural/model.json": ("structural", dump(self.structural)),
-                f"analysis/{self.am['id']}.json": ("analysis", dump(am)),
-                "calculations/calculations.json": ("calculations", dump(self.calc))}
+        structural, calc = dict(self.structural), dict(self.calc)
+        extra = {}
+        for o in getattr(self, "attached", []):
+            of = o.files()
+            extra.update({k: v for k, v in of.items() if k.startswith("analysis/")})
+            for target, src in ((structural, o.structural), (calc, o.calc)):
+                for coll, items in src.items():
+                    merged = list(target.get(coll, []))
+                    for it in items:
+                        merged.append(dict(it, number=len(merged) + 1) if "number" in it else it)
+                    target[coll] = merged
+            self.uses_extension = getattr(self, "uses_extension", False) or getattr(o, "uses_extension", False)
+        return {"project.json": ("project", dump(self.project)), "structural/model.json": ("structural", dump(structural)),
+                f"analysis/{self.am['id']}.json": ("analysis", dump(am)), **extra,
+                "calculations/calculations.json": ("calculations", dump(calc))}
 
     def write(self, path):
         path = Path(path)

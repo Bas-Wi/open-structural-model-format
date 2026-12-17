@@ -3,15 +3,15 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, shells, solids, traffic  # noqa: E402
+from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, rivets, shells, solids, submodel, traffic  # noqa: E402
 
 FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.cantilever_gap, contact.beam_liftoff,
         contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
         nonlinear.plastic_bar, nonlinear.plastic_shell, nonlinear.plastic_frames, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
-        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, traffic.combinations, traffic.free_loads, cables.catenary_level,
+        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, traffic.combinations, traffic.free_loads, submodel.shell_to_shell, submodel.beam_to_shell, submodel.beam_to_solid, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
-        staged.restrained_shrinkage, staged.made_continuous]
+        staged.restrained_shrinkage, staged.made_continuous, rivets.rivet_rows, rivets.hole_in_strip, rivets.pin_loaded_hole, rivets.riveted_web]
 
 
 @pytest.mark.parametrize("bench", FAST, ids=lambda f: f.__name__)
