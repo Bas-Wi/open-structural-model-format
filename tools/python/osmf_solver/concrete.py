@@ -119,3 +119,28 @@ def shrinkage_strain(t, ts, fck, rh, h0, cement="N"):
 def effective_modulus(ecm, phi, ageing=0.8):
     """Age-adjusted effective modulus E_cm / (1 + chi phi)."""
     return ecm / (1 + ageing * phi)
+
+
+RELAXATION = {1: (5.39, 6.7, 8.0), 2: (0.66, 9.1, 2.5), 3: (1.98, 8.0, 4.0)}
+
+
+def relaxation_loss(sigma_pi, fpk, hours, relaxation_class=2, rho1000=None):
+    """Relaxation loss of prestressing steel as a fraction of sigma_pi, EN 1992-1-1:2004 3.3.2 (7), expressions
+    (3.28) to (3.30). Class 1: wire or strand with ordinary relaxation, 2: low relaxation, 3: bars.
+    rho1000 in %, default the values of 3.3.2 (6). The long-term value is taken at 500 000 hours (3.3.2 (8))."""
+    a, b, rho = RELAXATION[relaxation_class]
+    rho = rho if rho1000 is None else rho1000
+    mu = sigma_pi / fpk
+    return a * rho * math.exp(b * mu) * (hours / 1000.0) ** (0.75 * (1 - mu)) * 1e-5
+
+
+def time_dependent_loss(eps_cs, phi, sigma_c_qp, delta_sigma_pr, Ep, Ecm, Ap, Ac, Ic, z_cp):
+    """Loss of stress in a tendon by creep, shrinkage and relaxation at one section, EN 1992-1-1:2004 5.10.6,
+    expression (5.46), as a positive number in Pa.
+
+    eps_cs          shrinkage strain, positive
+    sigma_c_qp      concrete stress at the tendon under the quasi-permanent loads and the prestress, compression positive
+    delta_sigma_pr  relaxation loss in Pa, positive
+    z_cp            distance between the centroid of the concrete section and the tendon"""
+    n = Ep / Ecm
+    return (eps_cs * Ep + 0.8 * delta_sigma_pr + n * phi * sigma_c_qp) / (1 + n * Ap / Ac * (1 + Ac / Ic * z_cp ** 2) * (1 + 0.8 * phi))

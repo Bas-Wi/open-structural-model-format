@@ -97,4 +97,68 @@ def shrinkage_table():
     return out
 
 
-BENCHMARKS = [tendon_losses, prestressed_beam, shrinkage_table]
+def rc_section():
+    """Reinforced concrete section: bending resistance, cracked stiffness and compression resistance."""
+    from osmf_solver.rcsection import Section
+    b, h, d, As, fck, fyk = 0.30, 0.50, 0.45, 1.5e-3, 30e6, 500e6
+    fcd, fyd = fck / 1.5, fyk / 1.15
+    sec = Section.rectangle(b, h, fck).bar(h - d, As, fyk)
+    M, x, kappa = sec.ultimate_moment(0.0, details=True)
+    x_ref = As * fyd / (17 / 21 * b * fcd)                 # parabola-rectangle: fill 17/21, centroid at 99/238 x
+    M_ref = As * fyd * (d - 99 / 238 * x_ref)
+    name = "Reinforced concrete section 300 x 500, 1500 mm2"
+    src = EC2 + ", 3.1.7: parabola-rectangle, closed form"
+    out = [result(name, "neutral axis depth at failure", x, x_ref, "m", src, tol=1e-6),
+           result(name, "bending resistance M_Rd", M, M_ref, "N.m", src, tol=1e-6)]
+    # with compression reinforcement and a normal force: equilibrium by hand at the computed neutral axis
+    sec2 = Section.rectangle(b, h, fck).bar(h - d, As, fyk).bar(h - 0.05, 0.6e-3, fyk)
+    Nd = -400e3
+    M2, x2, _ = sec2.ultimate_moment(Nd, details=True)
+    es_top = -3.5e-3 * (x2 - 0.05) / x2
+    es_bot = 3.5e-3 * (d - x2) / x2
+    s_top, s_bot = max(200e9 * es_top, -fyd), min(200e9 * es_bot, fyd)
+    Fc = 17 / 21 * b * x2 * fcd
+    N_hand = -Fc + 0.6e-3 * s_top + As * s_bot
+    M_hand = Fc * (h / 2 - 99 / 238 * x2) - 0.6e-3 * s_top * (h / 2 - 0.05) + As * s_bot * (d - h / 2)
+    out += [result(name, "with N = -400 kN and top bars: normal force by hand at the computed x", N_hand, Nd, "N", src, tol=1e-6),
+            result(name, "with N = -400 kN and top bars: M_Rd about mid-height", M2, M_hand, "N.m", src, tol=1e-6)]
+    # cracked elastic section
+    Ec = 33e9
+    al, rho = 200e9 / Ec, As / (b * d)
+    xi = -al * rho + math.sqrt((al * rho) ** 2 + 2 * al * rho)
+    xc, Icr = sec.cracked_elastic(Ec)
+    out += [result(name, "cracked section: neutral axis x / d", xc / d, xi, "-", "elastic theory, modular ratio", tol=1e-9),
+            result(name, "cracked section: second moment of area", Icr, b * (xi * d) ** 3 / 3 + al * As * (d - xi * d) ** 2, "m4", "elastic theory, modular ratio", tol=1e-9)]
+    # moment-curvature: after yielding the moment approaches M_Rd from below
+    Mk = sec.moment_curvature(0.0, [0.25 * kappa, kappa])
+    out += [result(name, "moment-curvature at the failure curvature", Mk[1], M_ref, "N.m", src, tol=1e-6),
+            result(name, "moment at a quarter of that curvature is lower", float(Mk[0] < Mk[1]), 1.0, "-", "", tol=0)]
+    # concentric compression at eps_c2 = 2 per mille: steel at Es * 0.002 = 400 MPa
+    sec3 = Section.rectangle(b, h, fck).bar(0.05, 1e-3, fyk).bar(h - 0.05, 1e-3, fyk)
+    N3, M3 = sec3.forces(-2.0e-3, 0.0)
+    out.append(result(name, "concentric compression at 2 per mille", -N3, b * h * fcd + 2e-3 * 400e6, "N", EC2 + ", 6.1", tol=1e-9))
+    return out
+
+
+def long_term_losses():
+    """Relaxation and the combined loss by creep, shrinkage and relaxation, against a worked calculation."""
+    name = "Long-term losses of prestress"
+    # low-relaxation strand at 0.7 fpk after 500 000 hours: 0.66 * 2.5 * e^(6.37) * 500^0.225 * 1e-5
+    rel = concrete.relaxation_loss(0.7 * 1860e6, 1860e6, 500000.0, 2)
+    rel_hand = 0.66 * 2.5 * 584.0579 * 4.04834 * 1e-5
+    out = [result(name, "relaxation, class 2, 0.7 fpk, 500 000 h", rel * 100, rel_hand * 100, "%", EC2 + ", 3.3.2 (7), worked by hand", tol=1e-4),
+           result(name, "relaxation, class 1 against class 2 at the same stress", concrete.relaxation_loss(1302e6, 1860e6, 1000.0, 1) /
+                  concrete.relaxation_loss(1302e6, 1860e6, 1000.0, 2), 5.39 * 8.0 * math.exp(6.7 * 0.7) / (0.66 * 2.5 * math.exp(9.1 * 0.7)), "-", EC2 + ", 3.3.2 (7)", tol=1e-9)]
+    # beam 0.4 x 1.0 m, tendon 1400 mm2 at 0.35 m below the centroid
+    Ep, Ecm, Ap, Ac, Ic, z = 195e9, 34e9, 1.4e-3, 0.4, 0.4 / 12, 0.35
+    eps, phi, sc, dpr = 3.0e-4, 2.0, 8.0e6, 0.039 * 1302e6
+    loss = concrete.time_dependent_loss(eps, phi, sc, dpr, Ep, Ecm, Ap, Ac, Ic, z)
+    n = 195 / 34
+    num = 3.0e-4 * 195e9 + 0.8 * dpr + n * 2.0 * 8.0e6             # 58.5 + 40.62 + 91.76 MPa
+    den = 1 + n * (1.4e-3 / 0.4) * (1 + 0.4 / (0.4 / 12) * 0.35 ** 2) * (1 + 1.6)
+    out.append(result(name, "creep, shrinkage and relaxation together", loss / 1e6, num / den / 1e6, "MPa", EC2 + ", 5.10.6 (5.46), worked by hand", tol=1e-9))
+    out.append(result(name, "the same loss is between 150 and 190 MPa", float(150e6 < loss < 190e6), 1.0, "-", "order of magnitude", tol=0))
+    return out
+
+
+BENCHMARKS = [tendon_losses, prestressed_beam, shrinkage_table, rc_section, long_term_losses]

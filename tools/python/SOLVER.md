@@ -52,7 +52,9 @@ osmf-solve hall-am.smf -o results/
 | `staged` | Linear stages that add up; adding and removing elements, changing supports and Properties; creep and shrinkage of Beams by EN 1992-1-1 with `time_dependent` |
 
 Outside the format, as functions: time history (Newmark) and harmonic response (`osmf_solver.analysis`), tendon
-forces with friction and anchor slip, and the creep and shrinkage functions of EN 1992-1-1 (`osmf_solver.concrete`).
+forces with friction and anchor slip, the creep, shrinkage and relaxation functions and the long-term loss of
+prestress of EN 1992-1-1 (`osmf_solver.concrete`), and a reinforced concrete cross-section in bending with normal
+force: resistance, moment-curvature and cracked stiffness (`osmf_solver.rcsection`).
 
 | Element | Shapes | Notes |
 |---|---|---|

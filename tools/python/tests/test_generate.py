@@ -105,3 +105,30 @@ def test_tendon_becomes_loads_that_balance_and_give_the_camber(tmp_path):
     assert abs(cr.quantities["node_reaction"]["values"].sum(axis=0)[2]) < 1e-6 * P0      # self-equilibrating
     bf = cr.quantities["beam_force"]
     assert bf["values"][len(bf["rows"]) // 2][0][0] == pytest.approx(-P0, rel=2e-3)
+
+
+def test_arc_beam_is_segmented_and_solves_to_the_curved_beam_formula(tmp_path):
+    R, Pl = 5.0, 10e3
+    s = math.sqrt(0.5)
+    nodes = [dict(id=U(1), type="Node", number=1, position=[0, 0, R], support={k: "fixed" for k in ("x", "y", "z", "xx", "yy", "zz")}),
+             dict(id=U(2), type="Node", number=2, position=[R, 0, 0])]
+    mat = dict(id=U(10), type="Material", number=1, name="S355", general={"category": "steel"},
+               properties={"elastic_modulus": E, "poisson_ratio": 0.3, "density": 0.0})
+    sec = dict(id=U(11), type="Section", number=1, name="S", definition="explicit", properties={"area": A, "i_y": I, "i_z": I, "i_t": I})
+    prop = dict(id=U(12), type="BeamProperty", number=1, element_type="beam_no_shear", material=U(10), section_i=U(11))
+    beam = dict(id=U(20), type="Beam", number=1, group="G1", node_i=U(1), node_j=U(2), beam_property=U(12),
+                arc_point=[R * s, 0, R * s], arc_segmentation={"segments": 60})
+    lc = dict(id=U(30), type="Loadcase", number=1, name="P", category="variable")
+    load = dict(id=U(40), type="NodeLoad", number=1, loadcase=U(30), node=U(2), coordinate_system="global", values={"fx": Pl})
+    model = dict(nodes=nodes, materials=[mat], sections=[sec], beam_properties=[prop], beams=[beam], loadcases=[lc], loads=[load])
+    src, dst = tmp_path / "s.smf", tmp_path / "a.smf"
+    write_package(src, dict(id=U(97), type="Project", name="t", gravity=[0, 0, -9.81]), model)
+    log = generate_package(src, dst, add_cases=True, plane="xz")
+    assert log["counts"]["analysis_elements"] == 60
+    assert not [x for x in Validator().validate_paths([dst]).findings if x.severity == "error"]
+    _, out, _ = solve_file(dst, tmp_path / "out", quiet=True)
+    cr = [c for res in out.values() for c in res][0]
+    am = json.loads(zipfile.ZipFile(dst).read(next(x for x in zipfile.ZipFile(dst).namelist() if x.startswith("analysis/"))))
+    tip = am["analysis_nodes"]["source"].index(U(2))
+    ref = math.pi * Pl * R ** 3 / (4 * E * I) + math.pi * Pl * R / (4 * E * A)
+    assert cr.u.reshape(-1, 6)[tip][0] == pytest.approx(ref, rel=2e-3)
