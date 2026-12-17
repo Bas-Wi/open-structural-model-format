@@ -6,6 +6,8 @@ Local DOFs per node: u v w rx ry rz.  Rotation of the normal: beta_x = ry, beta_
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from . import continuum
@@ -49,8 +51,14 @@ class Shell:
         self.nodes = [am.node_index[u] for u in row["nodes"]]
         self.X = X = sys.xyz[self.nodes]
         self.prop = prop = pkg.obj(row["property"])
-        mat = pkg.obj(prop["material"])["properties"]
+        mobj = pkg.obj(prop["material"])
+        mat = mobj["properties"]
         self.mat = mat
+        fy = (mobj.get("strength") or {}).get("f_y")
+        self.plastic = None
+        if fy is not None and not prop.get("stiffness") and prop.get("element_type", "shell") in ("shell", "shell_no_shear") \
+                and prop.get("membrane_factor", 1.0) == 1.0 and prop.get("bending_factor", 1.0) == 1.0 and not mat.get("orthotropic"):
+            self.plastic = dict(f_y=fy, hardening=((mobj.get("extensions") or {}).get("osmf_solver") or {}).get("hardening_modulus", 0.0))
         E, nu = mat["elastic_modulus"], mat["poisson_ratio"]
         G = mat.get("shear_modulus") or E / (2 * (1 + nu))
         t = row.get("thickness", prop["thickness"])
@@ -392,3 +400,151 @@ class Shell:
 
 for _n in ("tri3", "tri6", "quad4", "quad8", "quad9"):
     continuum.register(_n, Shell)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Material nonlinearity: von Mises plasticity in layers through the thickness (plane stress in every layer)
+
+N_LAYERS = 9
+
+
+def _plane_stress_return(e, ep, peeq, E, nu, fy, H):
+    """Stress (3), plastic strain (3) and equivalent plastic strain after the strain e, for plane-stress von Mises
+    plasticity with linear isotropic hardening (Simo and Taylor 1986). Engineering shear strain."""
+    G = E / (2 * (1 + nu))
+    ee = e - ep
+    k1 = E / (1 - nu)                      # stiffness of (sx + sy) / sqrt2 against (ex + ey) / sqrt2
+    t1 = k1 * (ee[0] + ee[1]) / math.sqrt(2)
+    t2 = 2 * G * (ee[0] - ee[1]) / math.sqrt(2)
+    t3 = G * ee[2]
+    fbar2 = lambda a, b, c: a * a / 3 + b * b + 2 * c * c            # s^T P s
+    if 0.5 * fbar2(t1, t2, t3) <= (fy + H * peeq) ** 2 / 3 * (1 + 1e-12):
+        return np.array([(t1 + t2) / math.sqrt(2), (t1 - t2) / math.sqrt(2), t3]), ep, peeq
+
+    def state(dg):
+        a, b, c = t1 / (1 + dg * k1 / 3), t2 / (1 + 2 * G * dg), t3 / (1 + 2 * G * dg)
+        f2 = fbar2(a, b, c)
+        al = peeq + dg * math.sqrt(2.0 / 3.0 * f2)
+        return a, b, c, f2, al
+    # scalar equation for the plastic multiplier: sqrt(3/2 f2) = fy + H alpha, by Newton (the function is convex)
+    def res(dg):
+        a, b, c, f2, al = state(dg)
+        return math.sqrt(1.5 * f2) - (fy + H * al)
+    dg, r = 0.0, res(0.0)
+    scale = 1.0 / (2 * G)
+    for _ in range(60):
+        if abs(r) <= 1e-13 * fy:
+            break
+        h = 1e-7 * scale + 1e-7 * dg
+        d = (res(dg + h) - r) / h
+        new = dg - r / d
+        if new < 0:
+            new = dg / 2
+        dg, r = new, res(new)
+    a, b, c, f2, al = state(dg)
+    s = np.array([(a + b) / math.sqrt(2), (a - b) / math.sqrt(2), c])
+    Ps = np.array([(2 * s[0] - s[1]) / 3, (2 * s[1] - s[0]) / 3, 2 * s[2]])
+    return s, ep + dg * Ps, al
+
+
+def _shell_nl_new(self):
+    g = len(self.gp)
+    return dict(ep=np.zeros((g, N_LAYERS, 3)), peeq=np.zeros((g, N_LAYERS)), a=np.zeros(4))
+
+
+def _shell_nl_local(self, dl, hist, tangent=True):
+    """Local forces (6n) and tangent for the local deformations dl with layered plasticity.
+    Returns (fl, Kt, new history with the resultants at the integration points)."""
+    pl = self.plastic
+    E, nu = self.mat["elastic_modulus"], self.mat["poisson_ratio"]
+    fy, H = pl["f_y"], pl.get("hardening", 0.0)
+    C = E / (1 - nu * nu) * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+    t = self.t
+    # Simpson's rule through the thickness
+    z = np.linspace(-t / 2, t / 2, N_LAYERS)
+    w = np.ones(N_LAYERS)
+    w[1:-1:2], w[2:-1:2] = 4, 2
+    w *= t / (N_LAYERS - 1) / 3
+    if not hasattr(self, "K_rest"):
+        K0 = self.Kl + (self.Kau.T @ self.Kaa_inv @ self.Kau if self.enh else 0.0)
+        Kmb = sum(g["dA"] * (g["Bm"].T @ self.A @ g["Bm"] + g["Bb"].T @ self.D @ g["Bb"]) for g in self.gp)
+        self.K_rest = K0 - Kmb                       # transverse shear and drilling stay elastic
+    alpha = hist["a"].copy()
+    nd = 6 * self.nn
+    Kaa_reg = 1e-8 * np.linalg.inv(self.Kaa_inv) if self.enh else None      # keeps the enhanced modes regular at full yield
+    step = 1e-7 * fy / E
+
+    def section(eps, kap, ep0, pq0, need_t):
+        Nn, Mm = np.zeros(3), np.zeros(3)
+        At, Bt, Dt = np.zeros((3, 3)), np.zeros((3, 3)), np.zeros((3, 3))
+        epn, pqn = ep0.copy(), pq0.copy()
+        for k in range(N_LAYERS):
+            e = eps + z[k] * kap
+            s, epn[k], pqn[k] = _plane_stress_return(e, ep0[k], pq0[k], E, nu, fy, H)
+            Nn += w[k] * s
+            Mm += w[k] * z[k] * s
+            if need_t:
+                if pqn[k] == pq0[k]:
+                    Ct = C
+                else:
+                    Ct = np.zeros((3, 3))
+                    for j in range(3):
+                        de = np.zeros(3)
+                        de[j] = step
+                        Ct[:, j] = (_plane_stress_return(e + de, ep0[k], pq0[k], E, nu, fy, H)[0]
+                                    - _plane_stress_return(e - de, ep0[k], pq0[k], E, nu, fy, H)[0]) / (2 * step)
+                At += w[k] * Ct
+                Bt += w[k] * z[k] * Ct
+                Dt += w[k] * z[k] ** 2 * Ct
+        return Nn, Mm, At, Bt, Dt, epn, pqn
+
+    for _it in range(12 if self.enh else 1):
+        fl = self.K_rest @ dl
+        Kt = self.K_rest.copy() if tangent else None
+        ra, Kaa, Kau = np.zeros(4), (Kaa_reg.copy() if self.enh else np.zeros((4, 4))), np.zeros((4, nd))
+        new = dict(ep=hist["ep"].copy(), peeq=hist["peeq"].copy(), a=alpha, res=[])
+        for i, g in enumerate(self.gp):
+            eps = g["Bm"] @ dl + (g["Gm"] @ alpha if self.enh else 0.0)
+            kap = g["Bb"] @ dl
+            Nn, Mm, At, Bt, Dt, new["ep"][i], new["peeq"][i] = section(eps, kap, hist["ep"][i], hist["peeq"][i], tangent or self.enh)
+            dA = g["dA"]
+            fl = fl + dA * (g["Bm"].T @ Nn + g["Bb"].T @ Mm)
+            new["res"].append(np.concatenate([Nn, Mm]))
+            if tangent:
+                Kt += dA * (g["Bm"].T @ At @ g["Bm"] + g["Bm"].T @ Bt @ g["Bb"] + g["Bb"].T @ Bt @ g["Bm"] + g["Bb"].T @ Dt @ g["Bb"])
+            if self.enh:
+                ra += dA * g["Gm"].T @ Nn
+                Kaa += dA * g["Gm"].T @ At @ g["Gm"]
+                Kau += dA * g["Gm"].T @ (At @ g["Bm"] + Bt @ g["Bb"])
+        if not self.enh:
+            break
+        if np.linalg.norm(ra) <= 1e-10 * max(np.linalg.norm(fl), 1e-30):
+            if tangent:
+                Kt = Kt - Kau.T @ np.linalg.solve(Kaa, Kau)
+            break
+        alpha = alpha - np.linalg.solve(Kaa, ra)
+    new["a"] = alpha
+    new["res"] = np.array(new["res"])
+    return fl, Kt, new
+
+
+def _shell_nl_results(self, new, dl):
+    """shell_force from the resultants at the integration points (N and M with plasticity, elastic shear)."""
+    vals = np.array([np.concatenate([r, self.S_eff @ (self._Bs(g["xi"]) @ dl)]) for r, g in zip(new["res"], self.gp)])
+    sh = self.sh
+    if sh.name == "quad4":
+        nod = np.linalg.solve(shape("quad4").N(sh.gp), vals)
+    elif sh.name == "tri3":
+        nod = np.tile(vals.mean(axis=0), (3, 1))
+    else:
+        lin = shape("quad4" if sh.name.startswith("quad") else "tri3")
+        coef, *_ = np.linalg.lstsq(lin.N(sh.gp), vals, rcond=None)
+        nod = lin.N(sh.nat) @ coef
+    peeq = np.tile(new["peeq"].max(), (self.nn, 1))
+    return {"shell_force": (nod, dict(coordinate_system="element_local", location_type="element_node", components=COMP, units=UNITS)),
+            "shell_plastic_strain": (peeq, dict(coordinate_system="element_local", location_type="element_node", components="peeq", units="-"))}
+
+
+Shell.nl_new = _shell_nl_new
+Shell.nl_local = _shell_nl_local
+Shell.nl_results = _shell_nl_results

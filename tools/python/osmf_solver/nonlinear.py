@@ -2,7 +2,8 @@
 nonlinear springs; load control, displacement control and arc length [R31].
 
 Solids: total Lagrangian (Green-Lagrange strain, second Piola-Kirchhoff stress), von Mises plasticity.
-Beams and Shells: corotational, with their linear local stiffness (small strains), elastic.
+Beams and Shells: corotational, with their linear local stiffness (small strains). Beams are elastic; Shells
+have von Mises plasticity in layers through the thickness (plane stress per layer, elastic transverse shear).
 Springs and couplings keep their small-displacement kinematics.
 """
 from __future__ import annotations
@@ -32,6 +33,7 @@ class NLSolution:
         self.residual = None
         self.beam_ends = {}
         self.cables = {}
+        self.shell_nl = {}
         self.cont = {}
 
 
@@ -57,13 +59,15 @@ class Model:
             if sys.slaves:
                 sys.warn("couplings keep their small-rotation form in a large-displacement calculation")
         if material:
-            if sys.beams or any(c.kind == "shell" for c in sys.continua):
-                sys.warn("material nonlinearity is supported for Solids only; Beams and Shells stay elastic")
-            if not any(c.kind == "solid" and c.plastic for c in sys.continua):
-                sys.warn("material nonlinearity asked, but no Material of a Solid has a yield strength f_y")
+            if sys.beams:
+                sys.warn("material nonlinearity is supported for Shells and Solids; Beams stay elastic")
+            if geometric and any(c.kind == "shell" and c.plastic for c in sys.continua):
+                sys.warn("plasticity of Shells together with large displacements is not validated and may converge slowly")
+            if not any(c.plastic for c in sys.continua):
+                sys.warn("material nonlinearity asked, but no Material of a Shell or Solid has a yield strength f_y")
         if any(b.one_way for b in sys.beams):
             sys.warn("struts and ties act in both directions in a calculation with load steps")
-        self.hist = {id(c): c.nl_new() for c in sys.continua if c.kind == "solid"}
+        self.hist = {id(c): c.nl_new() for c in sys.continua if c.kind == "solid" or (material and c.plastic)}
         self.trial = {}
 
     def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
@@ -92,6 +96,22 @@ class Model:
                 pl = c.plastic if self.material else None
                 fe, Ke, new = c.nl_state(ut[c.nodes], factors, self.geometric, pl, self.hist[id(c)], tangent)
                 self.trial[id(c)] = new
+            elif self.material and c.plastic:
+                box = {}
+
+                def law(d, c=c, box=box):
+                    fl, Kt, box["new"] = c.nl_local(d, self.hist[id(c)], tangent)
+                    return fl, Kt
+                if self.geometric:
+                    d, fl, fe, Ke = self.cor[id(c)].state(sys.xyz[c.nodes] + ut[c.nodes], Rn[c.nodes], tangent, law=law)
+                else:
+                    d = c.T @ u[c.dofs]
+                    fl, Kt = law(d)
+                    fe, Ke = c.T.T @ fl, (c.T.T @ Kt @ c.T if tangent else None)
+                self.trial[id(c)] = box["new"]
+                if sol is not None:
+                    sol.cont[id(c)] = d
+                    sol.shell_nl[id(c)] = box["new"]
             elif self.geometric:
                 d, fl, fe, Ke = self.cor[id(c)].state(sys.xyz[c.nodes] + ut[c.nodes], Rn[c.nodes], tangent)
                 if sol is not None:

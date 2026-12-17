@@ -45,7 +45,7 @@ osmf-solve hall-am.smf -o results/
 | Analysis Type | Supported |
 |---|---|
 | `linear_static` | Yes, with iteration of nonlinear springs, struts and ties [R32] |
-| `nonlinear_static` | Second-order theory (P-delta) in one step, or large displacements and rotations with load steps; load, displacement and arc-length control; von Mises plasticity of Solids; cables as exact catenaries |
+| `nonlinear_static` | Second-order theory (P-delta) in one step, or large displacements and rotations with load steps; load, displacement and arc-length control; von Mises plasticity of Solids and Shells; cables as exact catenaries |
 | `linear_buckling` | Yes |
 | `modal` | Yes, consistent or lumped mass, rigid-body modes by a shift |
 | `response_spectrum` | Yes: CQC, SRSS or absolute sum; directions by SRSS or 100/30 |
@@ -61,7 +61,7 @@ force: resistance, moment-curvature and cracked stiffness (`osmf_solver.rcsectio
 | Beam | `beam2` | Timoshenko or Euler-Bernoulli, tapered, offsets, releases, bar, strut, tie, cable |
 | Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
 | Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
-| Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Orthotropy, plasticity |
+| Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
 | Coupling | rigid, equal, distributing | |
 
 ## Settings that the format does not have
@@ -87,7 +87,8 @@ long time, add a last stage with an empty Case and a late `time`.
 
 ## Known limits
 
-- Material nonlinearity only for Solids; Beams and Shells stay elastic.
+- Material nonlinearity for Solids and for Shells (von Mises in 9 layers, plane stress per layer); Beams stay elastic.
+  `tri3` is up to 8 % too stiff in plastic bending. Plastic Shells together with large displacements are not validated.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their

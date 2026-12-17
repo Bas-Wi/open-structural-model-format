@@ -7,7 +7,7 @@ from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, s
 
 FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.cantilever_gap, contact.beam_liftoff,
         contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
-        nonlinear.plastic_bar, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
+        nonlinear.plastic_bar, nonlinear.plastic_shell, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
         concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,

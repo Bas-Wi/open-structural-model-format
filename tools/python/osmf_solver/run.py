@@ -236,6 +236,8 @@ def continuum_results(sys, u, factors, nl=None):
             res = c.results(u, factors)
         elif c.kind == "solid":
             res = c.nl_results(nl.model.trial[id(c)])
+        elif id(c) in getattr(nl, "shell_nl", {}):
+            res = c.nl_results(nl.shell_nl[id(c)], nl.cont[id(c)])
         elif id(c) in nl.cont:
             res = c.results(u, factors, ul=nl.cont[id(c)])
         else:

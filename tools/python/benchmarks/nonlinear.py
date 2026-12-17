@@ -318,4 +318,61 @@ def plastic_beam():
     return out
 
 
-BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam]
+def plastic_shell():
+    """Shells with plasticity in layers: a strip in tension with hardening (exact) and a strip in pure bending,
+    perfectly plastic, by imposed end rotation: M / M_y = 1.5 (1 - (k_y / k)^2 / 3)."""
+    out = []
+    E, fy, Hh, sig, t, bw, Ls = 2.0e11, 2.5e8, 2.0e10, 3.5e8, 0.02, 0.2, 1.0
+    for kind in ("quad4", "tri3", "quad8"):
+        B = Builder(f"nl-plastic-shell-tension-{kind}", global_restraints={"z": "fixed", "xx": "fixed", "yy": "fixed", "zz": "fixed"})
+        prop = B.shell_property(B.material(E, 0.3, f_y=fy, hardening=Hh), t)
+        N, f = shell_grid(B, prop, kind, 2, 1, lambda s, tt: (Ls * s, bw * tt, 0.0))
+        lc = B.loadcase("N")
+        imax, jmax = max(i for i, _ in N), max(j for _, j in N)
+        for (i, j), nd in N.items():
+            if i == 0:
+                B.support(nd, ["x"] + (["y"] if j == 0 else []))
+            if i == imax:       # consistent nodal forces of a uniform edge traction
+                if f == 1:
+                    w = 0.5 if j in (0, jmax) else 1.0
+                    w /= jmax
+                else:
+                    w = (1 / 6 if j in (0, jmax) else 4 / 6 if j % 2 else 2 / 6) / (jmax / 2)
+                B.load("NodeLoad", lc, node=nd, values={"fx": sig * t * bw * w})
+        B.task("nonlinear_static", [B.case("load", {lc: 1.0})], geometric=False, material=True, load_steps=4)
+        r = Run(B)
+        tip = N[(imax, 0)]
+        eps = sig / E + (sig - fy) / Hh
+        q = r.case().quantities
+        out.append(result(f"Plastic shell strip in tension {kind}", "elongation", r.u(tip)[0], eps * Ls, "m", "exact: s/E + (s - fy)/H", tol=1e-6))
+        out.append(result(f"Plastic shell strip in tension {kind}", "equivalent plastic strain", q["shell_plastic_strain"]["values"][0, 0, 0], (sig - fy) / Hh, "-", "exact", tol=1e-6))
+    fy = 2.35e8
+    My = fy * bw * t * t / 6
+    ky = 2 * fy / (E * t)
+    geo = False     # together with large rotations the plastic shell is not validated yet
+    for kind, nel, tol in (("quad4", 4, 0.02), ("tri3", 4, 0.09), ("quad8", 2, 0.02)):
+        B = Builder(f"nl-plastic-shell-bending-{kind}{'-large' if geo else ''}")
+        prop = B.shell_property(B.material(E, 0.0, f_y=fy), t)
+        N, f = shell_grid(B, prop, kind, nel, 1, lambda s, tt: (Ls * s, bw * tt, 0.0))
+        lc = B.loadcase("rotation")
+        imax = max(i for i, _ in N)
+        for (i, j), nd in N.items():
+            if i == 0:
+                B.support(nd, ["x", "y", "z", "xx", "yy", "zz"])
+            elif i == imax:
+                B.support(nd, ["yy"])
+                B.load("SupportDisplacementLoad", lc, node=nd, values={"ry": 5 * ky * Ls})
+        cases = [B.case(f"k = {m} ky", {lc: m / 5}) for m in (1, 2, 5)]
+        B.task("nonlinear_static", cases, geometric=geo, material=True, load_steps=5, **(LD if geo else {}))
+        r = Run(B)
+        for n, m in enumerate((1, 2, 5)):
+            q = r.case(n).quantities["node_reaction"]
+            M = sum(v[4] for nid, v in zip(q["rows"], q["values"]) if abs(r.xyz(nid)[0] - Ls) < 1e-9)
+            ref = My * (m if m <= 1 else 1.5 * (1 - 1 / (3 * m * m)))
+            out.append(result(f"Plastic shell strip in bending {kind}{', large rotations' if geo else ''}", f"moment at curvature {m} k_y", abs(M), ref, "N.m",
+                              "beam theory, rectangular section", "9 layers, Simpson's rule through the thickness" +
+                              ("; tri3 is too stiff in plastic bending, use quad4 or quad8" if kind == "tri3" else ""), tol=tol))
+    return out
+
+
+BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell]

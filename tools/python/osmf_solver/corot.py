@@ -129,19 +129,23 @@ class Corot:
         d = np.concatenate([t, r], axis=2).reshape(len(x), -1)
         return d if self.post is None else d @ self.post.T
 
-    def state(self, x, R, tangent=True):
-        """d, global force (6n) and tangent (6n, 6n) at node positions x (n, 3) and node rotations R (n, 3, 3)."""
+    def state(self, x, R, tangent=True, law=None):
+        """d, global force (6n) and tangent (6n, 6n) at node positions x (n, 3) and node rotations R (n, 3, 3).
+        law(d) -> (local force, local tangent) replaces the linear law Kl d (material nonlinearity)."""
         nd = 6 * self.n
         d0 = self.local(x[None], R[None])[0]
         x1 = x[None] + self.dx
         R1 = self.dR @ R[None]
         d1 = self.local(x1, R1)
         J = ((d1[0::2] - d1[1::2]) / (2 * self.h[:, None])).T          # (m, i)
-        fl = self.Kl @ d0
+        if law is None:
+            fl, Kl = self.Kl @ d0, self.Kl
+        else:
+            fl, Kl = law(d0)
         f = J.T @ fl
         if not tangent:
             return d0, fl, f, None
-        K = J.T @ self.Kl @ J
+        K = J.T @ Kl @ J
         if np.any(fl):
             # second level: g = fl . d at all pairs of perturbations
             x2 = (x1[:, None] + self.dx[None]).reshape(-1, self.n, 3)
