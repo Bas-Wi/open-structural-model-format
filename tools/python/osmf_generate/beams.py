@@ -7,10 +7,13 @@ What it does:
     element [AM16];
   - local axes by conventions.md §4 [B25] with the rotation of the Beam Property, stored on the element [AM4];
   - Node, Beam and Support Displacement Loads are worked out on the elements, with `source` [AM5];
+  - a Tendon whose Path Points all lie in straight Beams becomes Beam Point Loads in its Loadcase, with `source`
+    the Tendon: the anchor forces, the deviation forces and the friction, after friction and anchor slip [PT1];
+  - Structural States stay in the Structural Model; their deltas on Beams and Nodes are followed by osmf-solve;
   - optionally one linear Task with a Case per Loadcase, so that the package can be solved at once.
 
 What it does not do (reported, never silent): Shells, Solids, Springs, Ground Springs, Constraints, Masses,
-Free Loads, Tendons, Structural States, and releases with a DOF Behaviour [B24].
+Free Loads, Tendons in Shells or with free points, and releases with a DOF Behaviour [B24].
 """
 from __future__ import annotations
 
@@ -27,8 +30,7 @@ import numpy as np
 
 NS = uuid.UUID("6f1d3c7e-2b7a-4a55-9c53-0d1e6a1f7b21")
 TOL = 1e-6
-UNSUPPORTED = ("shells", "solids", "springs", "ground_springs", "constraints", "masses", "free_loads", "tendons",
-               "structural_states")
+UNSUPPORTED = ("shells", "solids", "springs", "ground_springs", "constraints", "masses", "free_loads")
 BEAM_SPAN_LOADS = ("BeamLineLoad", "BeamThermalLoad", "BeamStrainLoad", "BeamInitialForceLoad")
 
 
@@ -272,12 +274,49 @@ def generate(project, structural, max_size=None, name="Analysis Model", number=1
         else:
             log["skipped"][t] = log["skipped"].get(t, 0) + 1
 
+    # ---------------------------------------------------------------- tendons as loads [PT1]
+    n_tendons = 0
+    for td in structural.get("tendons", []):
+        if td.get("inactive"):
+            continue
+        pts, hosts = [], []
+        for pp in td["path"]:
+            hb = by_id.get(pp.get("beam")) if "beam" in pp else None
+            if hb is None or hb.get("arc_point") is not None or hb["id"] not in pieces:
+                pts = None
+                break
+            pi, pj = pos[hb["node_i"]], pos[hb["node_j"]]
+            x, y = default_axes(pj - pi, (by_id[hb["beam_property"]].get("rotation", 0.0)))
+            ecc = pp.get("y", 0.0) * y + pp.get("z", 0.0) * np.cross(x, y)
+            pts.append(pi + pp["position"] * (pj - pi) + ecc)
+            hosts.append((hb["id"], pp["position"], ecc))
+        if pts is None:
+            log["skipped"]["tendons not fully in straight Beams"] = log["skipped"].get("tendons not fully in straight Beams", 0) + 1
+            continue
+        from osmf_solver import concrete
+        ep = by_id[td["material"]]["properties"]["elastic_modulus"]
+        _, P = concrete.tendon_force(np.array(pts), td["jacking_force"], td.get("friction", 0.0), td.get("wobble", 0.0),
+                                     td.get("anchor_slip", 0.0), td["jacking_end"], ea=ep * td["area"])
+        F = concrete.tendon_point_forces(np.array(pts), P)
+        fake = {"id": td["id"], "type": "BeamPointLoad", "loadcase": td["loadcase"]}
+        for (bid, tp, ecc), f in zip(hosts, F):
+            rows = pieces[bid]
+            a, c, eid, _ = next((r for r in rows if r[0] - 1e-12 <= tp <= r[1] + 1e-12), rows[-1])
+            m = np.cross(ecc, f)
+            vals = {k: float(v) for k, v in zip(("fx", "fy", "fz", "mx", "my", "mz"), np.r_[f, m]) if abs(v) > 1e-9}
+            if vals:
+                add(fake, beam=eid, coordinate_system="global", positions="relative",
+                    position=float(min(max((tp - a) / (c - a), 0.0), 1.0)), values=vals)
+        n_tendons += 1
+    if n_tendons:
+        log["tendons"] = n_tendons
+
     cols = ["id", "number", "shape", "nodes", "property", "x_axis", "y_axis", "source", "positions"] + (["cable"] if any("cable" in e for e in elements) else [])
     table = {c: [e.get(c) for e in elements] for c in cols}
     if not any(an["support"]):
         del an["support"]
     am = {"id": uid("am"), "type": "AnalysisModel", "number": number, "name": name, "status": "current",
-          "generation": {k: v for k, v in {"max_size": max_size}.items() if v},
+          "generation": {k: v for k, v in {"max_size": max_size, "tendons": "loads" if n_tendons else None}.items() if v},
           "provenance": {"application": "osmf-generate", "application_version": "0.1",
                          "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S+00:00")}}
     if not am["generation"]:

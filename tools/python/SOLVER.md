@@ -90,8 +90,9 @@ long time, add a last stage with an empty Case and a late `time`.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
   mean, so the mesh has to follow the moment line. Relaxation and the long-term losses of Tendons are not included.
-- Tendons, Free Loads, traffic, Combinations, Envelopes and Design Checks are not calculated.
-- `osmf-generate` handles Beams only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
+- A Tendon is calculated as the Loads that `osmf-generate` makes of it (Tendons in straight Beams); its long-term losses are not.
+- Free Loads, traffic, Combinations, Envelopes and Design Checks are not calculated.
+- `osmf-generate` handles Beams and the Tendons in them only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
 
 ## Validation
 

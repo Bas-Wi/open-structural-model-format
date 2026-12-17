@@ -71,3 +71,37 @@ def test_arc():
     assert arc.point(0.5) == pytest.approx([math.sqrt(0.5), math.sqrt(0.5), 0])
     big = Arc(np.array([1.0, 0, 0]), np.array([-1.0, 0, 0]), np.array([0.0, -1, 0]))
     assert big.length == pytest.approx(1.5 * math.pi)
+
+
+def test_tendon_becomes_loads_that_balance_and_give_the_camber(tmp_path):
+    Lb, f, P0, Ec, b, h = 20.0, 0.4, 2.0e6, 3.3e10, 0.5, 1.2
+    Ab, Ib = b * h, b * h ** 3 / 12
+    nodes = [dict(id=U(1), type="Node", number=1, position=[0, 0, 0], support={"x": "fixed", "y": "fixed", "z": "fixed", "xx": "fixed"}),
+             dict(id=U(2), type="Node", number=2, position=[Lb, 0, 0], support={"y": "fixed", "z": "fixed"})]
+    mats = [dict(id=U(10), type="Material", number=1, name="C35/45", general={"category": "concrete"},
+                 properties={"elastic_modulus": Ec, "poisson_ratio": 0.2, "density": 0.0}),
+            dict(id=U(13), type="Material", number=2, name="Y1860", general={"category": "prestressing_steel"},
+                 properties={"elastic_modulus": 1.95e11, "poisson_ratio": 0.3, "density": 7850.0})]
+    sec = dict(id=U(11), type="Section", number=1, name="S", definition="explicit", properties={"area": Ab, "i_y": Ib, "i_z": h * b ** 3 / 12, "i_t": 0.1})
+    prop = dict(id=U(12), type="BeamProperty", number=1, element_type="beam_no_shear", material=U(10), section_i=U(11))
+    beam = dict(id=U(20), type="Beam", number=1, group="G1", node_i=U(1), node_j=U(2), beam_property=U(12))
+    lc = dict(id=U(30), type="Loadcase", number=1, name="prestress", category="prestress")
+    n = 40
+    tendon = dict(id=U(50), type="Tendon", number=2, group="G1", material=U(13), area=0.0015, loadcase=U(30), jacking_force=P0, jacking_end="start",
+                  path=[dict(beam=U(20), position=i / n, z=-4 * f * (i / n) * (1 - i / n)) for i in range(n + 1)])
+    model = dict(nodes=nodes, materials=mats, sections=[sec], beam_properties=[prop], beams=[beam], loadcases=[lc], tendons=[tendon])
+    src, dst = tmp_path / "s.smf", tmp_path / "a.smf"
+    write_package(src, dict(id=U(98), type="Project", name="t", gravity=[0, 0, -9.81]), model)
+    log = generate_package(src, dst, max_size=0.5, add_cases=True)
+    assert log.get("tendons") == 1 and not log["skipped"]
+    assert not [x for x in Validator().validate_paths([dst]).findings if x.severity == "error"]
+    _, out, _ = solve_file(dst, tmp_path / "out", quiet=True)
+    cr = [c for res in out.values() for c in res][0]
+    am = json.loads(zipfile.ZipFile(dst).read(next(x for x in zipfile.ZipFile(dst).namelist() if x.startswith("analysis/"))))
+    pos = np.array(am["analysis_nodes"]["position"])
+    mid = int(np.argmin(abs(pos[:, 0] - Lb / 2)))
+    camber = 5 * (8 * P0 * f / Lb ** 2) * Lb ** 4 / (384 * Ec * Ib)
+    assert cr.u.reshape(-1, 6)[mid][2] == pytest.approx(camber, rel=0.01)
+    assert abs(cr.quantities["node_reaction"]["values"].sum(axis=0)[2]) < 1e-6 * P0      # self-equilibrating
+    bf = cr.quantities["beam_force"]
+    assert bf["values"][len(bf["rows"]) // 2][0][0] == pytest.approx(-P0, rel=2e-3)
