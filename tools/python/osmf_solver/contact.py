@@ -147,6 +147,21 @@ def build(sys):
     """Adds the contact elements of the Analysis Model to sys.springs."""
     defs = (((sys.am.raw.get("analysis_model") or {}).get("extensions") or {}).get("osmf_solver") or {}).get("contacts") or []
     sys.contacts = []
+    # contacts between Shells and Solids of the Structural Model: their elements are the ones generated from them
+    members = sys.pkg.structural.get("contacts") or []
+    if members:
+        by_source = {}
+        for c in sys.continua:
+            if c.row.get("source"):
+                by_source.setdefault(c.row["source"], []).append(c.row["id"])
+        defs = list(defs)
+        for cd in members:
+            d = dict(cd)
+            for key in ("slave", "master"):
+                surf = dict(cd[key])
+                surf["elements"] = [e for m in surf.pop("members", []) for e in by_source.get(m, [])] + list(surf.get("elements", []))
+                d[key] = surf
+            defs.append(d)
     if not defs:
         return
     free = _free_faces(sys)

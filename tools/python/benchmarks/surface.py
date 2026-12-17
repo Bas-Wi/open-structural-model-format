@@ -104,29 +104,46 @@ def shell_on_shell():
     return _sliding("shell", "shell")
 
 
-def leaf_springs():
+def leaf_springs(members=False):
     """Two cantilever plates above each other with a gap: the upper one is loaded at its tip and comes to rest on the lower one."""
     L, b, t1, t2, gap, P = 1.0, 0.2, 0.02, 0.015, 0.004, 400.0
     Em = 2.0e11
     I1, I2 = b * t1 ** 3 / 12, b * t2 ** 3 / 12
     c1, c2 = L ** 3 / (3 * Em * I1), L ** 3 / (3 * Em * I2)
     R = (P * c1 - gap) / (c1 + c2)
-    B = Builder("surface-leaf-springs")
+    B = Builder("surface-leaf-springs" + ("-members" if members else ""))
     mat = B.material(Em, 0.0, name="Steel")
     z2 = -(t1 + t2) / 2 - gap
-    n1, e1 = _plate(B, B.shell_property(mat, t1), 0, L, 0, b, 10, 2, 0.0)
-    n2, e2 = _plate(B, B.shell_property(mat, t2), 0, L, 0, b, 7, 3, z2)
+    p1, p2 = B.shell_property(mat, t1), B.shell_property(mat, t2)
+    n1, e1 = _plate(B, p1, 0, L, 0, b, 10, 2, 0.0)
+    n2, e2 = _plate(B, p2, 0, L, 0, b, 7, 3, z2)
+    if members:
+        # the two plates as Shells of the Structural Model; the elements name the Shell they were generated from
+        shells = []
+        for k, (z, prop, els) in enumerate(((0.0, p1, e1), (z2, p2, e2))):
+            corners = [B._obj("nodes", "Node", position=[x, y, z])
+                       for q, (x, y) in enumerate(((0, 0), (L, 0), (L, b), (0, b)))]
+            shells.append(B._obj("shells", "Shell", name=("upper", "lower")[k] + " plate", group="G1", outline={"nodes": corners}, shell_property=prop))
+            for e in B.elements:
+                if e["id"] in set(els):
+                    e["source"] = shells[-1]
+        B.nodes["number"] = [n + 100 for n in B.nodes["number"]]      # generated nodes and elements number above those of the Structural Model [O16]
+        for e in B.elements:
+            e["number"] += 100
     for n in (n1, n2):
         for nd in n[0]:
             B.support(nd, ["x", "y", "z", "xx", "yy", "zz"])
     lc = B.loadcase("P")
     for j, nd in enumerate(n1[-1]):
         B.load("NodeLoad", lc, node=nd, coordinate_system="global", values={"fz": -P * (0.25 if j in (0, 2) else 0.5)})
-    B.contact(e1, e2, name="leaf on leaf")
+    if members:
+        B.member_contact([shells[0]], [shells[1]], name="leaf on leaf")
+    else:
+        B.contact(e1, e2, name="leaf on leaf")
     B.task("linear_static", [B.case("P", {lc: 1.0})])
     run = Run(B)
     c = _contact(run)
-    name = "Two cantilever plates with a gap of 4 mm (Shells on Shells, 10 and 7 elements)"
+    name = "Two cantilever plates with a gap of 4 mm (Shells on Shells, 10 and 7 elements)" + (", contact between the Shells of the Structural Model" if members else "")
     src = "beam theory: contact at the tip, R = (P L^3 / 3 E I1 - gap) / (L^3 / 3 E I1 + L^3 / 3 E I2)"
     return [result(name, "contact force", c[:, 0].sum(), R, "N", src, tol=0.02),
             result(name, "tip deflection of the upper plate", -run.u(n1[-1][1])[2], (P - R) * c1, "m", src, tol=0.02),
@@ -204,4 +221,9 @@ def hertz_surface(nc=32, nb=21):
             result(name, "iterations converged", 1.0 if r.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
 
 
-BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs]
+def leaf_springs_members():
+    """The same, with the contact defined between the two Shells of the Structural Model."""
+    return leaf_springs(members=True)
+
+
+BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs, leaf_springs_members]

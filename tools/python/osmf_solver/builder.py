@@ -132,6 +132,18 @@ class Builder:
         self.uses_extension = True
         return c
 
+    def member_contact(self, slave, master, friction=0.0, name="contact", slave_side=None, master_side=None, **keys):
+        """Contact between Shells or Solids of the Structural Model (collection `contacts`, proposal K17)."""
+        sl, ma = {"members": list(slave)}, {"members": list(master)}
+        if slave_side:
+            sl["side"] = slave_side
+        if master_side:
+            ma["side"] = master_side
+        c = dict(id=self._id("contact"), type="Contact", number=len(self.structural.get("contacts", [])) + 1, name=name, slave=sl, master=ma, friction=friction, **keys)
+        self.structural.setdefault("contacts", []).append(c)
+        self.uses_extension = True
+        return c
+
     def coupling(self, source, target, coupling="rigid", dofs=("x", "y", "z", "xx", "yy", "zz")):
         c = {"id": self._id("coupling"), "type": "AnalysisCoupling", "number": len(self.couplings) + 1,
              "source_nodes": [{"node": source, "weight": 1.0}], "target_node": target, "coupling": coupling,

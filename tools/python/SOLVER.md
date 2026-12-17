@@ -162,6 +162,11 @@ Shells the rotations of the nodes take part in the slip of the surface. The pair
 small sliding. Results per slave node are in the quantity `contact_force` (`fn ft1 ft2 pressure opening`).
 Friction makes a `linear_static` Case iterate with a line search; a load history needs `sequence`.
 
+A contact belongs in the Structural Model (proposal K17): a collection `contacts` there holds the same objects with
+`members` (Shells and Solids) in place of `elements`. The solver takes the elements whose `source` is one of the
+members. `Builder.member_contact` writes it; `Builder.contact` writes the Analysis Model form for a mesh without a
+Structural Model.
+
 ## Riveted joints
 
 `benchmarks/rivets.py` holds the models of Rodenburg, Hengeveld and Maljaars (IABSE Ghent 2025) that the solver can make:

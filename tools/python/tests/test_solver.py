@@ -11,7 +11,7 @@ FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.can
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
         concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, traffic.combinations, traffic.free_loads, submodel.shell_to_shell, submodel.beam_to_shell, submodel.beam_to_solid, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
-        staged.restrained_shrinkage, staged.made_continuous, contact.friction_block, contact.friction_bar, surface.solid_on_solid, surface.shell_on_solid, surface.solid_on_shell, surface.shell_on_shell, surface.leaf_springs, rivets.rivet_rows, rivets.hole_in_strip, rivets.pin_loaded_hole, rivets.riveted_web]
+        staged.restrained_shrinkage, staged.made_continuous, contact.friction_block, contact.friction_bar, surface.solid_on_solid, surface.shell_on_solid, surface.solid_on_shell, surface.shell_on_shell, surface.leaf_springs, surface.leaf_springs_members, rivets.rivet_rows, rivets.hole_in_strip, rivets.pin_loaded_hole, rivets.riveted_web]
 
 
 @pytest.mark.parametrize("bench", FAST, ids=lambda f: f.__name__)
