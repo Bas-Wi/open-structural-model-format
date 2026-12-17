@@ -3,13 +3,13 @@ import pytest
 
 pytest.importorskip("scipy")
 
-from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, shells, solids  # noqa: E402
+from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, shells, solids, traffic  # noqa: E402
 
 FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.cantilever_gap, contact.beam_liftoff,
         contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
         nonlinear.plastic_bar, nonlinear.plastic_shell, nonlinear.plastic_frames, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
         dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
-        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, cables.catenary_level,
+        concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
         staged.restrained_shrinkage, staged.made_continuous]
 
@@ -62,3 +62,23 @@ def test_geometry_section_with_bars():
     assert abs(p["area"] / A - 1) < 1e-12 and abs(p["centroid"][1] - zc) < 1e-15
     assert abs(p["i_y"] / (b * h ** 3 / 12 + b * h * zc ** 2 + n * a * (z - zc) ** 2) - 1) < 1e-12
     assert abs(p["area_mass"] / (b * h) - 1) < 1e-12
+
+
+def test_traffic_results_are_valid_smr():
+    """The .smr of an influence and of a traffic Task pass the reference validator."""
+    from osmf_validator.validate import Validator
+    from benchmarks.common import OUT
+    traffic.influence_lines()
+    traffic.traffic_lanes()
+    files = sorted((OUT / "solved").glob("traffic-*.smf")) + sorted((OUT / "solved").glob("traffic-*.smr"))
+    assert len(files) >= 4
+    report = Validator().validate_paths(files)
+    assert not [f for f in report.findings if f.severity == "error"]
+
+
+def test_notional_lanes():
+    from osmf_solver.traffic import notional
+    assert notional(5.0, None) == (1, 3.0)
+    assert notional(5.7, None) == (2, 2.85)
+    assert notional(11.0, None) == (3, 3.0)
+    assert notional(7.4, {"rule": "fixed", "width": 3.5}) == (2, 3.5)

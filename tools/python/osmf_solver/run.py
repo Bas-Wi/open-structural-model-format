@@ -349,6 +349,19 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 out[t["id"]] = res
                 log.append((t, msgs))
                 continue
+            if kind in ("influence", "traffic"):
+                from . import traffic
+                if kind == "traffic" and at.get("influence_case") and at["influence_case"] not in done:
+                    again.append(t)
+                    continue
+                sys = System(tpkg, am, offsets=off, warn=w)
+                case = cases[t["cases"][0]]
+                fn = traffic.solve_influence if kind == "influence" else traffic.solve_traffic
+                cr = fn(tpkg, sys, t, case, pos_of(case["id"]), w, extract, CaseResult)
+                done[cr.case_id] = cr
+                out[t["id"]] = [cr]
+                log.append((t, msgs + [m for m in sys.warnings if m not in msgs]))
+                continue
             if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal", "response_spectrum"):
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))
                 continue

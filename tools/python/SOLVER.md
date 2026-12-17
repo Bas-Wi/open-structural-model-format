@@ -50,6 +50,8 @@ osmf-solve hall-am.smf -o results/
 | `modal` | Yes, consistent or lumped mass, rigid-body modes by a shift |
 | `response_spectrum` | Yes: CQC, SRSS or absolute sum; directions by SRSS or 100/30 |
 | `staged` | Linear stages that add up; adding and removing elements, changing supports and Properties; creep and shrinkage of Beams by EN 1992-1-1 with `time_dependent` |
+| `influence` | Yes: a unit load on the load points of a line, of a list of points or of the grid of Carriageways; Shells and Beams (not Solids); Lists are not read |
+| `traffic` | Yes, by influence surfaces: notional or marked lanes, the most unfavourable lane numbering and Vehicle positions per result, uniform loads where unfavourable, `anywhere`; no `accompanying` |
 
 Outside the format, as functions: time history (Newmark) and harmonic response (`osmf_solver.analysis`), tendon
 forces with friction and anchor slip, the creep, shrinkage and relaxation functions and the long-term loss of
@@ -101,6 +103,22 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
 | Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
 
+## How influence and traffic are calculated
+
+A unit load reaches the elements of the Load Plane like this (the specification leaves the algorithm free
+[F6]): a Shell under the point takes it at its nodes by its shape functions; a point on a Beam loads that Beam;
+otherwise the load spans between the nearest Beams on both sides by the lever rule, along `angle` for `single`
+and half along each plane axis for `two_way` and `multi_way`. With a Beam on one side only, that Beam takes
+the load, which is reported.
+
+A `traffic` Task always computes its own influence surfaces on `spacing` (an `influence_case` is not reused).
+Between load points the surface is linear, so on a short span a coarse grid gives values that are too low: 0.5 %
+with 0.5 m on a 10 m span. Lanes move across in steps of the lane width divided by a whole number near the
+transverse spacing, measured from both edges. A Vehicle is on the centre line of its lane, along the axis, also
+partly on the bridge; a wheel with a contact area acts as four point loads. The Vehicle of a lane and its uniform
+load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
+is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
+
 ## How a staged Task is read
 
 The specification does not say when in a stage the loads act [R27]. This solver takes: the time between the
@@ -122,7 +140,7 @@ long time, add a last stage with an empty Case and a late `time`.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
   mean, so the mesh has to follow the moment line. Relaxation and the long-term losses of Tendons are not included.
 - A Tendon is calculated as the Loads that `osmf-generate` makes of it (Tendons in straight Beams); its long-term losses are not.
-- Free Loads, traffic, Combinations, Envelopes and Design Checks are not calculated.
+- Free Loads of a Loadcase, Combinations, Envelopes and Design Checks are not calculated.
 - `osmf-generate` handles Beams and the Tendons in them only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
 
 ## Validation

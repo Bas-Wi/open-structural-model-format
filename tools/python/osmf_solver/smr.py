@@ -24,6 +24,8 @@ def _write_quantity(grp, name, q, index):
     g.create_dataset("entity_index", data=np.array([index[u] for u in q["rows"]], dtype=np.int32), chunks=True, **OPTS)
     if q.get("positions") is not None:
         g.create_dataset("positions", data=np.asarray(q["positions"], dtype=np.float64), chunks=True, **OPTS)
+    if q.get("governing") is not None:
+        g.create_dataset("governing", data=np.asarray(q["governing"], dtype=np.int32), chunks=True, **OPTS)
     for k in ("components", "units", "coordinate_system", "location_type"):
         if k in q:
             g.attrs[k] = q[k]
@@ -45,6 +47,11 @@ def write_smr(path, pkg, am, case_results):
                 g.attrs[k] = v
             for name, q in cr.quantities.items():
                 _write_quantity(g, name, q, index).attrs["entities"] = am.id
+            if getattr(cr, "load_points", None) is not None:
+                g.create_dataset("load_points", data=np.asarray(cr.load_points, float), chunks=True, **OPTS)
+            if getattr(cr, "configurations", None) is not None:
+                import h5py as _h
+                g.create_dataset("configurations", data=np.array(cr.configurations, dtype=object), dtype=_h.string_dtype())
             if getattr(cr, "path", None) is not None:
                 d = g.create_dataset("path", data=np.asarray(cr.path, float), chunks=True, shuffle=True, compression="gzip")
                 d.attrs["components"] = "load_factor u"
