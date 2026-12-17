@@ -349,8 +349,7 @@ def plastic_shell():
     fy = 2.35e8
     My = fy * bw * t * t / 6
     ky = 2 * fy / (E * t)
-    geo = False     # together with large rotations the plastic shell is not validated yet
-    for kind, nel, tol in (("quad4", 4, 0.02), ("tri3", 4, 0.09), ("quad8", 2, 0.02)):
+    for kind, nel, tol, geo in (("quad4", 4, 0.02, False), ("tri3", 4, 0.09, False), ("quad8", 2, 0.02, False), ("quad4", 4, 0.02, True)):
         B = Builder(f"nl-plastic-shell-bending-{kind}{'-large' if geo else ''}")
         prop = B.shell_property(B.material(E, 0.0, f_y=fy), t)
         N, f = shell_grid(B, prop, kind, nel, 1, lambda s, tt: (Ls * s, bw * tt, 0.0))
@@ -371,7 +370,8 @@ def plastic_shell():
             ref = My * (m if m <= 1 else 1.5 * (1 - 1 / (3 * m * m)))
             out.append(result(f"Plastic shell strip in bending {kind}{', large rotations' if geo else ''}", f"moment at curvature {m} k_y", abs(M), ref, "N.m",
                               "beam theory, rectangular section", "9 layers, Simpson's rule through the thickness" +
-                              ("; tri3 is too stiff in plastic bending, use quad4 or quad8" if kind == "tri3" else ""), tol=tol))
+                              ("; tri3 is too stiff in plastic bending (parasitic shear and transverse bending), use quad4 or quad8" if kind == "tri3" else "")
+                              + ("; end rotation 0.59 rad" if geo and m == 5 else ""), tol=tol))
     return out
 
 

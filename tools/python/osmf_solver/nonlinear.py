@@ -61,8 +61,6 @@ class Model:
         if material:
             if sys.beams:
                 sys.warn("material nonlinearity is supported for Shells and Solids; Beams stay elastic")
-            if geometric and any(c.kind == "shell" and c.plastic for c in sys.continua):
-                sys.warn("plasticity of Shells together with large displacements is not validated and may converge slowly")
             if not any(c.plastic for c in sys.continua):
                 sys.warn("material nonlinearity asked, but no Material of a Shell or Solid has a yield strength f_y")
         if any(b.one_way for b in sys.beams):

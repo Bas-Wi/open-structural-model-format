@@ -408,7 +408,10 @@ for _n in ("tri3", "tri6", "quad4", "quad8", "quad9"):
 N_LAYERS = 9
 
 
-def _plane_stress_return(e, ep, peeq, E, nu, fy, H):
+_PMAT = np.array([[2, -1, 0], [-1, 2, 0], [0, 0, 6]]) / 3.0
+
+
+def _plane_stress_return(e, ep, peeq, E, nu, fy, H, tangent=False):
     """Stress (3), plastic strain (3) and equivalent plastic strain after the strain e, for plane-stress von Mises
     plasticity with linear isotropic hardening (Simo and Taylor 1986). Engineering shear strain."""
     G = E / (2 * (1 + nu))
@@ -419,7 +422,8 @@ def _plane_stress_return(e, ep, peeq, E, nu, fy, H):
     t3 = G * ee[2]
     fbar2 = lambda a, b, c: a * a / 3 + b * b + 2 * c * c            # s^T P s
     if 0.5 * fbar2(t1, t2, t3) <= (fy + H * peeq) ** 2 / 3 * (1 + 1e-12):
-        return np.array([(t1 + t2) / math.sqrt(2), (t1 - t2) / math.sqrt(2), t3]), ep, peeq
+        s = np.array([(t1 + t2) / math.sqrt(2), (t1 - t2) / math.sqrt(2), t3])
+        return (s, ep, peeq, None) if tangent else (s, ep, peeq)
 
     def state(dg):
         a, b, c = t1 / (1 + dg * k1 / 3), t2 / (1 + 2 * G * dg), t3 / (1 + 2 * G * dg)
@@ -432,18 +436,29 @@ def _plane_stress_return(e, ep, peeq, E, nu, fy, H):
         return math.sqrt(1.5 * f2) - (fy + H * al)
     dg, r = 0.0, res(0.0)
     scale = 1.0 / (2 * G)
-    for _ in range(60):
-        if abs(r) <= 1e-13 * fy:
+    tol = 1e-11 * max(fy, math.sqrt(1.5 * fbar2(t1, t2, t3)))
+    for _ in range(40):
+        if abs(r) <= tol:
             break
         h = 1e-7 * scale + 1e-7 * dg
         d = (res(dg + h) - r) / h
         new = dg - r / d
         if new < 0:
             new = dg / 2
+        small = abs(new - dg) <= 1e-13 * abs(new)
         dg, r = new, res(new)
+        if small:
+            break
     a, b, c, f2, al = state(dg)
     s = np.array([(a + b) / math.sqrt(2), (a - b) / math.sqrt(2), c])
     Ps = np.array([(2 * s[0] - s[1]) / 3, (2 * s[1] - s[0]) / 3, 2 * s[2]])
+    if tangent:
+        # consistent tangent (Simo and Taylor 1986): Xi - (Xi P s)(Xi P s)^T / (s^T P Xi P s + beta)
+        Cinv = np.array([[1, -nu, 0], [-nu, 1, 0], [0, 0, 2 * (1 + nu)]]) / E
+        Xi = np.linalg.inv(Cinv + dg * _PMAT)
+        n = Xi @ Ps
+        beta = (2.0 / 3.0) * H * f2 / (1 - (2.0 / 3.0) * H * dg)
+        return s, ep + dg * Ps, al, Xi - np.outer(n, n) / (Ps @ n + beta)
     return s, ep + dg * Ps, al
 
 
@@ -472,7 +487,6 @@ def _shell_nl_local(self, dl, hist, tangent=True):
     alpha = hist["a"].copy()
     nd = 6 * self.nn
     Kaa_reg = 1e-8 * np.linalg.inv(self.Kaa_inv) if self.enh else None      # keeps the enhanced modes regular at full yield
-    step = 1e-7 * fy / E
 
     def section(eps, kap, ep0, pq0, need_t):
         Nn, Mm = np.zeros(3), np.zeros(3)
@@ -480,19 +494,12 @@ def _shell_nl_local(self, dl, hist, tangent=True):
         epn, pqn = ep0.copy(), pq0.copy()
         for k in range(N_LAYERS):
             e = eps + z[k] * kap
-            s, epn[k], pqn[k] = _plane_stress_return(e, ep0[k], pq0[k], E, nu, fy, H)
+            s, epn[k], pqn[k], Ct = _plane_stress_return(e, ep0[k], pq0[k], E, nu, fy, H, True)
             Nn += w[k] * s
             Mm += w[k] * z[k] * s
             if need_t:
-                if pqn[k] == pq0[k]:
+                if Ct is None:
                     Ct = C
-                else:
-                    Ct = np.zeros((3, 3))
-                    for j in range(3):
-                        de = np.zeros(3)
-                        de[j] = step
-                        Ct[:, j] = (_plane_stress_return(e + de, ep0[k], pq0[k], E, nu, fy, H)[0]
-                                    - _plane_stress_return(e - de, ep0[k], pq0[k], E, nu, fy, H)[0]) / (2 * step)
                 At += w[k] * Ct
                 Bt += w[k] * z[k] * Ct
                 Dt += w[k] * z[k] ** 2 * Ct

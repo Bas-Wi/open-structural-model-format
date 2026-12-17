@@ -88,7 +88,7 @@ long time, add a last stage with an empty Case and a late `time`.
 ## Known limits
 
 - Material nonlinearity for Solids and for Shells (von Mises in 9 layers, plane stress per layer); Beams stay elastic.
-  `tri3` is up to 8 % too stiff in plastic bending. Plastic Shells together with large displacements are not validated.
+  `tri3` is up to 8 % too stiff in plastic bending.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
