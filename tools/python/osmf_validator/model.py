@@ -16,7 +16,7 @@ from .findings import ERROR, WARNING, Report
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 GROUP_RE = re.compile(r"^G[1-9][0-9]*(_[1-9][0-9]*){0,2}$")
 
-ELEMENT_TYPES = {"Beam", "Shell", "Solid", "Spring", "GroundSpring", "Constraint", "Tendon"}
+ELEMENT_TYPES = {"Beam", "Shell", "Solid", "Spring", "GroundSpring", "Constraint", "Tendon", "Contact"}
 PER_TYPE_NUMBERED = {
     "Node", "Material", "Section", "BeamProperty", "ShellProperty", "SolidProperty",
     "SpringProperty", "GroundSpringProperty", "SpringCurve", "Mass", "Loadcase",
@@ -24,7 +24,7 @@ PER_TYPE_NUMBERED = {
     "Combination", "Envelope", "ScaledModes", "Imperfection", "DesignCheck", "List",
     "Carriageway", "Vehicle", "TrafficLoadModel",
 }
-ANALYSIS_NUMBERED = {"AnalysisNode", "AnalysisElement", "AnalysisCoupling", "AnalysisMass"}
+ANALYSIS_NUMBERED = {"AnalysisNode", "AnalysisElement", "AnalysisCoupling", "AnalysisMass", "AnalysisContact"}
 PROPERTY_TYPES = {
     "BeamProperty", "ShellProperty", "SolidProperty", "SpringProperty", "GroundSpringProperty",
 }
@@ -81,6 +81,7 @@ REF_TYPES = {
     "vehicle": {"Vehicle"},
     "load_model": {"TrafficLoadModel"},
     "influence_case": {"AnalysisCase"},
+    "members": {"Shell", "Solid"},  # Contact Surface [K17]
 }
 
 # In an Analysis Model file, these refer to analysis nodes and elements [analysis-model.md 7].
@@ -92,6 +93,7 @@ ANALYSIS_REF_TYPES = {
     "shell": {"AnalysisElement"},
     "solid": {"AnalysisElement"},
     "ground_spring": {"AnalysisElement"},
+    "elements": {"AnalysisElement"},  # Analysis Contact Surface [K17]
 }
 
 REPLACE_FIELD_TYPES = {
@@ -190,7 +192,7 @@ def _iter_objects(data, file, domain, analysis_model=None):
             if isinstance(table, dict):
                 for k, row in enumerate(table_rows(table)):
                     yield f"/{key}[{k}]", row, implied
-        for key in ("analysis_couplings", "analysis_masses", "loads"):
+        for key in ("analysis_couplings", "analysis_masses", "analysis_contacts", "loads"):
             for k, item in enumerate(data.get(key) or []):
                 if isinstance(item, dict):
                     yield f"/{key}/{k}", item, None
@@ -253,6 +255,8 @@ def _expected_types(key, parent, owner, domain, model):
         kind = SHAPES.get(owner.data.get("shape"), (None, None))[1]
         return {KIND_PROPERTY[kind]} if kind else PROPERTY_TYPES
     if key == "source":
+        if owner is not None and owner.type == "AnalysisContact":
+            return {"Contact"}  # [K17]
         return None
     if key == "nodes" and owner is not None and owner.type == "Imperfection":
         return {"AnalysisNode"}  # kind offsets [calculations.md 7.2]
@@ -357,6 +361,68 @@ def check_numbers(model: Model, report: Report) -> None:
             )
         else:
             seen[key] = o
+
+
+# ---------------------------------------------------------------------------
+# Contacts [contact.md]
+
+
+def check_contacts(model: Model, report: Report) -> None:
+    for c in model.of_type("Contact"):
+        where = dict(file=c.file, path=c.path, uuids=[c.id])
+        used: dict[str, set] = {}
+        for role in ("slave", "master"):
+            surface = c.data.get(role)
+            if not isinstance(surface, dict):
+                continue
+            members = [model.objects.get(m) for m in surface.get("members") or []]
+            used[role] = set(surface.get("members") or [])
+            types = {m.type for m in members if m is not None}
+            if "side" in surface and "Shell" not in types and None not in members:
+                report.error("CONTACT_SIDE", f"'side' of the {role} surface needs a Shell among its members [K17]", **where)
+            if "faces" in surface:
+                if len(members) != 1 or members[0] is None or members[0].type != "Solid":
+                    if None not in members:
+                        report.error(
+                            "CONTACT_FACES", f"'faces' of the {role} surface needs exactly one Solid as member [K17]", **where
+                        )
+                else:
+                    count = len(members[0].data.get("faces") or [])
+                    for k in surface["faces"]:
+                        if isinstance(k, int) and k > count:
+                            report.error(
+                                "CONTACT_FACES", f"the {role} surface names face {k}; the Solid has {count} faces [K17]", **where
+                            )
+        if (
+            len(used) == 2
+            and used["slave"] & used["master"]
+            and not any(k in c.data[r] for r in ("slave", "master") for k in ("faces", "region"))
+        ):
+            report.error(
+                "CONTACT_SELF",
+                "slave and master share a member; without 'faces' or 'region' that is self contact, "
+                "which is outside the format [K17]",
+                **where,
+            )
+    for c in model.of_type("AnalysisContact"):
+        where = dict(file=c.file, path=c.path, uuids=[c.id])
+        elements = {
+            role: set((c.data.get(role) or {}).get("elements") or []) for role in ("slave", "master")
+        }
+        if elements["slave"] & elements["master"]:
+            report.error("CONTACT_SELF", "slave and master of an analysis contact share an element [K17]", **where)
+        for role, ids in elements.items():
+            for i in ids:
+                e = model.objects.get(i)
+                kind = SHAPES.get(e.data.get("shape"), (None, None))[1] if e is not None else "shell"
+                if kind not in ("shell", "solid"):
+                    report.error(
+                        "CONTACT_ELEMENT",
+                        f"the {role} surface names a {e.data.get('shape')}; a contact surface is made of shell and "
+                        "solid elements [K17]",
+                        **where,
+                    )
+                    break
 
 
 # ---------------------------------------------------------------------------

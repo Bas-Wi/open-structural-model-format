@@ -7,7 +7,9 @@ geometry, to the master face under it; it then behaves as a contact spring betwe
 of the face: no force while the gap is open, a stiffness per area when closed, and friction along the face.
 The pairing does not move with the slip (small sliding).
 
-The definition is the extension `osmf_solver.contacts` of the Analysis Model:
+Contacts are read from `analysis_contacts` of the Analysis Model (elements) and from `contacts` of the Structural
+Model (members; the elements are those generated from them, optionally limited to a region or to faces of a Solid)
+[K17, specification/contact.md]:
 
     { "name", "slave": { "elements": [...], "side": "top" | "bottom" }, "master": { ... },
       "friction": 0.3, "stiffness": N/m3, "tolerance": m }
@@ -48,7 +50,7 @@ class ContactEl(SpringEl):
 class _Surface:
     """Faces (node indices, shape) of a set of elements, with the offset of the surface from the nodes."""
 
-    def __init__(self, sys, ids, side, free):
+    def __init__(self, sys, ids, side, free, regions=None):
         self.faces, self.thick, self.normal_sign = [], [], []
         want = set(ids)
         self.shell = False
@@ -68,6 +70,13 @@ class _Surface:
                         self.thick.append(0.0)
                         self.normal_sign.append(None)          # outward normal of the Solid
         self.sys = sys
+        if regions:
+            def within(k, fn, group):
+                return not group or any(_inside(sys.xyz[fn].mean(axis=0), poly, on_plane and self.thick[k] == 0.0) for poly, on_plane in group)
+            loops = [r for r in regions if not r[1]]                 # `region`
+            solid_faces = [r for r in regions if r[1]]               # `faces` of a Solid; a region cuts a part out of them
+            keep = [k for k, fn in enumerate(self.faces) if within(k, fn, loops) and within(k, fn, solid_faces)]
+            self.faces, self.thick, self.normal_sign = ([v[k] for k in keep] for v in (self.faces, self.thick, self.normal_sign))
 
     def geometry(self, k, xi):
         """Point, unit normal and shape functions of face k at natural coordinates xi (mid-surface for a Shell)."""
@@ -111,6 +120,27 @@ class _Surface:
         return xi, inside
 
 
+def _inside(x, poly, on_plane):
+    """Whether point x, projected on the plane of the polygon, lies inside it; with on_plane also close to that plane."""
+    c = poly.mean(axis=0)
+    n = sum(np.cross(poly[i] - c, poly[(i + 1) % len(poly)] - c) for i in range(len(poly)))
+    size = np.sqrt(np.linalg.norm(n) / 2)
+    n = n / np.linalg.norm(n)
+    if on_plane and abs((x - c) @ n) > 1e-3 * size:
+        return False
+    e1 = poly[1] - poly[0]
+    e1 = e1 / np.linalg.norm(e1)
+    e2 = np.cross(n, e1)
+    P = np.array([[(p - c) @ e1, (p - c) @ e2] for p in poly])
+    q = np.array([(x - c) @ e1, (x - c) @ e2])
+    inside = False
+    for i in range(len(P)):
+        a, b = P[i], P[(i + 1) % len(P)]
+        if (a[1] > q[1]) != (b[1] > q[1]) and q[0] < a[0] + (q[1] - a[1]) * (b[0] - a[0]) / (b[1] - a[1]):
+            inside = not inside
+    return inside
+
+
 def _free_faces(sys):
     count = {}
     for c in sys.continua:
@@ -145,30 +175,53 @@ def _skew(a):
 
 def build(sys):
     """Adds the contact elements of the Analysis Model to sys.springs."""
-    defs = (((sys.am.raw.get("analysis_model") or {}).get("extensions") or {}).get("osmf_solver") or {}).get("contacts") or []
+    defs = list(sys.am.raw.get("analysis_contacts") or [])
+    defs += (((sys.am.raw.get("analysis_model") or {}).get("extensions") or {}).get("osmf_solver") or {}).get("contacts") or []
     sys.contacts = []
-    # contacts between Shells and Solids of the Structural Model: their elements are the ones generated from them
-    members = sys.pkg.structural.get("contacts") or []
-    if members:
-        by_source = {}
-        for c in sys.continua:
-            if c.row.get("source"):
-                by_source.setdefault(c.row["source"], []).append(c.row["id"])
-        defs = list(defs)
-        for cd in members:
-            d = dict(cd)
-            for key in ("slave", "master"):
-                surf = dict(cd[key])
-                surf["elements"] = [e for m in surf.pop("members", []) for e in by_source.get(m, [])] + list(surf.get("elements", []))
-                d[key] = surf
-            defs.append(d)
+    # Contacts of the Structural Model without an Analysis Contact: the elements generated from their members
+    done = {d.get("source") for d in defs}
+    by_source, nodes, obj = {}, {}, {}
+    for c in sys.continua:
+        if c.row.get("source"):
+            by_source.setdefault(c.row["source"], []).append(c.row["id"])
+    for n in sys.pkg.structural.get("nodes") or []:
+        nodes[n["id"]] = np.array(n["position"], float)
+    for coll in ("shells", "solids"):
+        for o in sys.pkg.structural.get(coll) or []:
+            obj[o["id"]] = o
+    for cd in sys.pkg.structural.get("contacts") or []:
+        if cd["id"] in done or cd.get("inactive"):
+            continue
+        d = dict(cd)
+        for key in ("slave", "master"):
+            surf = dict(cd[key])
+            mem = surf.pop("members", [])
+            surf["elements"] = [e for m in mem for e in by_source.get(m, [])]
+            regions = []
+            if surf.get("region"):
+                loop = surf.pop("region")
+                if any(e.get("arc_point") for e in loop.get("edges") or []):
+                    sys.warn(f"contact {cd.get('name', '')!r}: a region with arcs is read with straight edges")
+                regions.append((np.array([nodes[n] for n in loop["nodes"]]), False))
+            for f in surf.pop("faces", []):
+                faces = obj.get(mem[0], {}).get("faces") or []
+                if len(mem) == 1 and 1 <= f <= len(faces):
+                    regions.append((np.array([nodes[n] for n in faces[f - 1]["nodes"]]), True))
+                else:
+                    sys.warn(f"contact {cd.get('name', '')!r}: face {f} does not exist; skipped")
+            if regions:
+                surf["_regions"] = regions
+            d[key] = surf
+        defs.append(d)
     if not defs:
         return
     free = _free_faces(sys)
     for cd in defs:
         name = cd.get("name", "contact")
-        slave = _Surface(sys, cd["slave"]["elements"], cd["slave"].get("side"), free)
-        master = _Surface(sys, cd["master"]["elements"], cd["master"].get("side"), free)
+        if cd.get("sliding") == "finite":
+            sys.warn(f"contact {name!r}: finite sliding is calculated as small sliding")
+        slave = _Surface(sys, cd["slave"]["elements"], cd["slave"].get("side"), free, cd["slave"].get("_regions"))
+        master = _Surface(sys, cd["master"]["elements"], cd["master"].get("side"), free, cd["master"].get("_regions"))
         if not slave.faces or not master.faces:
             sys.warn(f"contact {name!r}: a surface has no faces; skipped")
             continue

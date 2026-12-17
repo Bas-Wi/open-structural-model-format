@@ -439,6 +439,12 @@ an earlier one, the entry states what it replaces.
 | TR8 | Analysis Type `traffic`: Carriageways, Traffic Load Model, influence grid `spacing`, optional `influence_case`. Its Case group holds extremes as an Envelope (values, governing, optional accompanying, `configurations` with lanes and vehicle positions). In a Combination it acts as an `either` of its maximum and minimum. | Agreed |
 | TR9 | Fatigue with vehicle crossings, lane directions for traffic flows and dynamic amplification are outside this version. | Agreed |
 
+## 23. Contact
+
+| # | Decision | Status |
+|---|----------|--------|
+| K17 | The Structural Model has `contacts`. A Contact is an element (number in the element sequence, `group`, `inactive`) with two Contact Surfaces, `slave` and `master`, `friction` (Coulomb, default 0), optional `stiffness` (N/m³) and `tolerance` (m), and `sliding` (`small`; `finite` reserved). A Contact Surface has `members` (Shells and Solids), for Shells an optional `side` (`top`, `bottom`), for one Solid optional `faces` (Face numbers) and an optional `region`: a Loop of Nodes that bounds the part that takes part, which is how a face of the geometry is stored. The elements of the Analysis Model find a Contact through their `source`; the Analysis Model file may hold `analysis_contacts` (Analysis Contact with `elements` and `source`), also without Structural Model. Result quantity `contact_force` (`fn ft1 ft2 pressure opening`, location `node` on the slave surface). Self contact, contact of Beams and of edges are outside the format. Decided by the owner, 17 December 2026. | Agreed |
+
 ---
 
 ## Proposed, December 2026
@@ -455,4 +461,3 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |
 | K16 | A Spring may have `friction` `{ mu }`: Coulomb friction between the normal `x` and the tangents `y`, `z`, with the slip remembered between load steps. | Proposed |
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
-| K17 | The Structural Model has `contacts`: a Contact is a pair of surfaces of Shells (top or bottom) and Solids (outer faces) with friction. The elements of the Analysis Model find it through their `source`. An Analysis Model without Structural Model may carry Contacts with `elements`. Results in `contact_force`. Place in the Structural Model decided by the owner, 17 December 2026; wording Proposed. | Proposed |

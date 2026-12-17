@@ -98,7 +98,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
 | Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
-| Analysis Model | `contacts` | list of surface contacts: see Surface contact |
+| Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
@@ -145,27 +145,35 @@ without imperfections and in its base state.
 
 ## Surface contact
 
-`contacts` on the Analysis Model (extension `osmf_solver`) is a list of
+The solver calculates the Contacts of the format (`specification/contact.md`, K17): `contacts` of the Structural
+Model and `analysis_contacts` of the Analysis Model file.
 
 ```json
-{ "name": "plate on base", "slave": { "elements": ["..."], "side": "bottom" }, "master": { "elements": ["..."] },
+{ "id": "...", "type": "Contact", "number": 12, "group": "G1",
+  "slave": { "members": ["<Shell>"], "side": "bottom", "region": { "nodes": ["...", "...", "...", "..."] } },
+  "master": { "members": ["<Solid>"], "faces": [2] },
   "friction": 0.3, "stiffness": 4.0e14, "tolerance": 0.002 }
 ```
 
-A surface is the free faces of the listed Solids, or the top (`side` `top`, along the element normal) or bottom of
-the listed Shells: the mid-surface moved by half the thickness. Without `side` the side that faces the other surface
-is taken. The meshes do not have to match. Every slave node is projected once, on the undeformed geometry, on the
-master face under it (within `tolerance`, default half a master face size) and becomes a contact element between the
-node and that point: open, or closed with `stiffness` (N/m3, default 10 E / face size) times its tributary area, and
-with Coulomb friction along the face (`friction`, the stick stiffness is a quarter of the normal stiffness). For
-Shells the rotations of the nodes take part in the slip of the surface. The pairing does not move with the slip:
-small sliding. Results per slave node are in the quantity `contact_force` (`fn ft1 ft2 pressure opening`).
-Friction makes a `linear_static` Case iterate with a line search; a load history needs `sequence`.
+For a Contact of the Structural Model the solver takes the analysis elements whose `source` is one of the `members`.
+A surface is the free faces of those Solids, or the top (`side` `top`, along the element normal) or bottom of the
+Shells: the mid-surface moved by half the thickness. Without `side` the side that faces the other surface is taken.
+`region` (a Loop of Nodes) and `faces` (Face numbers of one Solid) limit the surface to the element faces whose
+centre lies inside the Loop or on the Face, so the mesh should follow the outline. A Contact that an Analysis
+Contact names as `source` is taken from the Analysis Contact; `inactive` Contacts are skipped.
 
-A contact belongs in the Structural Model (proposal K17): a collection `contacts` there holds the same objects with
-`members` (Shells and Solids) in place of `elements`. The solver takes the elements whose `source` is one of the
-members. `Builder.member_contact` writes it; `Builder.contact` writes the Analysis Model form for a mesh without a
-Structural Model.
+The meshes do not have to match. Every slave node is projected once, on the undeformed geometry, on the master face
+under it (within `tolerance`, default half a master face size) and becomes a contact element between the node and
+that point: open, or closed with `stiffness` (N/m3, default 10 E / face size) times its tributary area, and with
+Coulomb friction along the face (`friction`, the stick stiffness is a quarter of the normal stiffness). For Shells
+the rotations of the nodes take part in the slip of the surface. The pairing does not move with the slip: `sliding`
+`small`; `finite` is read as `small` with a warning. Results per slave node are in the quantity `contact_force`
+(`fn ft1 ft2 pressure opening`). Friction makes a `linear_static` Case iterate with a line search; a load history
+needs `sequence`.
+
+`Builder.member_contact` writes a Contact of the Structural Model and `Builder.contact` an Analysis Contact, for a
+mesh without Structural Model. The older extension form (`contacts` in `osmf_solver` on the Analysis Model) is still
+read.
 
 ## Riveted joints
 

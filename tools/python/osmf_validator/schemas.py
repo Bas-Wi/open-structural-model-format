@@ -23,6 +23,7 @@ DOMAIN_SCHEMAS = {
         "shells-solids",
         "springs",
         "constraints-mass",
+        "contact",
         "materials-sections",
         "loads",
         "free-loads",

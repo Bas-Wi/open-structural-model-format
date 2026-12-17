@@ -121,27 +121,25 @@ class Builder:
         return e["id"]
 
     def contact(self, slave, master, friction=0.0, name="contact", slave_side=None, master_side=None, **keys):
-        """Surface contact (extension osmf_solver.contacts): the nodes of the slave elements against the faces of the master elements."""
+        """Analysis Contact [K17]: the nodes of the slave elements against the faces of the master elements."""
         sl, ma = {"elements": list(slave)}, {"elements": list(master)}
         if slave_side:
             sl["side"] = slave_side
         if master_side:
             ma["side"] = master_side
-        c = dict(name=name, slave=sl, master=ma, friction=friction, **keys)
-        self.am.setdefault("extensions", {}).setdefault("osmf_solver", {}).setdefault("contacts", []).append(c)
-        self.uses_extension = True
+        self.analysis_contacts = getattr(self, "analysis_contacts", [])
+        c = dict(id=self._id("analysis_contact"), type="AnalysisContact", number=len(self.analysis_contacts) + 1, name=name, slave=sl, master=ma, friction=friction, **keys)
+        self.analysis_contacts.append(c)
         return c
 
-    def member_contact(self, slave, master, friction=0.0, name="contact", slave_side=None, master_side=None, **keys):
-        """Contact between Shells or Solids of the Structural Model (collection `contacts`, proposal K17)."""
-        sl, ma = {"members": list(slave)}, {"members": list(master)}
-        if slave_side:
-            sl["side"] = slave_side
-        if master_side:
-            ma["side"] = master_side
-        c = dict(id=self._id("contact"), type="Contact", number=len(self.structural.get("contacts", [])) + 1, name=name, slave=sl, master=ma, friction=friction, **keys)
+    def member_contact(self, slave, master, friction=0.0, name="contact", number=None, group="G1", **keys):
+        """Contact between Shells or Solids of the Structural Model [K17]. slave and master are lists of members or
+        whole Contact Surfaces ({members, side, faces, region})."""
+        surf = lambda v: dict(v) if isinstance(v, dict) else {"members": list(v)}
+        n = number or 1 + max([o.get("number", 0) for coll in ("beams", "shells", "solids", "springs", "ground_springs", "constraints", "contacts")
+                               for o in self.structural.get(coll, [])], default=0)
+        c = dict(id=self._id("contact"), type="Contact", number=n, name=name, group=group, slave=surf(slave), master=surf(master), friction=friction, **keys)
         self.structural.setdefault("contacts", []).append(c)
-        self.uses_extension = True
         return c
 
     def coupling(self, source, target, coupling="rigid", dofs=("x", "y", "z", "xx", "yy", "zz")):
@@ -214,6 +212,8 @@ class Builder:
         am = {"analysis_model": self.am, "analysis_nodes": nodes, "analysis_elements": table}
         if self.couplings:
             am["analysis_couplings"] = self.couplings
+        if getattr(self, "analysis_contacts", None):
+            am["analysis_contacts"] = self.analysis_contacts
         if self.masses:
             am["analysis_masses"] = self.masses
         if self.loads:

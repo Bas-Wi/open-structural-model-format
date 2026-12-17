@@ -96,7 +96,7 @@ EXAMPLES = [
      "Een achtste model van één kolom klinknagels: plaat, strip en twee klinknagels van hex8-elementen. Alle raakvlakken zijn contactveren met wrijving. Geval 1 koelt de klinknagels af (klemkracht), geval 2 zet de trek erop, geval 3 haalt hem weer weg; de taak rekent ze als lastgeschiedenis. Rekentijd ongeveer drie minuten.",
      "De omtrekspanning is s1 in solid_stress aan de rand van het gat in de eerste rij; de variatie is het verschil tussen geval 2 en geval 3 in dezelfde knoop."),
     (surface.shell_on_solid, "Vlakcontact met wrijving: schaal op volume-elementen",
-     "Het contact staat als uitbreiding contacts op het Analysis Model: de elementen van de schaal (slave) en van de voet (master), en de wrijvingscoëfficiënt. De netten passen niet op elkaar; elke schaalknoop zoekt zelf het vlak eronder. Twee pakketten: een duw waarbij de plaat kleeft en een waarbij hij glijdt.",
+     "Het contact staat als analysis_contacts in het Analysis Model: de elementen van de schaal (slave) en van de voet (master), en de wrijvingscoëfficiënt. De netten passen niet op elkaar; elke schaalknoop zoekt zelf het vlak eronder. Twee pakketten: een duw waarbij de plaat kleeft en een waarbij hij glijdt.",
      "In contact_force staan per knoop de normaalkracht, de wrijving, de druk en de opening. De som van de wrijving is de duw zolang de plaat kleeft, en mu maal de normaalkracht als hij glijdt."),
     (surface.leaf_springs_members, "Contact in het constructiemodel: twee uitkragende platen met een spleet",
      "De twee platen zijn Shells in het constructiemodel, met een Contact ertussen (contacts in structural/model.json). De rekenelementen verwijzen met source naar hun Shell, zodat de rekenkern zelf de elementen van beide vlakken vindt. Netten van 10 en 7 elementen; de spleet van 4 mm volgt uit de geometrie en de diktes.",
@@ -104,6 +104,9 @@ EXAMPLES = [
     (surface.hertz_surface, "Vlakcontact: cilinder op blok met niet passende netten",
      "De proef van Hertz met 32 elementen op de cilinder en 21 op het blok. De tolerantie van het contact is zo gekozen dat alleen de knopen in de buurt van het raakpunt meedoen.",
      "De contactbreedte en de top van de drukverdeling volgens Hertz; de druk per knoop is onrustiger dan bij passende netten."),
+    (surface.contact_region, "Contact op een deel van een vlak: plaat op een blok",
+     "De plaat is een Shell en het blok een Solid in het constructiemodel. Het Contact noemt van de plaat een gebied (region: een gesloten keten van vier knopen, een strook van 0,3 m) en van het blok het bovenvlak (faces: [2]). Zo leg je een contact op een vlak van de geometrie vast. De belasting staat alleen op de strook.",
+     "In contact_force staan alleen knopen binnen de strook, vijftien stuks; de som van de normaalkrachten is de belasting van 36 kN."),
 ]
 
 

@@ -32,6 +32,7 @@ QUANTITIES = {
     "solid_stress": ("sx sy sz txy tyz tzx s1 s2 s3 von_mises tmax", "element"),
     "solid_strain": ("ex ey ez gxy gyz gzx", "element"),
     "coupling_force": ("fx fy fz mx my mz", "node"),  # on the target node of a coupling [P25]
+    "contact_force": ("fn ft1 ft2 pressure opening", "node"),  # slave nodes of a Contact [K17]
     "cable_geometry": ("sag length", "element"),  # cable elements only [P29]
 }
 COORDINATE_SYSTEMS = {"global", "element_local", "element_deformed", "node_local"}

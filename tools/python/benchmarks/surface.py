@@ -1,4 +1,4 @@
-"""Surface contact with friction between Solids and Shells with meshes that do not match (osmf_solver.contacts)."""
+"""Surface contact with friction between Solids and Shells with meshes that do not match (Contact, specification/contact.md)."""
 from __future__ import annotations
 
 import math
@@ -221,9 +221,59 @@ def hertz_surface(nc=32, nb=21):
             result(name, "iterations converged", 1.0 if r.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
 
 
+def contact_region():
+    """A plate on a block, with the Contact of the Structural Model limited to a region of the plate and to the top face of the block."""
+    p, ts = 2.0e5, 0.02
+    B = Builder("surface-region")
+    mat = B.material(E, NU, name="Steel")
+    sprop, vprop = B.shell_property(mat, ts), B.solid_property(mat)
+    node = lambda x, y, z: B._obj("nodes", "Node", position=[x, y, z])
+    # Structural Model: the block as a Solid with six Faces, the plate as a Shell, and the region as a Loop of Nodes
+    c = {(i, j, k): node(i * 1.0, j * 1.0, -0.2 + 0.2 * k) for i in (0, 1) for j in (0, 1) for k in (0, 1)}
+    quad = lambda *keys: {"nodes": [c[q] for q in keys]}
+    faces = [quad((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)), quad((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)),
+             quad((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)), quad((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)),
+             quad((1, 1, 0), (0, 1, 0), (0, 1, 1), (1, 1, 1)), quad((0, 1, 0), (0, 0, 0), (0, 0, 1), (0, 1, 1))]
+    block = B._obj("solids", "Solid", name="block", group="G1", faces=faces, solid_property=vprop)
+    corners = [node(x, y, ts / 2) for x, y in ((0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8))]
+    plate = B._obj("shells", "Shell", number=2, name="plate", group="G1", outline={"nodes": corners}, shell_property=sprop)
+    region = {"nodes": [corners[0], node(0.5, 0.2, ts / 2), node(0.5, 0.8, ts / 2), corners[3]]}
+    # Analysis Model
+    g = Grid(B, np.linspace(0, 1, 6), np.linspace(0, 1, 6), np.linspace(-0.2, 0, 2)).fill("hex8", vprop)
+    for (i, j, k), nd in g.N.items():
+        if k == 0:
+            B.support(nd, ["x", "y", "z"])
+    low = set(e for ids in g.cells.values() for e in ids)
+    nx = 4
+    n1, up = _plate(B, sprop, 0.2, 0.8, 0.2, 0.8, nx, nx, ts / 2)
+    for e in B.elements:
+        e["source"] = block if e["id"] in low else plate
+        e["number"] += 100
+    B.nodes["number"] = [n + 100 for n in B.nodes["number"]]
+    for nd in (n1[0][0], n1[0][nx]):
+        B.support(nd, ["x", "y"])                       # holds the plate in its plane
+    lc = B.loadcase("pressure on the region")
+    w = lambda i, n: (0.5 if i in (0, n) else 1.0) / n
+    N = p * 0.3 * 0.6
+    for i in range(3):
+        for j in range(nx + 1):
+            B.load("NodeLoad", lc, node=n1[i][j], coordinate_system="global", values={"fz": -N * w(i, 2) * w(j, nx)})
+    B.member_contact({"members": [plate], "region": region}, {"members": [block], "faces": [2]}, friction=0.3, name="plate on block, bearing strip")
+    B.task("linear_static", [B.case("pressure", {lc: 1.0})])
+    run = Run(B)
+    q = run.case().quantities["contact_force"]
+    c = np.asarray(q["values"])
+    inside = {n1[i][j] for i in range(3) for j in range(nx + 1)}
+    name = "Contact of the Structural Model on a region of a Shell and one Face of a Solid"
+    return [result(name, "nodes of the plate that take part", float(len(q["rows"])), 15.0, "-", "the nodes of the elements inside the region", tol=0),
+            result(name, "nodes outside the region that take part", float(len(set(q["rows"]) - inside)), 0.0, "-", "the region", tol=0),
+            result(name, "sum of the normal forces", c[:, 0].sum(), N, "N", "equilibrium", tol=1e-6),
+            result(name, "iterations converged", 1.0 if run.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
+
+
 def leaf_springs_members():
     """The same, with the contact defined between the two Shells of the Structural Model."""
     return leaf_springs(members=True)
 
 
-BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs, leaf_springs_members]
+BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs, leaf_springs_members, contact_region]

@@ -228,6 +228,7 @@ class Validator:
         m.check_references(model, report, strict)
         m.check_numbers(model, report)
         m.check_lists(model, report)
+        m.check_contacts(model, report)
         m.check_analysis_model(model, report)
         rules.run(model, report)
 

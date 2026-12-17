@@ -1,0 +1,47 @@
+{
+  "contacts": [
+    {
+      "id": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e01",
+      "type": "Contact",
+      "number": 601,
+      "name": "Deck slab on the abutment block",
+      "group": "G3",
+      "slave": {
+        "members": [
+          "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c01"
+        ],
+        "side": "bottom"
+      },
+      "master": {
+        "members": [
+          "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c11"
+        ],
+        "faces": [
+          2
+        ]
+      },
+      "friction": 0.3,
+      "tolerance": 0.02
+    },
+    {
+      "id": "5c4d3e2f-1a0b-4c9d-8e7f-6a5b4c3d2e02",
+      "type": "Contact",
+      "number": 602,
+      "name": "Cantilever slab on the tunnel wall, without friction",
+      "group": "G2",
+      "slave": {
+        "members": [
+          "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c03"
+        ]
+      },
+      "master": {
+        "members": [
+          "8b7a6c5d-4e3f-4a2b-9c1d-0e2f3a4b5c02"
+        ],
+        "side": "top"
+      },
+      "stiffness": 50000000000.0,
+      "sliding": "small"
+    }
+  ]
+}
