@@ -44,8 +44,8 @@ A sheet reads the model only through four functions, evaluated for the checked o
 | `length()` | The length of the Beam |
 
 A reader that runs the sheet MUST record, per value from the model, the entity and the position of the extreme and
-the input it came from. Because any quantity can be named, the connector utilisation and plastic strains that the
-solver work adds (see the CBFEM branch) can be checked by a sheet without a change to this proposal.
+the input it came from. Because any quantity can be named, a result quantity that a solver adds (an extension result, such as a
+plastic strain) can be checked by a sheet without a change to this proposal.
 
 *Open point:* `fem` takes the extreme over the whole object. For an interaction (M with V or N at one section) a
 form that evaluates the sheet per position along the Beam is needed. Proposed for a later step: `reduce="each"`,
@@ -86,6 +86,6 @@ A JSON file is easier to read for the tools that print or summarise checks; the 
 
 ## 6. Example
 
-The benchmark `steel_beams_sheet` (`tools/python/benchmarks/sheets.py`) builds two IPE 300 beams with a Design
-Check for 1,35 G + 1,5 Q and one for G + Q, each with a sheet from `tools/python/osmf_sheets/library/`. The
-example library has it as "Rekenblad gestuurd door het model: twee staalliggers", with the PDFs.
+`examples/sheets/sheets-steel-beams.smf` (with its result file) has two IPE 300 beams with a Design Check for
+1,35 G + 1,5 Q and one for G + Q, each with a sheet from `tools/python/osmf_sheets/library/`.
+`osmf-sheet check examples/sheets/sheets-steel-beams.smf` writes a PDF and a JSON per Design Check next to it.

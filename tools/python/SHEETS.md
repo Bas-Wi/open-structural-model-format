@@ -96,12 +96,14 @@ PDF marks such a value as given and prints what the sheet itself says.
 - `fem` takes the extreme over the whole object. A check that needs values at the same place (M and V at one
   section) takes the extremes together, which is safe but may be conservative. Values per position are planned.
 - No vectors, tables or loops in a sheet; no user-defined functions.
-- The formulas of a code are the responsibility of whoever writes the sheet. The benchmark checks the link between
+- The formulas of a code are the responsibility of whoever writes the sheet. The test checks the link between
   model and sheet and the arithmetic, not a code.
 
 ## Validation
 
-`benchmarks/sheets.py` (`steel_beams_sheet`): two IPE 300 beams in S235 under 1,35 G + 1,5 Q and G + Q. The area,
+`examples/sheets/` holds a solved package (solved with `osmf-solve`, Bas-Wi/osmf-solve) and its result file: two
+IPE 300 beams in S235, 6 and 8 m, under 1,35 G + 1,5 Q and G + Q, with a Design Check for each of the two library
+sheets. `tests/test_sheets.py` runs the sheets on it and compares: the area,
 shear area and plastic section modulus the sheet computes from the dimensions against the ArcelorMittal section
 table; M_Ed, V_Ed and the deflection read from the results against qL²/8, qL/2 and 5qL⁴/(384EI); the utilisation and
 the verdict against a hand calculation with the table values. The package is validated by `osmf-validate`.
