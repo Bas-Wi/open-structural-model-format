@@ -256,7 +256,7 @@ def _apply(u, Rn, du):
 
 
 def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
-                    control=None, on_step=None, start=None, limit=None):
+                    control=None, on_step=None, start=None, limit=None, line_search=False):
     """Follows the equilibrium path from lambda = 0 to 1.
 
     path     None or a Path Following object {method, node, dof, target, max_steps}
@@ -319,7 +319,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
 
     def solver(K):
         Kr, dead = analysis._stabilise((T.T @ K @ T).tocsc())
-        lu = spla.splu(Kr)
+        lu = analysis.factor(Kr)
         return lambda r: T @ lu.solve(np.where(dead, 0.0, T.T @ r))
 
     while True:
@@ -375,7 +375,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             du = du1 + dlam * du2
             if not np.all(np.isfinite(du)):
                 break
-            if (friction or (LINESEARCH and nonlin)) and mode == "load" and it > 1:
+            if (friction or ((LINESEARCH or line_search) and nonlin)) and mode == "load" and it > 1:
                 # contact with friction: shorten the step while the residual does not go down
                 alpha, best = 1.0, None
                 for _ in range(5):

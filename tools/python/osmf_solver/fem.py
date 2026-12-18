@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 import scipy.sparse as sp
@@ -701,7 +702,7 @@ class System:
             mats += [(c.dofs, c.Ke()) for c in self.continua]
             self._Klin = self.assemble(mats)
             d = self._Klin.diagonal()
-            self.k_fixed = 1e6 * (d.max() if d.size and d.max() > 0 else 1e9)
+            self.k_fixed = float(os.environ.get("OSMF_PENALTY", 1e6)) * (d.max() if d.size and d.max() > 0 else 1e9)
         return self._Klin
 
     def invalidate(self):

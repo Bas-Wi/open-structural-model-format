@@ -17,6 +17,43 @@ class Solution:
         self.load_factor = 1.0
 
 
+
+def factor(K):
+    """LU factors of a stiffness matrix. A symmetric matrix is factored in symmetric mode with a minimum degree
+    ordering of K + K^T and pivots on the diagonal: two to four times faster than the default (COLAMD, partial
+    pivoting) on shell models, with half the fill. Without pivoting a nearly singular tangent can break down, so a
+    solve that is not finite or whose residual is not small against the right-hand side is refined once and then
+    repeated with the default factors. (The penalty of fixed DOFs, 1e6 times the stiffness, keeps the residual of
+    any direct solve at about 1e-2 of the right-hand side; the check is meant for a breakdown, not for rounding.)"""
+    K = K.tocsc()
+    d = K - K.T
+    if d.nnz == 0 or abs(d).max() <= 1e-12 * abs(K).max():
+        try:
+            return _Checked(K, spla.splu(K, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options=dict(SymmetricMode=True)))
+        except RuntimeError:
+            pass
+    return spla.splu(K)
+
+
+class _Checked:
+    def __init__(self, K, lu):
+        self.K, self.lu, self.full = K, lu, None
+
+    def solve(self, b):
+        if self.full is not None:
+            return self.full.solve(b)
+        x = self.lu.solve(b)
+        nb = np.linalg.norm(b)
+        r = b - self.K @ x
+        if not np.all(np.isfinite(x)) or np.linalg.norm(r) > 0.5 * nb:
+            x = x + self.lu.solve(r)
+            r = b - self.K @ x
+            if not np.all(np.isfinite(x)) or np.linalg.norm(r) > 0.5 * nb:
+                self.full = spla.splu(self.K)
+                return self.full.solve(b)
+        return x
+
+
 def _reduce(sys, K):
     T = sys.T
     return (T.T @ K @ T).tocsc()

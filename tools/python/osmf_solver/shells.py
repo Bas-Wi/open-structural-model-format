@@ -211,7 +211,8 @@ class Shell:
             K += w * abs(np.linalg.det(J)) * Bs.T @ self.S_eff @ Bs
         self.area = area
         self.enh = None
-        if quad4 and np.any(self.A):
+        enh_ok = ((self.prop.get("extensions") or {}).get("osmf_solver") or {}).get("incompatible_modes", True)
+        if quad4 and np.any(self.A) and enh_ok:
             self.Kaa_inv = np.linalg.inv(Kaa)
             self.Kau = Kau
             K = K - Kau.T @ self.Kaa_inv @ Kau

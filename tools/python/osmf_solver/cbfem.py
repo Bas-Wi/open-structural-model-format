@@ -251,7 +251,8 @@ class Joint:
             if steel not in self._mat:
                 self._mat[steel] = self.B.material(E_STEEL, NU_STEEL, 7850.0, name=steel, category="steel", f_y=fy,
                                                    hardening=self.hr * E_STEEL, strength={"f_u": STEELS[steel][1]})
-            self._props[key] = self.B.shell_property(self._mat[steel], t, name=f"plate {t * 1e3:g} mm {steel}")
+            self._props[key] = self.B.shell_property(self._mat[steel], t, name=f"plate {t * 1e3:g} mm {steel}",
+                                                     extensions={"osmf_solver": {"incompatible_modes": False}})
         return self._props[key]
 
     def plate(self, name, O, e1, e2, u, v, t, h, steel=None, **kw):
@@ -440,4 +441,4 @@ class Joint:
         if control:
             kw["path_following"] = {"method": "load", "node": control[0], "dof": control[1]}
         return self.B.task("nonlinear_static", cases, name=name, geometric=False, material=True, load_steps=steps,
-                           solver={"limit": lim}, convergence={"criterion": "force", "tolerance": 1e-5}, **kw)
+                           solver={"limit": lim, "line_search": True}, convergence={"criterion": "force", "tolerance": 1e-5}, **kw)

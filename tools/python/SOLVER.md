@@ -115,6 +115,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
 | Spring element | `connector` | `{ type: "weld", f_w, throat, length, k, hardening, strain_limit }` or `{ type: "bolt", F_t_Rd, F_v_Rd, F_v_lim, k_t, k_v, c1, c2, F_b_Rd, B_p_Rd, F_s_Rd, F_p_C }`: an elastic-plastic weld or bolt between plates; see CBFEM joints |
 | Task (`solver`) | `limit` | `{ plastic_strain, connector, tolerance }`: a `nonlinear_static` Task stops where the largest plastic strain of the Shells and Solids reaches `plastic_strain` or a connector its utilisation `connector` (default 1.0; a weld counts its plastic strain against `strain_limit`), within `tolerance` (default 0.02); see CBFEM joints |
+| Task (`solver`) | `line_search` | `true`: under load control, a Newton correction that does not lower the residual is shortened (halved up to five times); for spreading plasticity (the CBFEM joints set it) |
 | Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
 
 ## CBFEM joints
