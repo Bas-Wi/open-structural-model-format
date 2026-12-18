@@ -164,12 +164,14 @@ def truss_snap():
     return out
 
 
-def hinged_roof():
-    """Hinged cylindrical roof with a central point load: snap-through followed with arc length."""
+def hinged_roof(formulation="flat"):
+    """Hinged cylindrical roof with a central point load: snap-through followed with arc length. With
+    formulation "mitc4" the curved MITC4 element (osmf_solver.mitc) is used."""
     R, L, th, E, nu, t, Pmax = 2540.0, 254.0, 0.1, 3102.75, 0.3, 12.7, 3000.0
     n = 8
-    B = Builder("nl-hinged-roof")
-    prop = B.shell_property(B.material(E, nu), t)
+    B = Builder("nl-hinged-roof" + ("" if formulation == "flat" else f"-{formulation}"))
+    ext = {} if formulation == "flat" else {"extensions": {"osmf_solver": {"shell_formulation": formulation}}}
+    prop = B.shell_property(B.material(E, nu), t, **ext)
     N, f = shell_grid(B, prop, "quad4", n, n, lambda s, v: (R * math.sin(th * s), L * v, R * math.cos(th * s) - R))
     for (i, j), nd in N.items():
         d = set()
@@ -198,7 +200,7 @@ def hinged_roof():
     after = np.flatnonzero(w > wmax)
     imin = after[np.argmin(lam[after])]
     lmin, wmin = extreme(imin)
-    name = f"Hinged roof t = 12.7 (quad4 {n}x{n})"
+    name = f"Hinged roof t = 12.7 ({'quad4' if formulation == 'flat' else formulation} {n}x{n})"
     curve = dict(title="Hinged cylindrical roof: load against central deflection", xlabel="w (mm)", ylabel="P / Pmax",
                  series=[dict(name="osmf-solve", x=[float(v) for v in w], y=[float(v) for v in lam], points=True),
                          dict(name="Sze et al. limit points", x=[11.29, 19.85], y=[0.742, 0.173], points=True, line=False)])
@@ -207,6 +209,11 @@ def hinged_roof():
                    note="the lower limit load is sensitive to the mesh"),
             result(name, "completion", float(cr.attrs["completion"] == "complete"), 1.0, "-", "", tol=0)]
 
+
+
+def hinged_roof_mitc4():
+    """The hinged roof with the curved MITC4 element: corotation with its linear stiffness."""
+    return hinged_roof("mitc4")
 
 def plastic_bar():
     """One hex8 in uniaxial tension beyond yield with linear hardening: exact."""
@@ -502,4 +509,4 @@ def nafems_nl7():
     return out
 
 
-BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames, nafems_nl7]
+BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, hinged_roof_mitc4, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames, nafems_nl7]

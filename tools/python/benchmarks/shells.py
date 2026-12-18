@@ -9,10 +9,18 @@ from osmf_solver.builder import Builder
 
 from .common import Run, result
 
+MITC4 = {"extensions": {"osmf_solver": {"shell_formulation": "mitc4"}}}
+
+
+def _form(shp):
+    """Shell Property keys: "mitc4" is a quad4 with the curved MITC4 formulation (osmf_solver.mitc)."""
+    return MITC4 if shp == "mitc4" else {}
+
 
 def _plate_mesh(B, prop, shape, n, a, b=None, fmap=None):
     """n x n cells on [0, a] x [0, b]; returns node grid dict (i, j) -> id in node steps and the step factor."""
     b = b or a
+    shape = "quad4" if shape == "mitc4" else shape
     quad = shape in ("quad8", "quad9", "tri6")
     f = 2 if quad else 1
     N = {}
@@ -110,9 +118,9 @@ def scordelis_lo():
     out = []
     E, nu, R, L, t, q = 4.32e8, 0.0, 25.0, 50.0, 0.25, 90.0
     th = math.radians(40)
-    for shp, n in (("quad4", 16), ("quad4", 32), ("tri3", 32), ("quad8", 8)):
+    for shp, n in (("quad4", 16), ("quad4", 32), ("tri3", 32), ("quad8", 8), ("mitc4", 16), ("mitc4", 32)):
         B = Builder(f"shell-scordelis-lo-{shp}-{n}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # quarter: x along the axis (0 = diaphragm end, L/2 = symmetry), angle from the crown (0) to the free edge
         N, m = _plate_mesh(B, prop, shp, n, L / 2, th, fmap=lambda x, a: (x, R * math.sin(a), R * math.cos(a)))
         for (i, j), nid in N.items():
@@ -172,7 +180,8 @@ NAFEMS_LE = "The Standard NAFEMS Benchmarks, rev. 3 (1990)"
 def _param_mesh(B, prop, shape, ni, nj, fmap, **cols):
     """ni x nj cells on the unit square, mapped to space by fmap(s, t). Returns {(i, j): node id} in node steps
     and the number of node steps (mi, mj). Nodes at the same position are shared through `cols`-free merging
-    by grid index only."""
+    by grid index only. Shape "mitc4" is a quad4 (its formulation is set on the Shell Property)."""
+    shape = "quad4" if shape == "mitc4" else shape
     f = 2 if shape in ("quad8", "quad9", "tri6") else 1
     N = {}
 
@@ -272,11 +281,12 @@ def nafems_le2():
     out = []
     E, nu, R, H, t, M = 2.1e11, 0.3, 1.0, 0.5, 0.01, 1.0e3
     th = math.radians(30)
-    cases = [("quad4", 4, None), ("quad8", 2, None), ("quad4", 2, (20 / 30, 0.3 / 0.5)), ("quad8", 2, (20 / 30, 0.3 / 0.5)), ("tri3", 8, None)]
+    cases = [("quad4", 4, None), ("quad8", 2, None), ("quad4", 2, (20 / 30, 0.3 / 0.5)), ("quad8", 2, (20 / 30, 0.3 / 0.5)), ("tri3", 8, None),
+             ("mitc4", 4, None), ("mitc4", 2, (20 / 30, 0.3 / 0.5))]
     for shp, n, dist in cases:
         tag = "distorted" if dist else "regular"
         B = Builder(f"nafems-le2-{shp}-{n}x{n}-{tag}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
 
         def warp(s, a, dist=dist):
             """Piecewise-bilinear map that moves the centre (0.5, 0.5) of the square to `dist` (NAFEMS mesh)."""
@@ -314,6 +324,7 @@ def nafems_le2():
 def _octant(B, prop, shape, n, R):
     """Octant of a sphere (x, y, z >= 0) as three patches (the faces x = 1, y = 1, z = 1 of a cube, projected).
     Nodes are merged by position. Returns {position key: node id}."""
+    shape = "quad4" if shape == "mitc4" else shape
     f = 2 if shape == "quad8" else 1
     ids = {}
 
@@ -350,14 +361,13 @@ def nafems_le3():
     """NAFEMS LE3: hemisphere (R = 10 m, t = 40 mm) with point loads of 2 kN at the equator, quarter model:
     radial displacement at A = 185 mm.
 
-    Not in BENCHMARKS: the flat shell elements lock in this thin, doubly curved shell (R/t = 250) and converge
-    slowly: 68, 126, 165 and 176 mm with 8, 16, 32 and 48 quad4 per patch (192 to 6912 elements); quad8 is stiffer
-    still. Listed as a known limit in SOLVER.md; to be added once the shell element is improved."""
+    With the curved MITC4 only: the octant mesh has warped quadrilaterals, and the flat quad4 projects each on a
+    plane and is far too stiff (68, 126, 165 and 176 mm with 8, 16, 32 and 48 per patch); see SOLVER.md."""
     out = []
     E, nu, R, t, F = 6.825e10, 0.3, 10.0, 0.04, 2.0e3
-    for shp, n in (("quad4", 8), ("quad4", 16), ("quad4", 32), ("quad4", 48), ("quad8", 8)):
+    for shp, n in (("mitc4", 16), ("mitc4", 32)):
         B = Builder(f"nafems-le3-{shp}-{n}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         ids = _octant(B, prop, shp, n, R)
         for (x, y, z), nid in ids.items():
             s = set()
@@ -385,9 +395,9 @@ def nafems_le5():
     applied as two edge shears of 0.6 MN: axial (warping) stress at A, x = 2.5 m on the free edge of a flange, = -108 MPa."""
     out = []
     E, nu, t, L, S = 2.1e11, 0.3, 0.1, 10.0, 0.6e6
-    for shp, nx, nw in (("quad4", 40, 8), ("quad8", 20, 4)):
+    for shp, nx, nw in (("quad4", 40, 8), ("quad8", 20, 4), ("mitc4", 40, 8)):
         B = Builder(f"nafems-le5-{shp}-{nx}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # web y = -1 .. 1 at z = 0; flange 1 at y = -1 upwards (z 0 .. 1), flange 2 at y = +1 downwards (z 0 .. -1)
         Nw, mi, mjw = _param_mesh(B, prop, shp, nx, nw, lambda s, a: (L * s, -1.0 + 2.0 * a, 0.0))
         pos = {tuple(np.round(B.nodes["position"][B.nodes["id"].index(n)], 9)): n for n in Nw.values()}
@@ -435,9 +445,9 @@ def nafems_le6():
     out = []
     E, nu, t, q = 2.1e11, 0.3, 0.01, 700.0
     c, s30 = math.cos(math.radians(30)), math.sin(math.radians(30))
-    for shp, n in (("quad4", 32), ("quad4", 64), ("quad8", 32)):
+    for shp, n in (("quad4", 32), ("quad4", 64), ("quad8", 32), ("mitc4", 32)):
         B = Builder(f"nafems-le6-{shp}-{n}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         N, mi, mj = _param_mesh(B, prop, shp, n, n, lambda a, b: (a + b * c, b * s30, 0.0))
         for (i, j), nid in N.items():
             sup = set()
@@ -462,4 +472,103 @@ def nafems_le6():
     return out
 
 
-BENCHMARKS = [simply_supported_plate, membrane_cantilever, scordelis_lo, plate_buckling, nafems_le1, nafems_le2, nafems_le3, nafems_le5, nafems_le6]
+MACNEAL_HARDER = "MacNeal & Harder (1985), A proposed standard set of problems to test finite element accuracy"
+
+
+def pinched_hemisphere():
+    """Pinched hemisphere with an 18 degree hole (MacNeal & Harder): R = 10, t = 0.04, E = 6.825e7, nu = 0.3,
+    radial loads of 1 on the quarter model, alternately outwards and inwards: displacement under the load 0.0924
+    (converged value of Simo, Fox & Rifai 1989; MacNeal & Harder give 0.094). A latitude-longitude mesh: plane
+    quadrilaterals, so the flat quad4 is in its element here."""
+    out = []
+    E, nu, R, t, F = 6.825e7, 0.3, 10.0, 0.04, 1.0
+    p0 = math.radians(18)
+    for shp, n in (("quad4", 16), ("mitc4", 16), ("mitc4", 32)):
+        B = Builder(f"shell-pinched-hemisphere-{shp}-{n}")
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
+
+        def fmap(s, a):
+            ph, th = p0 + s * (math.pi / 2 - p0), a * math.pi / 2
+            return R * math.sin(ph) * math.cos(th), R * math.sin(ph) * math.sin(th), R * math.cos(ph)
+        N, mi, mj = _param_mesh(B, prop, shp, n, n, fmap)
+        for (i, j), nid in N.items():
+            d = set()
+            if j == 0:
+                d |= {"y", "xx", "zz"}
+            if j == mj:
+                d |= {"x", "yy", "zz"}
+            if (i, j) == (mi, mj // 2):
+                d |= {"z"}                       # rigid body movement along the axis
+            if d:
+                B.support(nid, sorted(d))
+        lc = B.loadcase("F")
+        A, C = N[(mi, 0)], N[(mi, mj)]
+        B.load("NodeLoad", lc, node=A, values={"fx": F})
+        B.load("NodeLoad", lc, node=C, values={"fy": -F})
+        B.task("linear_static", [B.case("F", {lc: 1.0})])
+        r = Run(B)
+        out.append(result(f"Pinched hemisphere {shp} {n}x{n}", "displacement under the load", r.u(A)[0], 0.0924, "-",
+                          f"{MACNEAL_HARDER}; Simo, Fox & Rifai (1989): 0.0924", tol=0.02))
+    return out
+
+
+def pinched_cylinder():
+    """Pinched cylinder with rigid end diaphragms (MacNeal & Harder): R = 300, L = 600, t = 3, E = 3e6, nu = 0.3,
+    two opposite loads P = 1 at mid-length: displacement under the load 1.8248e-5. Octant model."""
+    out = []
+    E, nu, R, L, t, P = 3.0e6, 0.3, 300.0, 600.0, 3.0, 1.0
+    for shp, n in (("quad4", 32), ("mitc4", 32)):
+        B = Builder(f"shell-pinched-cylinder-{shp}-{n}")
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
+        # x along the axis: 0 at mid-length (symmetry) .. L/2 (diaphragm); angle from the load (0) to 90 degrees
+        N, mi, mj = _param_mesh(B, prop, shp, n, n, lambda s, a: (L / 2 * s, R * math.sin(a * math.pi / 2), R * math.cos(a * math.pi / 2)))
+        for (i, j), nid in N.items():
+            d = set()
+            if i == 0:
+                d |= {"x", "yy", "zz"}
+            if i == mi:
+                d |= {"y", "z"}                      # diaphragm: rigid in its plane
+            if j == 0:
+                d |= {"y", "xx", "zz"}
+            if j == mj:
+                d |= {"z", "xx", "yy"}
+            if d:
+                B.support(nid, sorted(d))
+        lc = B.loadcase("P")
+        B.load("NodeLoad", lc, node=N[(0, 0)], values={"fz": -P / 4})
+        B.task("linear_static", [B.case("P", {lc: 1.0})])
+        r = Run(B)
+        out.append(result(f"Pinched cylinder {shp} {n}x{n}", "displacement under the load", -r.u(N[(0, 0)])[2], 1.8248e-5, "-",
+                          f"{MACNEAL_HARDER}: 1.8248e-5", tol=0.02, note="converges slowly: 16 x 16 is 7 % too stiff"))
+    return out
+
+
+def twisted_beam():
+    """Twisted beam (MacNeal & Harder): 12 long, 1.1 wide, 0.32 thick, twisted 90 degrees, E = 29e6, nu = 0.22,
+    clamped; a unit load at the tip across the plate at the clamped end (z): 5.424e-3, along its width (y):
+    1.754e-3. Every element is warped."""
+    out = []
+    E, nu, L, w, t, P = 29.0e6, 0.22, 12.0, 1.1, 0.32, 1.0
+    for shp, n in (("mitc4", 4), ("mitc4", 8)):
+        for d, ref in (("fz", 5.424e-3), ("fy", 1.754e-3)):
+            B = Builder(f"shell-twisted-beam-{shp}-{n}-{d}")
+            prop = B.shell_property(B.material(E, nu), t, **_form(shp))
+            fmap = lambda s, a: (L * s, (a - 0.5) * w * math.cos(s * math.pi / 2), (a - 0.5) * w * math.sin(s * math.pi / 2))
+            N, mi, mj = _param_mesh(B, prop, shp, 6 * n, n, fmap)
+            for (i, j), nid in N.items():
+                if i == 0:
+                    B.support(nid, ["x", "y", "z", "xx", "yy", "zz"])
+            lc = B.loadcase("P")
+            tip = [N[(mi, j)] for j in range(mj + 1)]
+            for nid in tip:
+                B.load("NodeLoad", lc, node=nid, values={d: P / len(tip)})
+            B.task("linear_static", [B.case("P", {lc: 1.0})])
+            r = Run(B)
+            k = "xyz".index(d[1])
+            out.append(result(f"Twisted beam {shp} {n}x{6 * n}", f"tip displacement, load along {d[1]}", np.mean([r.u(q)[k] for q in tip]), ref, "-",
+                              f"{MACNEAL_HARDER}: {ref:.4g}", tol=0.03 if n == 4 else 0.01))
+    return out
+
+
+BENCHMARKS = [simply_supported_plate, membrane_cantilever, scordelis_lo, plate_buckling, nafems_le1, nafems_le2, nafems_le3, nafems_le5, nafems_le6,
+              pinched_hemisphere, pinched_cylinder, twisted_beam]

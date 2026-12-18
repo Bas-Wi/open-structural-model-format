@@ -45,6 +45,8 @@ class Builder:
     def _obj(self, coll, typ, store=None, **keys):
         o = {"id": self._id(typ), "type": typ, "number": self._num(typ)}
         o.update({k: v for k, v in keys.items() if v is not None})
+        if "osmf_solver" in (keys.get("extensions") or {}):
+            self.uses_extension = True
         (self.structural if store is None else store).setdefault(coll, []).append(o)
         return o["id"]
 
