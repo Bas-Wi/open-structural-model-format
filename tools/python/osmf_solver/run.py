@@ -464,7 +464,9 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         conv = at.get("convergence") or {}
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
-                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None)
+                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
+                                                        grow_iter=int(ext.get("step_growth_iterations", 6)),
+                                                        line_search=ext.get("line_search", False))
                         if sequence and sol.completion == "complete":
                             prev_sol = sol
                         if sol.path:

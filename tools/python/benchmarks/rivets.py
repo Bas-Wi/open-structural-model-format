@@ -760,9 +760,11 @@ def pin_loaded_flange():
     """Stress concentration at the first row of the flanges, the rivets as pins (table 5 of the paper)."""
     out = []
     sigma = 100.0e6
+    pin_loaded_flange.keep = dict(runs={}, sigma=sigma)   # the runs, for the figures of the example
     for key in ("detail 1 flange", "detail 2 flange"):
         d = FLANGES[key]
         run, s1, edges, springs = _pin_flange(key, sigma=sigma)
+        pin_loaded_flange.keep["runs"][key] = (run, s1, edges)
         name = f"Pin-loaded holes, first rivet row of the flange: {key}"
         q = run.case().quantities["spring_force"]
         f = np.array([-q["values"][q["rows"].index(sid)][0] for sid in springs])
@@ -838,8 +840,10 @@ def _flange_springs(key, h=10.0, sigma=200.0e6):
 def riveted_flange():
     """The flanges of details 1 and 2 as plates with the rivets as springs: the load share of the first row (table 4)."""
     out = []
+    riveted_flange.keep = dict(res={})                    # the results, for the figures of the example
     for key, d in FLANGES.items():
         run, force, F = _flange_springs(key)
+        riveted_flange.keep["res"][key] = (run, force, F)
         name = f"Riveted flange as plates with rivets as springs ({key})"
         total = sum(v.sum() for v in force.values())
         first = force[d["first"]].sum() / F

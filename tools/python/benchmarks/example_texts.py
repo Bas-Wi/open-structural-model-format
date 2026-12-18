@@ -231,4 +231,80 @@ DETAIL = {
             "A_s·R_m is geen strikte validatie. Voorspanning, wringing door het aandraaien en buiging van de bout zitten er niet in. De schroeflijn "
             "is vervangen door groeven."]),
     ],
+    "riveted_flange": [
+        ("De vraag", [
+            "Bij een geklonken stuik met meerdere rijen klinknagels draagt de eerste rij (aan de kant waar de kracht uit de plaat komt) "
+            "het meest. Voor vermoeiing telt de spanning bij het gat in die rij: het aandeel van de rij maal de piekfactor van een gat met een "
+            "pen. Rodenburg, Hengeveld en Maljaars (IABSE Gent 2025) hebben dat voor twee details van een bestaande brug met volumemodellen "
+            "uitgezocht, met klemkracht en wrijving, en bevelen voor de praktijk een eenvoudiger model aan: platen met de klinknagels als veren. "
+            "Dit voorbeeld rekent dat model voor de flenzen van beide details en vergelijkt het met hun volumemodellen."]),
+        ("De flenzen", [
+            "Detail 1 is een brede flens (590 mm tot de symmetrierand) van 12 mm met drie rijen klinknagels; de strips hebben verschillende "
+            "diktes en een schuine rand onder het lijf. Detail 2 is een smallere flens (250 mm) met zes verspringende rijen, in een dikke "
+            "(20 mm) en een dunne (6,5 mm) uitvoering. De maten komen uit figuur 10 en 12 van de paper. Omdat bij detail 2 de klinknagels "
+            "verspringen, telt elke klinknagel als een eigen rij (optie B in de paper)."],
+         ["flens-indeling"]),
+        ("Het platenmodel", [
+            "De ply en de strips (beide kanten samen) zijn membranen van quad8-elementen op een net van 10 mm dat door elke klinknagel en "
+            "elke rand van een strip loopt. Op de plek van een klinknagel liggen twee knopen boven elkaar, een in de ply en een in de strip, "
+            "verbonden met een spring2 met de stijfheid van Maljaars e.a. (2024): de ply, de strip en de klinknagel als veren in serie. Er "
+            "zijn geen gaten: die hebben weinig invloed op de verdeling over de rijen.",
+            "Uitkomst voor de eerste rij: 0,38, 0,15 en 0,18, tegen 0,35, 0,13 en 0,16 in de volumemodellen van de paper. Het platenmodel "
+            "geeft dus steeds meer, 8 tot 17 %, en is daarmee een veilige schatting, zoals de paper zegt. Met een net van 5 of 20 mm verandert "
+            "dat minder dan 2 %. Voor beide uitvoeringen van detail 2 ligt de afwijking (net) buiten de tolerantie van 10 %; in de tabel staat daarom ook de eenzijdige "
+            "toets (niet onder het volumemodel), die wel klopt."],
+         ["flens-rijkrachten"]),
+        ("Het gat in de eerste rij", [
+            "Tabel 5 van de paper geeft K_t,pin: de piekspanning aan de rand van het gat als de klinknagel een pen is zonder wrijving of "
+            "klemkracht, gedeeld door de spanning in de netto doorsnede. Hier is alleen de ply met de eerste rij gaten gemodelleerd, met de "
+            "echte breedte en randen, als membraan met een O-net om elk gat en een elastische pen die met compression_only-veren tegen de "
+            "rand drukt.",
+            "Detail 1 komt op 4,6 tegen 5,0 (8 % lager, zoals bij de lijven). Detail 2 komt op 9,2 tegen 11,9: 23 % lager, buiten de "
+            "tolerantie. Een fijner net verandert dat niet (9,0 tot 9,2), en een volumemodel van een strip met hetzelfde gat geeft 8,1, "
+            "dus het ligt niet aan de vlakspanning. Het verschil is niet verklaard; mogelijk rekent de paper de netto doorsnede bij dit gat "
+            "dicht bij de vrije rand anders."],
+         ["flens-gat-spanning"]),
+        ("Wat dit voorbeeld niet laat zien", [
+            "Klemkracht en wrijving zitten niet in deze modellen; ze verlagen in werkelijkheid het aandeel van de eerste rij en de piekspanning. "
+            "Het volumemodel met klemmen en wrijving staat voor een kolom van het lijf in het voorbeeld van de geklonken stuik als volumemodel. "
+            "Een volledig volumemodel van de flens met klemkracht (tabel 6 van de paper) is te zwaar voor deze rekenkern."]),
+    ],
+    "necking_bar": [
+        ("De vraag", [
+            "Kan de rekenkern taaie breuk van staal volgen: vloeien tot grote rekken, insnoeren, en het moment waarop een scheur begint? "
+            "Yang, Veljkovic en Liu (TU Delft, Engineering Structures 2021) doen dat voor bouten M16 8.8 in trek met een schade-index: de "
+            "plastische rek wordt opgeteld, gewogen naar de spanningstoestand (de triaxialiteit), en breuk begint waar de index 1 wordt. Dit "
+            "voorbeeld laat de bouwstenen daarvan zien op een staaf, waar de uitkomst vooraf bekend is."]),
+        ("Het materiaal", [
+            "De verstevigingskromme komt uit figuur 5 van de paper: de technische spanning-rekkromme van de bouten, omgerekend naar ware spanning "
+            "en ware rek tot de treksterkte (930 MPa bij 7 % rek), en daarna verlengd met de wet van Ling (W = 0, een machtswet die aansluit op "
+            "de treksterkte). In het pakket staat de kromme als hardening_curve in de uitbreiding osmf_solver van het Material, met "
+            "finite_strain (grote rekken, in logaritmische rek) en fracture (het criterium en zijn parameters)."]),
+        ("Eén element tot een ware rek van 1", [
+            "Eén hex8 wordt uitgerekt tot een logaritmische rek van 1 (de lengte maal 2,7). In zo'n homogene staaf is alles exact bekend: de "
+            "plastische rek, de spanning, de kracht op de versmalde doorsnede, de triaxialiteit 1/3 en de schade-index. De rekenkern volgt die tot "
+            "op 10<super>-6</super>, voor Rice-Tracey en voor Bao-Wierzbicki, en de grootste kracht ligt op het punt van Considère."]),
+        ("Een staaf die insnoert", [
+            "Een ronde staaf van 12 mm met de halve lengte van 30 mm, als sector van 5° van volume-elementen, met in het symmetrievlak een 1 % "
+            "kleinere straal zodat de insnoering daar begint. De staaf wordt met opgelegde verplaatsingen in stappen tot 4 mm getrokken. Zolang "
+            "hij gelijkmatig rekt is de kracht de technische spanning maal de oorspronkelijke doorsnede: het maximum is 930 MPa maal 113,1 mm<super>2</super> "
+            "= 105,2 kN bij 2,1 mm. De rekenkern geeft 104,6 kN bij 2,1 mm. Daarna snoert de staaf in, daalt de kracht en loopt de rek in de "
+            "insnoering op.",
+            "Voor grote rekken gebruikt de rekenkern het F-bar-element (de volumeverandering van het midden van het element in elk "
+            "integratiepunt). Zonder F-bar blokkeert een hex8 bij plastisch vloeien (het volume moet gelijk blijven): de staaf bereikt dan wel "
+            "dezelfde grootste kracht, maar snoert nauwelijks in; bij 4 mm is de kracht 100 kN in plaats van 85 kN."],
+         ["staaf-kracht", "staaf-insnoering"]),
+        ("De bout: stand van zaken", [
+            "Het model van de bout uit de paper staat in <font face='Courier'>benchmarks/fracture.py</font> (bolt_rigid_nut): een sector van 5° "
+            "met de echte draad (gemeten diameters), de uitloop van de draad en een stuk schacht. De moer is star: de dragende flanken van de bout "
+            "steunen op een elastische ondergrond langs de normaal van de flank (E per mm, wrijvingsloos). Contact tussen de draden van bout en "
+            "moer met wrijving en grote rekken convergeert in deze rekenkern niet.",
+            "Met F-bar wordt de stijfheidsmatrix van de bout, zodra de vrije draad vloeit, bijna singulier (negatieve eigenwaarden rond de as en "
+            "de uitloop); de stappen worden dan zo klein (0,002 mm) dat een proef meer dan tien uur rekent. Zonder F-bar rekent hij vlot, maar "
+            "blokkeert de insnoering, zodat de bezwijkverplaatsing niet te vertrouwen is. De vergelijking met tabel 1 van de paper is daarom "
+            "nog niet gemaakt. De proeven 118 en 122 bezweken door uitscheuren van de draad; dat kan met een starre moer niet."]),
+        ("Wat dit voorbeeld niet laat zien", [
+            "Elementen worden niet verwijderd: de berekening loopt door voorbij D = 1, en het begin van de breuk is het moment waarop D ergens 1 "
+            "wordt. Na de insnoering hangt de schade-index af van de grootte van de elementen."]),
+    ],
 }

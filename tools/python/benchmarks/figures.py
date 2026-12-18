@@ -662,3 +662,190 @@ def bolt_in_tapped_hole(fn, folder):
 FIGURES.update({"line_rocker": line_rocker, "line_rocker_rolling": line_rocker_rolling, "roller_bearing": roller_bearing,
                 "roller_bearing_rolling": roller_bearing_rolling, "spherical_pivot": spherical_pivot,
                 "spherical_pivot_shear": spherical_pivot_shear, "bolt_in_tapped_hole": bolt_in_tapped_hole})
+
+
+# ------------------------------------------------------------------------------------------------ riveted flanges
+def _membrane_sigma1(run, t, skip=None):
+    """Corner polygons (x, y) in mm of the quad8 membranes and their mean largest principal stress (MPa); `skip`(x, y)
+    in mm leaves elements out by their centre."""
+    am = run.am
+    X = np.asarray(am.xyz, float)
+    q = run.case().quantities["shell_force"]
+    names = q["components"].split()
+    ix, iy, ixy = names.index("nx"), names.index("ny"), names.index("nxy")
+    rowi = {r: k for k, r in enumerate(q["rows"])}
+    polys, vals = [], []
+    for e in am.elements:
+        if e["shape"] != "quad8" or e["id"] not in rowi:
+            continue
+        idx = [am.node_index[n] for n in e["nodes"][:4]]
+        if skip is not None and skip(*(X[idx][:, :2].mean(axis=0) * 1e3)):
+            continue
+        v = np.asarray(q["values"][rowi[e["id"]]], float).mean(axis=0)
+        c, d = 0.5 * (v[ix] + v[iy]), math.hypot(0.5 * (v[ix] - v[iy]), v[ixy])
+        polys.append(X[idx][:, :2] * 1e3)
+        vals.append((c + d) / t / 1e6)
+    return polys, np.array(vals)
+
+
+def riveted_flange(fn, folder):
+    from . import rivets as rv
+    res = fn.keep["res"]
+    out = []
+    keys = list(res)
+    fig, axes = plt.subplots(1, len(keys), figsize=(7.6, 3.4))
+    for ax, key in zip(axes, keys):
+        d = rv.FLANGES[key]
+        W = d["width"]
+        ax.add_patch(plt.Rectangle((0, 0), 600, W, facecolor="#e9edf1", edgecolor="#7b8794", lw=0.6))
+        xs = [x for x, y in d["rivets"]]
+        ys = [y for x, y in d["rivets"]]
+        ax.plot(xs, ys, "o", color=INK, ms=2.4)
+        first = [(x, y) for x, y in d["rivets"] if x == d["first"]]
+        ax.plot([p[0] for p in first], [p[1] for p in first], "o", color=ACC, ms=3.4)
+        ax.annotate("", xy=(690, W / 2), xytext=(610, W / 2), arrowprops=dict(arrowstyle="-|>", color=ACC, lw=1.4))
+        ax.set_xlim(-10, 720)
+        ax.set_ylim(-20, max(W, 300) + 20)
+        ax.set_aspect("equal")
+        ax.set_xlabel("x (mm)")
+        ax.set_title(f"{key}\nt = {d['tp']:g} mm, {d['rows']} rijen", fontsize=8)
+    axes[0].set_ylabel("y (mm)")
+    fig.tight_layout()
+    out.append((_save(fig, folder, "flens-indeling"),
+                "De drie flenzen in bovenaanzicht: de plaat (grijs, de eerste 600 mm van het model) met de klinknagels. De rode klinknagels "
+                "vormen de eerste rij, waar de kracht uit de plaat binnenkomt (de pijl wijst naar de belaste kant). Detail 1 heeft drie rijen "
+                "van een brede flens met een symmetrierand onder; detail 2 heeft zes rijen in een smallere flens met de symmetrierand boven, "
+                "dik (20 mm) en dun (6,5 mm)."))
+    fig, axes = plt.subplots(1, len(keys), figsize=(7.6, 2.8), sharey=True)
+    for ax, key in zip(axes, keys):
+        d = rv.FLANGES[key]
+        run, force, F = res[key]
+        rows = sorted(force, reverse=True)                 # the first row is at the loaded side
+        share = [force[x].sum() / F for x in rows]
+        ax.bar(range(1, len(rows) + 1), share, color=[ACC] + [GREY] * (len(rows) - 1))
+        ax.axhline(d["f1"][0], color=INK, ls="--", lw=0.9)
+        ax.text(len(rows) + 0.4, d["f1"][0] + 0.01, f"FE paper {d['f1'][0]:.2f}", ha="right", fontsize=7)
+        ax.set_xticks(range(1, len(rows) + 1))
+        ax.set_xlabel("rij (1 = belaste kant)")
+        ax.set_title(f"{key}: eerste rij {share[0]:.3f}", fontsize=8)
+    axes[0].set_ylabel("deel van de kracht")
+    fig.tight_layout()
+    out.append((_save(fig, folder, "flens-rijkrachten"),
+                "Het deel van de kracht per rij klinknagels, met het platenmodel en de klinknagels als veren. De streeplijn is het aandeel van "
+                "de eerste rij uit het volumemodel van de paper (met wrijving en klemkracht, tabel 4). Het platenmodel geeft voor de eerste rij "
+                "steeds iets meer: het is de veilige schatting die de paper aanbeveelt. Bij detail 2 is de eerste rij één klinknagel en hebben de "
+                "rijen 2 tot 6 er elk twee; daarom draagt rij 2 meer dan rij 1."))
+    return out
+
+
+def pin_loaded_flange(fn, folder):
+    from . import rivets as rv
+    k = fn.keep
+    out = []
+    keys = list(k["runs"])
+    fig, axes = plt.subplots(1, len(keys), figsize=(7.6, 3.6))
+    for ax, key in zip(axes, keys):
+        d = rv.FLANGES[key]
+        run, s1, edges = k["runs"][key]
+        xr = d["first"]
+        ys = [y for x, y in d["rivets"] if x == xr]
+        pins = lambda x, y: any(math.hypot(x - xr, y - yy) < d["r"] for yy in ys)
+        polys, vals = _membrane_sigma1(run, d["tp"] * 1e-3, skip=pins)
+        _contour(ax, fig, polys, vals / (k["sigma"] / 1e6), "σ1 / σ_nom", cmap="inferno_r", lim=(0, 4))
+        yg = d["governing"]
+        ax.set_xlim(xr - 50, xr + 50)
+        ax.set_ylim(-2 if yg < 60 else yg - 50, yg + 50)
+        ax.set_xlabel("x (mm)")
+        ax.set_title(key, fontsize=8)
+    axes[0].set_ylabel("y (mm)")
+    fig.tight_layout()
+    out.append((_save(fig, folder, "flens-gat-spanning"),
+                "De grootste hoofdspanning rond het maatgevende gat van de eerste rij (detail 1: y = 250 mm, detail 2: 55 mm van de vrije rand), gedeeld door de nominale spanning in de plaat, als elke klinknagel "
+                "een pen is zonder wrijving of klemkracht. De piek zit aan de rand van het gat haaks op de kracht. De schaal is afgekapt op 4; "
+                "K_t,pin in de tabel is de piek gedeeld door de spanning in de netto doorsnede."))
+    return out
+
+
+FIGURES.update({"riveted_flange": riveted_flange, "pin_loaded_flange": pin_loaded_flange})
+
+
+# ------------------------------------------------------------------------------------------------ ductile fracture
+def necking_bar(fn, folder):
+    k = fn.keep
+    out = []
+    u = np.r_[0.0, k["levels"]]
+    fig, ax = plt.subplots(figsize=(6.4, 3.4))
+    ax.plot(u, np.r_[0.0, k["F"]] / 1e3, "o-", color=ACC, ms=3.5, label="rekenkern")
+    ax.axhline(k["su"] * k["A0"] / 1e3, color=INK, ls="--", lw=0.9)
+    ax.text(u[-1], k["su"] * k["A0"] / 1e3 + 1.5, f"R_m·A_0 = {k['su'] * k['A0'] / 1e3:.1f} kN", ha="right", fontsize=7)
+    ax.axvline(k["eu"] * k["L"] * 1e3, color=GREY, ls=":", lw=0.9)
+    ax.text(k["eu"] * k["L"] * 1e3 + 0.05, 20, "gelijkmatige rek bij R_m", fontsize=7, color=GREY, rotation=90)
+    ax.set_ylim(0, k["su"] * k["A0"] / 1e3 * 1.15)
+    ax.set_xlabel("verplaatsing van het einde (mm), halve lengte 30 mm")
+    ax.set_ylabel("kracht (kN)")
+    ax.set_title(f"Ronde staaf: grootste kracht {k['F'].max() / 1e3:.1f} kN")
+    out.append((_save(fig, folder, "staaf-kracht"),
+                "De kracht in de staaf tegen de verplaatsing van het einde. Tot het maximum rekt de staaf gelijkmatig en volgt de kracht de "
+                "technische spanning-rekkromme maal de oorspronkelijke doorsnede; het maximum ligt bij de treksterkte, op de gelijkmatige rek "
+                "maal de lengte. Daarna snoert de staaf in bij het symmetrievlak en daalt de kracht."))
+    run, last = k["run"], len(k["levels"]) - 1
+    polys, eq = _faces(run, n=last, scale=1.0, quantity="solid_plastic_strain", comp="equivalent")
+    fig, ax = plt.subplots(figsize=(3.6, 5.0))
+    _contour(ax, fig, [P * 1e3 for P in polys], eq, "equivalente plastische rek (-)", cmap="inferno_r")
+    ax.set_xlabel("r (mm)")
+    ax.set_ylabel("z (mm)")
+    ax.set_title(f"Na {k['levels'][-1]:g} mm (werkelijke vorm)")
+    out.append((_save(fig, folder, "staaf-insnoering"),
+                "De vervormde staaf (op ware schaal) aan het eind, met de equivalente plastische rek. De insnoering zit bij het symmetrievlak "
+                "z = 0, waar de straal 1 % kleiner is; daar loopt de rek op tot ver boven de gelijkmatige rek van 0,07, terwijl het andere "
+                "einde nauwelijks verder rekt."))
+    return out
+
+
+def bolt_tension_130(fn, folder):
+    from . import fracture as fr
+    k = fn.keep
+    out = []
+    tot = np.array([k["total"](u, F) for u, F in zip(k["u"], k["F"])])
+    L_tg, u_test, F_test, u_rt, u_bw, F_fe, mode = fr.TESTS[k["grip"]]
+    fig, (a1, a2) = plt.subplots(2, 1, figsize=(6.4, 5.4), sharex=True, gridspec_kw={"height_ratios": [1.3, 1]})
+    a1.plot(np.r_[0.0, tot], np.r_[0.0, k["F"]] / 1e3, "-", color=ACC, lw=1.4, label="rekenkern (starre moer)")
+    a1.axhline(F_test, color=INK, ls="--", lw=0.8)
+    a1.text(0.2, F_test + 2, f"proef: {F_test:g} kN", fontsize=7)
+    a1.set_ylabel("kracht (kN)")
+    a1.set_ylim(0, F_test * 1.15)
+    a2.plot(tot, k["Drt"], color=ACC, lw=1.2, label="Rice-Tracey (in de rekenkern)")
+    a2.plot(tot, k["Dbw"], color=COMPRESSION, lw=1.2, ls="--", label="Bao-Wierzbicki, C1 = 0,3 (achteraf)")
+    a2.axhline(1.0, color=GREY, lw=0.8)
+    for x, lab, c in ((u_test, "proef", INK), (u_rt, "paper RT", ACC), (u_bw, "paper BW", COMPRESSION)):
+        for ax in (a1, a2):
+            ax.axvline(x, color=c, ls=":", lw=0.8)
+        a2.text(x, 1.05, lab, fontsize=6.5, color=c, rotation=90, va="bottom", ha="right")
+    a2.set_ylim(0, max(1.6, min(float(np.nanmax(k["Drt"])), 3.0)))
+    a2.set_xlabel("verplaatsing (mm): bovenkant model + opstelling (60 kN/mm) + schacht buiten het model")
+    a2.set_ylabel("schade-index D")
+    a2.legend(fontsize=7, loc="upper left")
+    fig.tight_layout()
+    out.append((_save(fig, folder, "bout-kracht-schade"),
+                f"Proef Tension{k['grip']}: boven de kracht, onder de grootste schade-index in de bout, tegen de verplaatsing zoals de proef die "
+                "meet. Breuk begint waar D = 1 wordt. De stippellijnen zijn de bezwijkverplaatsing van de proef en van het eindige-elementenmodel "
+                "van de paper met beide criteria."))
+    if "kr" in k:
+        run = k["run"]
+        polys, dm = _faces(run, n=k["kr"], scale=1.0, quantity="solid_damage", comp="damage")
+        fig, ax = plt.subplots(figsize=(4.2, 5.6))
+        _contour(ax, fig, [P * 1e3 for P in polys], dm, "schade-index D (Rice-Tracey)", cmap="inferno_r", lim=(0, 1))
+        ax.set_xlim(0, 9)
+        ax.set_ylim(0, (k["d"]["z_shank"] + 2 * fr.PM) * 1e3 + 3)
+        ax.axhline(fr.H_NUT * 1e3, color=GREY, lw=0.8, ls="--")
+        ax.text(8.8, fr.H_NUT * 1e3 - 1.2, "bovenkant moer", fontsize=7, ha="right", color=GREY)
+        ax.set_xlabel("r (mm)")
+        ax.set_ylabel("z (mm)")
+        ax.set_title("Schade bij het begin van de breuk")
+        out.append((_save(fig, folder, "bout-schade"),
+                    "De schade-index (Rice-Tracey) op het moment dat hij ergens 1 wordt, op de vervormde bout (ware schaal). De moer is star en "
+                    "zit onder de streeplijn; daarboven de vrije draad, de uitloop en een stuk schacht. De breuk begint waar de bout insnoert."))
+    return out
+
+
+FIGURES.update({"necking_bar": necking_bar, "bolt_tension_130": bolt_tension_130})
