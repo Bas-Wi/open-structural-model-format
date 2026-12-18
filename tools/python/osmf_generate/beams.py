@@ -293,7 +293,7 @@ def generate(project, structural, max_size=None, name="Analysis Model", number=1
         if pts is None:
             log["skipped"]["tendons not fully in straight Beams"] = log["skipped"].get("tendons not fully in straight Beams", 0) + 1
             continue
-        from osmf_solver import concrete
+        from . import tendons as concrete
         ep = by_id[td["material"]]["properties"]["elastic_modulus"]
         _, P = concrete.tendon_force(np.array(pts), td["jacking_force"], td.get("friction", 0.0), td.get("wobble", 0.0),
                                      td.get("anchor_slip", 0.0), td["jacking_end"], ea=ep * td["area"])
