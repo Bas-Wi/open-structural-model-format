@@ -117,8 +117,6 @@ Combinations and Envelopes).
   a Case with nonlinear springs [P26, P27]; checks `material_angle` and
   `material_axes` on analysis elements and warns when a source Shell or Solid
   has material axes that the element lacks [AM14].
-- The GSA arch bridge package (without results) is in `examples/trial-imports/`
-  and is validated on every pull request (`python -m tests.trial_imports`).
 
 ### Documentation
 

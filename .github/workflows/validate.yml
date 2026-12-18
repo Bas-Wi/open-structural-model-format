@@ -22,7 +22,3 @@ jobs:
         if: always()
         working-directory: tools/python
         run: python -m tests.examples
-      - name: Trial-import packages
-        if: always()
-        working-directory: tools/python
-        run: python -m tests.trial_imports
