@@ -50,7 +50,8 @@
         "z": { "$ref": "#/$defs/ReleaseState" },
         "xx": { "$ref": "#/$defs/ReleaseState" },
         "yy": { "$ref": "#/$defs/ReleaseState" },
-        "zz": { "$ref": "#/$defs/ReleaseState" }
+        "zz": { "$ref": "#/$defs/ReleaseState" },
+        "w": { "enum": ["connected", "released"], "description": "Warping of a Beam with warping [B30]: released means free warping at this end." }
       },
       "additionalProperties": false
     },
@@ -100,7 +101,8 @@
         "offset_i": { "$ref": "#/$defs/Offset" },
         "offset_j": { "$ref": "#/$defs/Offset" },
         "releases_i": { "$ref": "#/$defs/Release" },
-        "releases_j": { "$ref": "#/$defs/Release" }
+        "releases_j": { "$ref": "#/$defs/Release" },
+        "warping": { "type": "boolean", "default": false, "description": "Warping torsion (Vlasov) with a seventh DOF, the warping, at each Beam end [B30]." }
       },
       "required": ["number", "element_type", "material", "section_i"],
       "unevaluatedProperties": false

@@ -313,7 +313,7 @@ class _Pairing:
 
     def update(self, u):
         sys, master = self.sys, self.master
-        X = sys.xyz if u is None else sys.xyz + u.reshape(-1, 6)[:, :3]
+        X = sys.xyz if u is None else sys.xyz + sys.nodal(u)[:, :3]
         master.X = X
         cent = np.array([master.geometry(k, master.centre(k))[0] for k in range(len(master.faces))])
         tree = cKDTree(cent)

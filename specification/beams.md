@@ -76,6 +76,7 @@ A Beam Property is a shared definition referenced by Beams [O4, B5]. It has the 
 | `rotation` | number | no, default `0` | Section rotation about local x, in degrees [U2, B7]. |
 | `offset_i`, `offset_j` | array of 2 numbers | no, default `[0, 0]` | Offset `[dy, dz]` in m [B10, B19]; see §3.2. |
 | `releases_i`, `releases_j` | Release | no | Simple releases at I and J [B11, B20]; see §3.3. |
+| `warping` | boolean | no, default `false` | Warping torsion with a seventh DOF at each end [B30]; see §3.6. |
 
 ### 3.1 Element types
 
@@ -108,8 +109,9 @@ A Release is an object with one key per local DOF at that end [B20], like the Si
 |---|---|
 | `x`, `y`, `z` | translation along local x, y, z |
 | `xx`, `yy`, `zz` | rotation about local x, y, z |
+| `w` | warping, for a Beam with `warping` (§3.6) [B31] |
 
-Each value is `"connected"`, `"released"` or a DOF Behaviour [B24]. A missing key means connected.
+Each value is `"connected"`, `"released"` or a DOF Behaviour [B24]. A missing key means connected. `w` takes only `"connected"` or `"released"`.
 
 *Example:* a pinned end about both bending axes is `"releases_j": { "yy": "released", "zz": "released" }`.
 
@@ -177,6 +179,24 @@ Behaviour per calculation [B28]:
 - In a Structural State, the delta `change_cable` gives a cable a new length or force, for example to shim a stay in a construction stage ([`structural-states.md`](structural-states.md) §3.6) [T12].
 
 *Example:* a stay with `"cable": { "pretension": 4.5e6 }` from a pylon top at 60 m height to the deck at 120 m from the pylon, in a Beam Property with `element_type` `cable`, a steel Material and a Section of 0.0075 m². In a linear traffic Case it acts as a bar with the Ernst modulus at 4.5 MN; in the staged calculation it pulls with its unstressed length from the stage in which it is added.
+
+### 3.6 Warping torsion
+
+Without `warping`, torsion is St Venant torsion: the torque is G·i_t times the rate of twist. Open thin-walled Sections (I-girders, channels, the steel main girders of a bridge during erection) carry much of a torque by warping when the warping is restrained, and buckle laterally at a moment that depends on it. With `warping` = `true` a Beam follows Vlasov's theory of thin-walled beams [B30]:
+
+- The torsion is about the shear centre of the Section (`shear_centre`, [`materials-sections.md`](materials-sections.md) §3.2), with St Venant stiffness G·i_t and warping stiffness E·i_w. Bending stays about the centroid. A transverse load on the Beam axis therefore twists a Beam whose shear centre is not on the axis.
+- Each end of the Beam has a seventh DOF, the warping **w**: the rate of twist dθ/dx in rad/m.
+- The warping DOF belongs to the Beam end, not to the Node, because warping is only continuous where the walls of the Sections are. Beams with `warping` that meet at a Node share it when their local x axes are collinear within 1e-3 rad (in either direction) and neither releases `w` there; otherwise each end has its own [B31]. A Node does not get a seventh DOF.
+- `releases_i` or `releases_j` with `w` = `released` gives that end its own warping DOF, free: the bimoment there is zero.
+- A Simple Support with `w` = `fixed` restrains the warping of the Beam ends at its Node ([`nodes.md`](nodes.md) §2) [AM17]. Without it the warping is free at a support, as a fork support.
+- A Section without `i_w` gives a `warning` and St Venant torsion. A tapered Beam uses the Section at I for the warping, with a `warning`.
+- `warping` is ignored on `bar`, `strut`, `tie` and `cable`.
+- The results have the quantity `beam_warping` ([`results.md`](results.md) §4) [P30].
+- In `linear_buckling` a Beam with `warping` includes the lateral torsional terms of its bending moments, so the lowest load factor of a girder in bending is its elastic critical moment.
+
+A program that has no warping DOF uses St Venant torsion with a `warning`.
+
+*Example:* a steel I-girder during erection, with end plates at the supports: a Beam Property with `warping` = `true` and an `i_section` Section, and Simple Supports with `"w": "fixed"` at the bearings.
 
 ## 4. Example
 

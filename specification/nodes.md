@@ -31,6 +31,7 @@ A Simple Support is an object with one key per DOF [N7]. Each value is `"free"` 
 |---|---|
 | `x`, `y`, `z` | translation along Global X, Y, Z |
 | `xx`, `yy`, `zz` | rotation about Global X, Y, Z |
+| `w` | warping of the Beam ends with `warping` at the Node ([`beams.md`](beams.md) §3.6) [AM17] |
 
 *Example:* a pinned support is
 
@@ -43,6 +44,7 @@ Rules:
 - A Simple Support and a Ground Spring SHOULD NOT act on the same DOF of the same Node [N3]. If they do, the file stays valid: the Simple Support wins, the Ground Spring is ignored for that DOF and a `warning` is reported [N9]. The Ground Spring still acts on its other DOFs.
 - Line and area supports and bedding are Ground Springs on a line or a face; see [`springs.md`](springs.md) §1 [N10].
 - "Rigid link" is not a separate concept. Use a Rigid Point-to-Point Constraint [N5].
+- `w` fixed restrains the warping of every Beam end with `warping` at the Node whose warping is not released, for example an end plate or a stiff cross girder. Without it the warping there is free. At a Node without such a Beam end `w` has no effect [AM17].
 
 ## 3. Results
 

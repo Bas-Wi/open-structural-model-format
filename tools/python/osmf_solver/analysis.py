@@ -89,6 +89,9 @@ def geometric_matrix(sys, u, factors):
     for b in sys.beams:
         if not b.active:
             continue
+        if b.warp:
+            mats.append((b.dofs, b.Kg_state(u, b.local_loads(factors))))
+            continue
         N = b.axial(u, b.local_loads(factors))
         if N:
             mats.append((b.dofs, b.Kg(N)))
@@ -201,7 +204,7 @@ def solve_buckling(sys, factors, modes):
     neg = [i for i in range(len(mu) - 1, -1, -1) if mu[i] < -1e-12 * max(abs(mu).max(), 1e-300)]
     for i in (pos + neg)[:modes]:
         phi = sys.T @ vec[:, i]
-        out.append((1.0 / mu[i], _normalise(phi)))
+        out.append((1.0 / mu[i], _normalise(phi, sys.n)))
     return base, out
 
 
@@ -235,7 +238,7 @@ def solve_modal(sys, modes, consistent=True, info=None):
             break
         w2 = max(1.0 / mu[i] - sigma, 0.0)
         phi = sys.T @ vec[:, i]
-        phi = _normalise(phi)
+        phi = _normalise(phi, sys.n)
         f = np.sqrt(w2) / (2 * np.pi)
         if f < 1e-3 * np.sqrt(sigma * 1e7) / (2 * np.pi) * 1e-2:
             f = 0.0
@@ -311,9 +314,9 @@ def solve_harmonic(sys, factors, frequencies, damping=(0.0, 0.0), zeta=None, con
     return np.array(out)
 
 
-def _normalise(phi):
+def _normalise(phi, n):
     """Largest translation 1, with a positive sign."""
-    t = phi.reshape(-1, 6)[:, :3]
+    t = phi[: 6 * n].reshape(-1, 6)[:, :3]
     nrm = np.linalg.norm(t, axis=1)
     i = np.argmax(nrm)
     if nrm[i] == 0:

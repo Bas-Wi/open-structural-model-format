@@ -182,6 +182,13 @@
             "connected",
             "released"
           ]
+        },
+        "w": {
+          "enum": [
+            "connected",
+            "released"
+          ],
+          "description": "Warping of a Beam with warping [B30]."
         }
       },
       "additionalProperties": false

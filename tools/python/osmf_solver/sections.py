@@ -48,7 +48,8 @@ def parametric(shape: dict) -> dict:
         iy = (b * h ** 3 - (b - tw) * hw ** 3) / 12
         iz = (2 * tf * b ** 3 + hw * tw ** 3) / 12
         it = (2 * b * tf ** 3 + (h - tf) * tw ** 3) / 3
-        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=5 / 6 * 2 * b * tf, shear_area_z=h * tw)
+        iw = tf * b ** 3 * (h - tf) ** 2 / 24          # thin-walled, flanges at their mid-lines
+        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=5 / 6 * 2 * b * tf, shear_area_z=h * tw, i_w=iw, shear_centre=(0.0, 0.0))
     if k in ("t_section", "t_section_inverted", "i_section_asymmetric", "channel", "angle"):
         # built from rectangles (y0, z0, width, height) measured from the bottom left corner
         if k == "i_section_asymmetric":
@@ -79,8 +80,37 @@ def parametric(shape: dict) -> dict:
         iy = sum(w * hh ** 3 / 12 + w * hh * (z + hh / 2 - cz) ** 2 for _, z, w, hh in rects)
         iz = sum(hh * w ** 3 / 12 + w * hh * (y + w / 2 - cy) ** 2 for y, _, w, hh in rects)
         it = sum(max(w, hh) * min(w, hh) ** 3 / 3 for _, _, w, hh in rects)
-        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=asy, shear_area_z=asz)
+        out = dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=asy, shear_area_z=asz)
+        out.update(_thin_walled_warping(k, shape, cy, cz))
+        return out
     raise ValueError(f"parametric shape {k!r} is not supported")
+
+
+def _thin_walled_warping(k, shape, cy, cz):
+    """Warping constant and shear centre (relative to the centroid) of open thin-walled shapes, from the wall
+    mid-lines (Vlasov; Trahair, Flexural-Torsional Buckling of Structures, 1993, appendix). Shapes whose walls
+    meet in one point (T, angle) have i_w = 0 to this approximation."""
+    g = lambda n: shape.get(n)
+    if k == "channel":
+        h, b, tw, tf = g("h"), g("b"), g("t_w"), g("t_f")
+        hs, bs = h - tf, b - tw / 2
+        e = 3 * bs * bs * tf / (6 * bs * tf + hs * tw)               # from the web mid-line, away from the flanges
+        iw = tf * bs ** 3 * hs * hs / 12 * (3 * bs * tf + 2 * hs * tw) / (6 * bs * tf + hs * tw)
+        return dict(i_w=iw, shear_centre=(tw / 2 - e - cy, h / 2 - cz))
+    if k == "i_section_asymmetric":
+        h, bt, tft, bb, tfb = g("h"), g("b_top"), g("t_f_top"), g("b_bottom"), g("t_f_bottom")
+        hs = h - tft / 2 - tfb / 2
+        it_, ib = tft * bt ** 3 / 12, tfb * bb ** 3 / 12
+        zs = tfb / 2 + hs * it_ / (it_ + ib)                          # from the bottom
+        return dict(i_w=hs * hs * it_ * ib / (it_ + ib), shear_centre=(0.0, zs - cz))
+    if k in ("t_section", "t_section_inverted", "angle"):
+        if k == "angle":
+            t = g("t")
+            return dict(i_w=0.0, shear_centre=(t / 2 - cy, t / 2 - cz))
+        h, tf = g("h"), g("t_f")
+        zf = h - tf / 2 if k == "t_section" else tf / 2
+        return dict(i_w=0.0, shear_centre=(0.0, zf - cz))
+    return {}
 
 
 def _geometry(geom: dict, ratio=None) -> dict:
@@ -279,7 +309,9 @@ def section_properties(sec: dict, warn=None, ratio=None) -> dict:
         p.update({k: v for k, v in stored.items() if k in KEYS and v is not None})
     else:
         raise ValueError(f"Section definition {d!r}")
+    warp = {k: stored.get(k, p.get(k)) for k in ("i_w", "shear_centre")}
     p = {k: p.get(k) for k in KEYS}
+    p.update({k: v for k, v in warp.items() if v is not None})      # for Beams with warping [B30]
     if d == "geometry":
         p.update(extra)
     elif stored.get("centroid"):

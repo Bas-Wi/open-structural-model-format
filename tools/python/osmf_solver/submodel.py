@@ -45,7 +45,7 @@ class Field:
 
     def __init__(self, sys, u, tol):
         self.sys, self.tol = sys, tol
-        self.u = u.reshape(-1, 6)
+        self.u = sys.nodal(u)
         self.solids = [c for c in sys.continua if c.kind == "solid"]
         self.shells = [c for c in sys.continua if c.kind == "shell"]
         self.beams = [b for b in sys.beams if not b.axial_only]

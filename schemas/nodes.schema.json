@@ -22,7 +22,8 @@
         "z": { "$ref": "#/$defs/Fixity" },
         "xx": { "$ref": "#/$defs/Fixity" },
         "yy": { "$ref": "#/$defs/Fixity" },
-        "zz": { "$ref": "#/$defs/Fixity" }
+        "zz": { "$ref": "#/$defs/Fixity" },
+        "w": { "$ref": "#/$defs/Fixity", "description": "Warping of every Beam end with warping at this Node [AM17]." }
       },
       "additionalProperties": false
     },

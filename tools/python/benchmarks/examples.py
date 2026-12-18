@@ -20,7 +20,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 
 from osmf_solver.package import read_package
 
-from . import bearings, bolts, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
+from . import bearings, bolts, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge, warping
 from .common import WRITTEN
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
@@ -146,6 +146,12 @@ EXAMPLES = [
     (shells.solid_shell_hemisphere, "Solid-shell: dezelfde halve bol met één laag hex8-elementen",
      "Elke knoop van de schaal wordt twee knopen, op de binnen- en de buitenkant; daartussen één hex8 dik. Knopen 1-4 liggen op de ene kant, 5-8 op de andere. De volume-eigenschap kiest het element met osmf_solver.solid_formulation: solid_shell. Lasten en opleggingen staan op beide knopen van een vezel.",
      "Het gemiddelde van ux in de twee belaste knopen moet 0,0924 zijn; solid_stress op de knopen geeft de spanningen aan de binnen- en buitenkant."),
+    (warping.warping_cantilever, "Wringing met welving: uitkraging met een IPE 300",
+     "De Beam Property heeft warping: true; de Section is een parametrisch i_section, waaruit de rekenkern i_w en het dwarskrachtcentrum haalt. Aan de inklemming zet de oplegging ook w vast (verhinderde welving); in de pakketten met free in de naam ontbreekt die sleutel. Het wringend moment staat als NodeLoad mx op het vrije eind.",
+     "De rotatie van het vrije eind is rx in node_displacement. In beam_warping staan per positie het bimoment b, de wringmomenten mt_sv en mt_w en de welving w; met verhinderde welving is b aan de inklemming −T·tanh(kL)/k."),
+    (warping.lateral_torsional_buckling, "Kip van een stalen ligger",
+     "Een linear_buckling-taak met twee tegengestelde eindmomenten my. Gaffelopleggingen: y, z en xx vast aan beide einden, en in de pakketten met restrained ook w. De staven hebben warping: true, zodat de knikberekening de wringing en de buigende momenten koppelt.",
+     "De lastfactor van de eerste vorm maal 1 kNm is het kritieke moment: 83,2 kNm met vrije en 135,5 kNm met verhinderde welving."),
 ]
 
 

@@ -1,7 +1,11 @@
 # Proposals for elements: warping torsion and the quadratic Beam, December 2026
 
-**Status:** Proposed. Nothing in this file is part of OSMF until it is agreed. The specification files and the
-schemas are unchanged. The decision IDs below are in [`../decisions.md`](../decisions.md) with status Proposed.
+**Status:** §1 (warping) agreed on 18 December 2026 as B30, B31, AM17 and P30, with two simplifications: a
+Simple Support restrains warping with a key `w` instead of a `beam_ends` list, and the rate of twist is the
+component `w` of `beam_warping` instead of a separate quantity; the bimoment load is left out (a torque or an
+eccentric load gives one). It is in [`../beams.md`](../beams.md) §3.6, [`../nodes.md`](../nodes.md) §2 and
+[`../results.md`](../results.md) §4. §2 (`beam3`) is still Proposed: nothing in it is part of OSMF until it is
+agreed.
 
 These two proposals come from a comparison of the reference solver with the element library of a general
 purpose program (Ansys: BEAM188/189 with a warping degree of freedom, and the quadratic BEAM189). Both change

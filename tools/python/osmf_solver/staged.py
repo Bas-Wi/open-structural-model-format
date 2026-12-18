@@ -188,7 +188,7 @@ class Staged:
             pkg_k, am_k, msgs = self.state_view(self.pkg, self.am, st["state"])
             for m in msgs:
                 self.once(m)
-            sys = System(pkg_k, am_k, warn=self.once)
+            sys = System(pkg_k, am_k, warn=self.once, warping=False)
             for b in sys.beams:
                 b.pkg_mat = pkg_k.obj(b.prop["material"])
             if any(s.nonlinear for s in sys.springs) or any(b.one_way for b in sys.beams):

@@ -117,6 +117,8 @@ an earlier one, the entry states what it replaces.
 | B27 | Offsets, the Section centroid and shear centre, and `beam_force` with `element_local` are in the local y and z after the Section `rotation`, as in GSA. *Refines B10 and P5.* (Issue #38.) | Agreed |
 | B28 | Element type `cable`: an elastic catenary between I and J with E·A, tension-only, sag under its own weight, no releases or offsets, one analysis element. Linear calculations use a straight bar with the Ernst modulus at the mean tension T0 of the reference state (cable alone between the Node positions under its own weight), in tension and compression, without T0 as a load; with an `initial_case`, the tangent of the catenary. Nonlinear calculations use the exact catenary with L0 from λ = 0, whatever `geometric` is. Loads: self-weight, uniform Beam Line Loads, `dt` and `ex` as a change of L0, `n` of a Beam Initial Force Load in linear calculations only. (Issue #37.) | Agreed |
 | B29 | A cable Beam has an optional `cable` with exactly one of `unstressed_length` (m) or `pretension` (N, mean of the tensions at I and J in the reference state); without it L0 is the chord length. The cable is a Beam, not a separate object type. (Issue #37.) | Agreed |
+| B30 | A Beam Property may have `warping` (default `false`): Vlasov torsion about the shear centre with G·i_t and E·i_w, bending about the centroid, and a seventh DOF `w` (rate of twist, rad/m) at both Beam ends. Without `i_w` St Venant torsion with a warning; ignored on axial-only types. In `linear_buckling` the bending moments give the lateral torsional terms. (Proposal 2026-12-elements §1; owner's decision of 18 December 2026.) | Agreed |
+| B31 | The warping DOF belongs to the Beam end; Beams with `warping` share it at a Node when their local x axes are collinear within 1e-3 rad and neither releases it. `releases_i`/`releases_j` get `w` (`connected` or `released`); a released end has its own, free warping DOF. | Agreed |
 
 ## 7. Materials and libraries
 
@@ -334,6 +336,7 @@ an earlier one, the entry states what it replaces.
 | P27 | Optional Case attribute `springs_nonlinear` (0 or 1): 1 when a nonlinear spring DOF does not act with its k in the result, so superposition does not hold. (Issue #46.) | Agreed |
 | P28 | The root attributes of a `.smr` are `format_version`, `project`, `file`, `generator` and `created`. An entity list is one dataset `entities/<UUID>` of fixed-length 36-byte NUL-padded text; its order is the writer's and is always read through `entity_index`. *Refines G4 and P2.* (Issue #41.) | Agreed |
 | P29 | Optional result quantity `cable_geometry` (`sag length`, location `element`) for cable elements: largest distance between the cable and its chord, and stretched length, in m. (Issue #37.) | Agreed |
+| P30 | Result quantity `beam_warping` (`b mt_sv mt_w w`, Beam positions) for Beams with `warping`: bimoment B = −E·i_w·θ″ (N·m²), St Venant and warping torque about the shear centre (N·m), rate of twist (rad/m). `beam_force` `mt` stays the total torque. *Replaces the extension for the bimoment in P5; merges the proposed `beam_end_warping` into `w`.* | Agreed |
 
 ## 16. Files, serialization and versioning
 
@@ -410,6 +413,7 @@ an earlier one, the entry states what it replaces.
 | AM14 | Shell analysis elements may have `material_angle` (degrees about local z from the stored `x_axis` to material axis 1); solid analysis elements may have `material_axes` (Orientation). Generation fills them from the Shell or Solid; a solver uses them without following `source`. Missing: axis 1 along `x_axis`, or global axes for solids. *Refines M17 and AM4.* (Issue #47.) | Agreed |
 | AM15 | The `releases_i`/`releases_j` columns are authoritative; without a value, the Beam Property releases apply at the ends that coincide with the source Beam ends (by `positions`; without `positions` or `source` both ends). *Refines AM8.* (Issue #40.) | Agreed |
 | AM16 | A cable Beam is exactly one `beam2`; a Node on it other than its ends is an error. The `beam2` has a `cable` column, copied from the Beam. (Issue #37.) | Agreed |
+| AM17 | A Simple Support may have the key `w`: `fixed` restrains the warping of every Beam end with `warping` at its Node (that does not release it); missing means free. *Simplifies the proposed `beam_ends` list.* | Agreed |
 
 ## 20. Geometry Model
 
@@ -450,7 +454,7 @@ an earlier one, the entry states what it replaces.
 
 ## Proposed, December 2026
 
-Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md) and, for B30–B32, AM17, AM18 and P30, [`proposals/2026-12-elements.md`](proposals/2026-12-elements.md). Not part of the specification files or the schemas.
+Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md) and, for B32 and AM18, [`proposals/2026-12-elements.md`](proposals/2026-12-elements.md) (its §1, warping, was agreed as B30, B31, AM17 and P30). Not part of the specification files or the schemas.
 
 | # | Decision | Status |
 |---|---|---|
@@ -464,9 +468,5 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
 | R39 | A `submodel` may drive some cuts by the section forces of the driving Beams instead of displacements (`force_nodes`, with a factor), and may load the local model with the end forces of driving Beams that end in the cut-out part but are not in it (`loads`). | Proposed |
 | TR10 | An Analysis Case of a `linear_static` Task may have `traffic_state`: the governing placement of one result (quantity, element, position, component, extreme) of a `traffic` Case, applied as an ordinary load. | Proposed |
-| B30 | A Beam Property may have `warping`: Vlasov torsion about the shear centre with G·i_t and E·i_w and a seventh DOF `w` (rate of twist) at both Beam ends. | Proposed |
-| B31 | The warping DOF belongs to the Beam end; Beams with `warping` share it at a Node only when their axes are collinear within 1e-3 rad. `releases` get `w`; a Simple Support may fix `w` of given Beam ends (`beam_ends`). | Proposed |
-| AM17 | A Simple Support may have `beam_ends`: `{ beam, end, w: "fixed" }` to restrain warping. | Proposed |
-| P30 | Results `beam_warping` (`b`, `mt_sv`, `mt_w` at Beam positions) and `beam_end_warping` (rad/m). | Proposed |
 | AM18 | Analysis Model shape `beam3`: three-node quadratic Beam (I, J, middle), axis the parabola through its nodes, local axes carried along the tangent. | Proposed |
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |

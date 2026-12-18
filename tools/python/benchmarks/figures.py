@@ -232,7 +232,7 @@ def _faces(run, y0=0.0, tol=1e-7, n=None, scale=0.0, quantity=None, comp=None):
     element mean of a component of `quantity` (Case n) when asked."""
     am = run.am
     X = np.asarray(am.xyz, float)
-    U = run.case(n).u.reshape(-1, 6)[:, :3] if n is not None else np.zeros_like(X)
+    U = run.case(n).u[: 6 * len(X)].reshape(-1, 6)[:, :3] if n is not None else np.zeros_like(X)
     q = run.case(n).quantities[quantity] if quantity else None
     rowi = {r: k for k, r in enumerate(q["rows"])} if q else {}
     ci = q["components"].split().index(comp) if q else 0

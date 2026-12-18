@@ -69,7 +69,7 @@ def imperfection_offsets(pkg: Package, am, imp_ids, done, warn):
             if res is None:
                 raise KeyError(imp["case"])
             u = res.subs[imp["sub_index"] - 1][2] if "sub_index" in imp else res.u
-            t = u.reshape(-1, 6)[:, :3]
+            t = u[: 6 * am.n_nodes].reshape(-1, 6)[:, :3]
             off += imp.get("sign", 1) * imp["amplitude"] * t / np.linalg.norm(t, axis=1).max()
         else:
             warn(f"Imperfection kind {k!r} is not supported")
@@ -153,7 +153,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
     am = sys.am
     u = sol.u if u is None else u
     q = {}
-    q["node_displacement"] = dict(rows=list(am.node_ids), values=u.reshape(-1, 6), coordinate_system="global",
+    q["node_displacement"] = dict(rows=list(am.node_ids), values=sys.nodal(u), coordinate_system="global",
                                   location_type="node", components="ux uy uz rx ry rz", units="m m m rad rad rad")
     factors = sol.factors if static else {}
     nl = getattr(sol, "model", None) is not None
@@ -167,7 +167,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
             if sol.Kg is not None:
                 r = r + sol.Kg @ u
         r_el = r
-        r = np.where(sys.support_dofs, sys.T_all.T @ r, 0.0).reshape(-1, 6)
+        r = sys.nodal(np.where(sys.support_dofs, sys.T_all.T @ r, 0.0))
         has = np.array([bool(s) for s in am.supports])
         for s in sys.springs:
             if s.ground:
@@ -181,7 +181,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
     if static and am.couplings and sys.slaves:
         # force of each coupling on its target node: the unbalanced element forces there [P25]
         cf, rows = [], []
-        rr = r_el.reshape(-1, 6)
+        rr = sys.nodal(r_el)
         seen = set()
         for c in am.couplings:
             t = am.node_index[c["target_node"]]
@@ -213,6 +213,13 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         q["beam_force"] = dict(rows=[b.row["id"] for b in sys.beams], values=vals, positions=np.array(positions),
                                coordinate_system="element_deformed" if sol.geometric else "element_local",
                                location_type="beam_position", components="n vy vz mt my mz", units="N N N N.m N.m N.m")
+        wb = [b for b in sys.beams if b.warp and b.active and not nl]
+        if wb:
+            # warping torsion [P30]: bimoment, St Venant and warping torque about the shear centre, rate of twist
+            q["beam_warping"] = dict(rows=[b.row["id"] for b in wb], positions=np.array(positions),
+                                     values=np.array([b.warping_results(u, b.local_loads(factors), positions) for b in wb]),
+                                     coordinate_system="element_local", location_type="beam_position",
+                                     components="b mt_sv mt_w w", units="N.m2 N.m N.m rad/m")
         fib = [b for b in sys.beams if nl and id(b) in getattr(sol, "fibres", {})]
         if fib:
             # extreme strains over the fibres and sections of each Beam, and the largest plastic strain of its steel
@@ -458,11 +465,14 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         stepped = True      # a cable is an exact catenary in every nonlinear calculation [B28]
                     sequence = kind == "nonlinear_static" and bool(ext.get("sequence"))
                     stepped = stepped or sequence
+                    xsys = sys
                     if stepped:
                         from . import nonlinear
+                        if any(b.warp for b in sys.beams):
+                            xsys = System(tpkg, am, offsets=off, warn=w, warping=False)   # warping is linear only [B30]
                         control = 6 * am.node_index[pf["node"]] + ["ux", "uy", "uz", "rx", "ry", "rz"].index(pf["dof"]) if pf.get("node") else None
                         conv = at.get("convergence") or {}
-                        sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
+                        sol = nonlinear.solve_nonlinear(xsys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
                                                         control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None)
                         if sequence and sol.completion == "complete":
@@ -472,7 +482,7 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                     else:
                         sol = analysis.solve_static(sys, factors, geometric=geo)
                     cr.u = sol.u
-                    cr.quantities = extract(sys, sol, pos_of(cid))
+                    cr.quantities = extract(xsys, sol, pos_of(cid))
                     if kind == "linear_static":
                         cr.sys, cr.factors = sys, dict(factors)        # in memory, for a submodel driven by this Case
                     if kind == "nonlinear_static":

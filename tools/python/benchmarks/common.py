@@ -153,7 +153,7 @@ class Run:
         return self.cases[n]
 
     def u(self, node, n=0):
-        return self.case(n).u.reshape(-1, 6)[self.am.node_index[node]]
+        return self.case(n).u[: 6 * self.am.n_nodes].reshape(-1, 6)[self.am.node_index[node]]
 
     def xyz(self, node):
         return self.am.xyz[self.am.node_index[node]]

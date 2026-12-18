@@ -125,6 +125,7 @@ The names are short and follow the components of the Loads [P9, L17]:
 | `solid_strain` | `ex ey ez gxy gyz gzx` | element node or centroid | global [P7] |
 | `coupling_force` | `fx fy fz mx my mz` | node (the `target_node`) | global [P25] |
 | `cable_geometry` | `sag length` | element | – [P29] |
+| `beam_warping` | `b mt_sv mt_w w` | Beam positions | element local [P30] |
 | `contact_force` | `fn ft1 ft2 pressure opening` | node (of the slave surface) | normal and tangents of the master surface [K17]; see [`contact.md`](contact.md) §4 |
 
 Sign conventions:
@@ -139,7 +140,8 @@ Sign conventions:
 - In a Case with geometric nonlinearity (`nonlinear_static` with `geometric`, or a nonlinear stage of a `staged` Task with `geometric`), element results are given in the **deformed element axes** and the quantity has `coordinate_system` = `element_deformed` [P21]. Local x runs along the deformed chord from I to J; local y and z turn with the element as the program computes them. The spec does not fix that rotation: programs differ in it only by terms of second order. A program that gives the results in the stored axes writes `element_local`; a reader then knows which axes apply.
 - `coupling_force` is the force and moment that an AnalysisCoupling exerts on its `target_node`, in global axes, with the moment about the target node [P25]. Its entities are the couplings, and `location_type` is `node`. The source nodes receive the opposite force, distributed by the coupling. *Example:* a rigid link from a bearing node (source) to the deck (target) that carries 2 MN of the deck down to the bearing has `fz` = +2 MN under a downward load.
 - `cable_geometry` is optional, for `beam2` cable elements ([`beams.md`](beams.md) §3.5) [P29]. `sag` is the largest distance in m between the deformed cable and the straight line between its deformed ends; `length` is the stretched length of the cable in m. In a linear Case both are those of the reference state, because the cable is a bar there.
-- Warping bimoment, Solid plastic strain, energy and damage are stored in an extension [P5, P7].
+- `beam_warping` is required for Beams with `warping` ([`beams.md`](beams.md) §3.6) in linear Cases and absent for other Beams [P30]. `b` is the bimoment in N·m², B = −E·i_w·θ″, so the warping normal stress is σ_w = B·ω/i_w with ω the sectorial coordinate about the shear centre. `mt_sv` = G·i_t·θ′ and `mt_w` = dB/dx are the St Venant and warping torques about the shear centre in N·m, `w` = θ′ is the rate of twist in rad/m. The `mt` of `beam_force` stays the total torque, about the Beam axis; for a Section with its shear centre at the centroid it is `mt_sv` + `mt_w`.
+- Solid plastic strain, energy and damage are stored in an extension [P5, P7].
 
 ### 4.1 Shell stresses from Shell forces
 

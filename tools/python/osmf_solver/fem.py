@@ -9,6 +9,7 @@ import scipy.sparse as sp
 from .beam import BeamElement, condense, geometric_stiffness, skew
 from .package import DOFS
 from .sections import active_section, section_properties
+from . import warping as wp
 
 DI = {d: i for i, d in enumerate(DOFS)}
 FKEYS = ("fx", "fy", "fz", "mx", "my", "mz")
@@ -180,6 +181,7 @@ class Beam:
         self.A = A
         # releases
         rel = []
+        self.w_released = [False, False]
         if not self.axial_only:
             pos = row.get("positions") or [0.0, 1.0]
             for e, key in ((0, "releases_i"), (1, "releases_j")):
@@ -188,6 +190,10 @@ class Beam:
                     ends = "source" not in row or "positions" not in row or (e == 0 and pos[0] == 0) or (e == 1 and pos[1] == 1)
                     r = prop.get(key) if ends else None
                 for d, v in (r or {}).items():
+                    if d == "w":
+                        if v in ("released", "free"):
+                            self.w_released[e] = True       # free warping at this end: its own warping DOF [B30]
+                        continue
                     if v in ("released", "free") or (isinstance(v, dict) and v.get("behaviour") == "free"):
                         rel.append(6 * e + DI[d])
                     elif isinstance(v, dict) and v.get("behaviour") != "fixed":
@@ -196,10 +202,85 @@ class Beam:
         self.K0 = self.el.stiffness()
         self.Kc, _, self.T, _ = condense(self.K0, np.zeros(12), rel)
         self.dofs = np.concatenate([6 * self.nodes[0] + np.arange(6), 6 * self.nodes[1] + np.arange(6)])
+        self.warp = False
+        if prop.get("warping") and not self.axial_only and not self.cable:
+            self._setup_warping(sys, si, sj, E, G)
         self.loads = {}       # loadcase -> list of local loads
         am = lambda q: q.get("area_mass") or q["area"]       # without the bars and the modulus weighting
         self.area_mid = am(si) if sj is None else 0.5 * (am(si) + am(sj))
         self.active = True    # one-way members
+
+    # -------------------------------------------------------------- warping [B30]
+    def _setup_warping(self, sys, si, sj, E, G):
+        if not getattr(sys, "warping", True):
+            sys.warn("warping of Beams is not used in nonlinear and staged calculations: St Venant torsion only")
+            return
+        iw = si.get("i_w")
+        if not iw:
+            sys.warn(f"Beam Property {self.prop.get('name', self.prop['id'])}: warping without i_w in its Section; St Venant torsion only")
+            return
+        if sj is not None:
+            sys.warn(f"Beam Property {self.prop.get('name', self.prop['id'])}: warping of a tapered Beam uses the Section at I")
+        self.warp = True
+        self.gj, self.eiw = G * (si.get("i_t") or 0.0), E * iw
+        self.ys, self.zs = si.get("shear_centre") or (0.0, 0.0)
+        self.r0sq = ((si.get("i_y") or 0.0) + (si.get("i_z") or 0.0)) / si["area"] + self.ys ** 2 + self.zs ** 2
+        self.rho_iw = self.mat.get("density", 0.0) * iw
+        self.tw = wp.Twist(self.L, self.gj, self.eiw)
+        self.S = wp.shear_centre_map(self.ys, self.zs)
+        Ks = np.zeros((14, 14))
+        Ks[:12, :12] = self.K0
+        for t in (3, 9):
+            Ks[t, :] = 0.0
+            Ks[:, t] = 0.0
+        Ks[np.ix_(wp.TORSION, wp.TORSION)] += wp.torsion_stiffness(self.tw, self.gj, self.eiw)
+        self.K14 = self.S.T @ Ks @ self.S
+        self.Kc, _, self.T, _ = condense(self.K14, np.zeros(14), self.released)
+        A = np.zeros((14, 14))
+        A[:12, :12] = self.A
+        A[12, 12] = A[13, 13] = 1.0
+        self.A = A
+        self.wdof = [None, None]             # set by the System [B31]
+
+    def _fixed_end_warping(self, loads):
+        f = np.zeros(14)
+        if loads:
+            f[:12] = self.el.fixed_end(loads)
+            f[3] = f[9] = 0.0
+            f[wp.TORSION] -= wp.torque_loads(self.tw, loads, self.ys, self.zs)
+        return self.S.T @ f
+
+    def warping_results(self, u, loads, positions):
+        """[b, mt_sv, mt_w, w] at the positions: bimoment, St Venant and warping torque about the shear centre,
+        rate of twist. The end bimoments come from the end forces (exact for this element); between them the
+        bimoment is the exact solution of B'' - k^2 B = -m for the torques along the element."""
+        f = np.linalg.solve(self.S.T, self.end_forces(u, loads))       # end forces on the shear-centre DOFs
+        B0, BL = f[12], -f[13]
+        L, k = self.L, self.tw.k
+        sf = self.forces(u, loads, positions)
+        h = 1e-6 * L
+        out = np.zeros((len(positions), 4))
+        for i, s in enumerate(positions):
+            x = min(max(s, 0.0), 1.0) * L
+            b = wp.bimoment(k, L, B0, BL, loads, self.ys, self.zs, x)
+            xa, xb = max(x - h, 0.0), min(x + h, L)
+            mtw = (wp.bimoment(k, L, B0, BL, loads, self.ys, self.zs, xb) - wp.bimoment(k, L, B0, BL, loads, self.ys, self.zs, xa)) / (xb - xa)
+            mt_s = sf[i, 3] - (self.ys * sf[i, 2] - self.zs * sf[i, 1])
+            mtsv = mt_s - mtw
+            out[i] = [b, mtsv, mtw, mtsv / self.gj if self.gj else 0.0]
+        return out
+
+    def Kg_state(self, u, loads):
+        """Geometric stiffness of a Beam with warping from its axial force and bending moments (lateral
+        torsional buckling)."""
+        xs = np.linspace(0.0, 1.0, 21)
+        sf = self.forces(u, loads, xs)
+        N = self.axial(u, loads)
+        L = self.L
+        My = lambda x: np.interp(x / L, xs, sf[:, 4])
+        Mz = lambda x: np.interp(x / L, xs, sf[:, 5])
+        kg = self.S.T @ wp.geometric(self.tw, L, N, My, Mz, self.r0sq) @ self.S
+        return self.A.T @ (self.T.T @ kg @ self.T) @ self.A
 
     def Ke(self):
         return self.A.T @ self.Kc @ self.A
@@ -221,6 +302,9 @@ class Beam:
 
     def fixed_end(self, loads):
         """Clamped end forces (local, condensed) and the released displacements with held nodes."""
+        if self.warp:
+            _, fc, _, u0 = condense(self.K14, self._fixed_end_warping(loads), self.released)
+            return fc, u0
         f = self.el.fixed_end(loads)
         _, fc, _, u0 = condense(self.K0, f, self.released)
         return fc, u0
@@ -233,7 +317,7 @@ class Beam:
         return self.Kc @ (self.A @ u[self.dofs]) + fc
 
     def forces(self, u, loads, positions):
-        return self.el.section_forces(self.end_forces(u, loads), loads, positions)
+        return self.el.section_forces(self.end_forces(u, loads)[:12], loads, positions)
 
     def axial(self, u, loads):
         f = self.end_forces(u, loads)
@@ -270,6 +354,14 @@ class Beam:
             S = np.diag([1, sgn, 1, sgn])
             blk = S @ (tr + rho * ii * ro) @ S
             M[np.ix_(idx, idx)] = blk
+        if self.warp:
+            M14 = np.zeros((14, 14))
+            M14[:12, :12] = M
+            Mw = np.zeros((14, 14))
+            for x, w in self.tw.points():
+                n1 = wp.rows_t(self.tw, x, 1)
+                Mw += w * self.rho_iw * self.prop.get("mass_factor", 1.0) * np.outer(n1, n1)
+            M = M14 + self.S.T @ Mw @ self.S
         return self.A.T @ M @ self.A
 
 
@@ -373,13 +465,14 @@ class SpringEl:
 class System:
     """All elements and constraints of one Analysis Model, optionally in one Structural State and with offsets."""
 
-    def __init__(self, pkg, am, offsets=None, positions=None, warn=None, active=None):
+    def __init__(self, pkg, am, offsets=None, positions=None, warn=None, active=None, warping=True):
         self.pkg, self.am = pkg, am
         self.warnings = []
         self._warn = warn
         self.xyz = am.xyz.copy() if offsets is None else am.xyz + offsets
         self.n = am.n_nodes
         self.ndof = 6 * self.n
+        self.warping = warping
         self.beams, self.springs, self.continua = [], [], []
         from . import continuum, mitc, shells, solids, solidshell  # noqa: F401 (registers the shapes)
         for k, row in enumerate(am.elements):
@@ -396,14 +489,20 @@ class System:
                 self.warn(f"element shape {sh!r} is not supported and is skipped")
         from . import contact
         contact.build(self)                 # surface contacts become contact elements among the springs
+        self._warping_dofs()
         # fixed DOFs
         fixed = np.zeros(self.ndof, bool)
         self.support_dofs = np.zeros(self.ndof, bool)
         for d, v in am.global_restraints.items():
-            if v == "fixed":
-                fixed[DI[d]::6] = True
+            if v == "fixed" and d in DI:
+                fixed[DI[d]:6 * self.n:6] = True
         for i, s in enumerate(am.supports):
             for d, v in s.items():
+                if d == "w":
+                    if v == "fixed":                 # warping restrained at every Beam end with warping here [AM17]
+                        for j in self.warp_at.get(i, ()):
+                            self.support_dofs[j] = fixed[j] = True
+                    continue
                 if v == "fixed":
                     j = 6 * i + DI[d]
                     if not fixed[j]:
@@ -413,6 +512,46 @@ class System:
         self.global_fixed = fixed & ~self.support_dofs
         self._build_loads()
         self._build_constraints()
+
+    def _warping_dofs(self):
+        """The warping DOFs after the node DOFs: one per group of Beam ends with warping at a Node whose axes are
+        collinear within 1e-3 rad; a Beam end with warping released has its own [B31]."""
+        ends = {}
+        for b in self.beams:
+            if b.warp:
+                for e in (0, 1):
+                    ends.setdefault(b.nodes[e], []).append((b, e))
+        nxt = 6 * self.n
+        self.warp_at = {}
+        cos = math.cos(1e-3)
+        for nd, lst in ends.items():
+            groups = []
+            for b, e in lst:
+                g = None
+                if not b.w_released[e]:
+                    for grp in groups:
+                        b2, e2 = grp[0]
+                        if not b2.w_released[e2] and abs(b.R[0] @ b2.R[0]) > cos:
+                            g = grp
+                            break
+                if g is None:
+                    g = []
+                    groups.append(g)
+                g.append((b, e))
+            for g in groups:
+                for b, e in g:
+                    b.wdof[e] = nxt
+                if not any(b.w_released[e] for b, e in g):
+                    self.warp_at.setdefault(nd, []).append(nxt)
+                nxt += 1
+        self.ndof = nxt
+        for b in self.beams:
+            if b.warp:
+                b.dofs = np.concatenate([b.dofs[:12], b.wdof])
+
+    def nodal(self, u):
+        """The node DOFs of a vector over all DOFs, as rows of six."""
+        return u[: 6 * self.n].reshape(-1, 6)
 
     def warn(self, msg):
         if msg not in self.warnings:
