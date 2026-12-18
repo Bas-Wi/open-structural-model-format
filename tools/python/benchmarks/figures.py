@@ -816,6 +816,7 @@ def bolt_tension_130(fn, folder):
     a1.set_ylim(0, F_test * 1.15)
     a2.plot(tot, k["Drt"], color=ACC, lw=1.2, label="Rice-Tracey (in de rekenkern)")
     a2.plot(tot, k["Dbw"], color=COMPRESSION, lw=1.2, ls="--", label="Bao-Wierzbicki, C1 = 0,3 (achteraf)")
+    a2.plot(tot, k["Droot"], color=GREY, lw=1.0, ls=":", label="Rice-Tracey aan de draadbodem (scherpe hoek)")
     a2.axhline(1.0, color=GREY, lw=0.8)
     for x, lab, c in ((u_test, "proef", INK), (u_rt, "paper RT", ACC), (u_bw, "paper BW", COMPRESSION)):
         for ax in (a1, a2):
@@ -823,13 +824,14 @@ def bolt_tension_130(fn, folder):
         a2.text(x, 1.05, lab, fontsize=6.5, color=c, rotation=90, va="bottom", ha="right")
     a2.set_ylim(0, max(1.6, min(float(np.nanmax(k["Drt"])), 3.0)))
     a2.set_xlabel("verplaatsing (mm): bovenkant model + opstelling (60 kN/mm) + schacht buiten het model")
-    a2.set_ylabel("schade-index D")
+    a2.set_ylabel("schade-index D in de kern")
     a2.legend(fontsize=7, loc="upper left")
     fig.tight_layout()
     out.append((_save(fig, folder, f"bout-{k['grip']}-kracht-schade"),
-                f"Proef Tension{k['grip']}: boven de kracht, onder de grootste schade-index in de bout, tegen de verplaatsing zoals de proef die "
-                "meet. Breuk begint waar D = 1 wordt. De stippellijnen zijn de bezwijkverplaatsing van de proef en van het eindige-elementenmodel "
-                "van de paper met beide criteria."))
+                f"Proef Tension{k['grip']}: boven de kracht, onder de grootste schade-index in de kern van de bout, tegen de verplaatsing zoals de "
+                "proef die meet. Breuk begint waar D = 1 wordt. De verticale stippellijnen zijn de bezwijkverplaatsing van de proef en van het "
+                "eindige-elementenmodel van de paper met beide criteria. De grijze lijn is de schade aan het oppervlak van de draadbodem, waar "
+                "de vlakke bodem van dit model met een scherpe hoek op de flank aansluit; die loopt eerder op dan in werkelijkheid."))
     if "kr" in k:
         run = k["run"]
         polys, dm = _faces(run, n=k["kr"], scale=1.0, quantity="solid_damage", comp="damage")
@@ -843,8 +845,10 @@ def bolt_tension_130(fn, folder):
         ax.set_ylabel("z (mm)")
         ax.set_title("Schade bij het begin van de breuk")
         out.append((_save(fig, folder, f"bout-{k['grip']}-schade"),
-                    "De schade-index (Rice-Tracey) op het moment dat hij ergens 1 wordt, op de vervormde bout (ware schaal). De moer is star en "
-                    "zit onder de streeplijn; daarboven de vrije draad, de uitloop en een stuk schacht. De breuk begint waar de bout insnoert."))
+                    "De schade-index (Rice-Tracey) op het moment dat hij in de kern 1 wordt, op de vervormde bout (ware schaal). De moer is star en "
+                    "zit onder de streeplijn; daarboven de vrije draad, de uitloop en een stuk schacht. De breuk begint in de kern van de "
+                    "insnoering in de vrije draad, zoals in de paper. Aan het oppervlak van de draadbodems is de schaal afgekapt: daar loopt "
+                    "de index door de scherpe hoek van de vlakke bodem eerder op."))
     return out
 
 

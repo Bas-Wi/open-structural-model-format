@@ -591,7 +591,15 @@ def _bolt_test(grip, reuse=None):
     run = Run.load(B) if reuse and (OUT / f"{B.name}.smf").exists() else Run(B)
     am = run.am
     X = np.asarray(am.xyz, float)
-    F, Drt, Dbw, done = [], [], [], []
+    # the core: elements inside the root of the thread (the paper: fracture starts in the core of the neck; the flat
+    # roots of this model meet the flanks in a sharp corner, where the damage index of the surface rises early)
+    r_core = D3_BOLT / 2 - 0.3e-3
+    cen = {}
+    for e in am.elements:
+        if e["shape"] in ("hex20", "wedge15"):
+            cen[e["id"]] = X[[am.node_index[n] for n in e["nodes"]]].mean(axis=0)
+    core = {r for r, x in cen.items() if math.hypot(x[0], x[1]) < r_core}
+    F, Drt, Dbw, done, Droot = [], [], [], [], []
     acc, prev = {}, {}
     where = []
     for c in run.cases:
@@ -603,19 +611,21 @@ def _bolt_test(grip, reuse=None):
         eta = {r: np.asarray(v)[:, 0] for r, v in zip(dm["rows"], dm["values"])}
         dmg = {r: np.asarray(v)[:, 1] for r, v in zip(dm["rows"], dm["values"])}
         pe = {r: np.asarray(v)[:, 6] for r, v in zip(pq["rows"], pq["values"])}
-        best = (-1.0, None)
+        best, root = (-1.0, None), 0.0
         for r in eta:
             p0, e0 = prev.get(r, (np.zeros_like(pe[r]), eta[r]))
             ef = fracture_strain(BW, np.nan_to_num(0.5 * (e0 + eta[r])))
             acc[r] = acc.get(r, 0.0) + np.where(np.isfinite(pe[r]), np.maximum(pe[r] - p0, 0.0) / ef, 0.0)
             prev[r] = (pe[r], eta[r])
-            m = np.nanmax(dmg[r])
-            if m > best[0]:
+            m = float(np.nanmax(dmg[r]))
+            if r not in core:
+                root = max(root, m)
+            elif m > best[0]:
                 best = (m, r)
         Drt.append(best[0])
-        Dbw.append(max(float(np.nanmax(v)) for v in acc.values()))
-        e = am.elements[am.element_index[best[1]]]
-        where.append(X[[am.node_index[n] for n in e["nodes"]]].mean(axis=0))
+        Droot.append(root)
+        Dbw.append(max(float(np.nanmax(acc[r])) for r in core if r in acc))
+        where.append(cen[best[1]])
     F, Drt, Dbw = np.array(F), np.array(Drt), np.array(Dbw)
     u = np.array(levels)
 
@@ -640,7 +650,7 @@ def _bolt_test(grip, reuse=None):
     out = [result(name, "load levels converged up to the failure", float(all(done[:upto])), 1.0, "-", "requirement", tol=0.0),
            result(name, "largest force against the test", F.max(), F_test * 1e3, "N", src + " (test); rigid nut, curve read from figure 5", tol=0.05),
            result(name, "largest force against the FE model of the paper", F.max(), F_fe * 1e3, "N", src + " (FE)", tol=0.05)]
-    keep = dict(run=run, d=d, u=u, F=F, Drt=Drt, Dbw=Dbw, where=where, levels=levels, total=total, grip=grip)
+    keep = dict(run=run, d=d, u=u, F=F, Drt=Drt, Dbw=Dbw, Droot=np.array(Droot), where=where, levels=levels, total=total, grip=grip)
     if ufr is None or ufb is None:
         out.append(result(name, "damage index reaches 1 (Rice-Tracey and Bao-Wierzbicki)", 0.0, 1.0, "-", "requirement", tol=0.0))
         return out, keep
@@ -652,7 +662,8 @@ def _bolt_test(grip, reuse=None):
             result(name, "failure displacement, Bao-Wierzbicki C1 = 0.3, against the FE model of the paper", total(ufb, Ffb), u_bw, "mm",
                     src + " (FE, Bao-Wierzbicki)", note, tol=0.15),
             result(name, "failure displacement, Rice-Tracey, against the test", total(ufr, Ffr), u_test, "mm", src + " (test)", note, tol=0.15),
-            result(name, "fracture starts in the free thread (test: " + mode + ")", float(region), 1.0, "-", src + ", figure 1", tol=0.0)]
+            result(name, "fracture starts in the core of the free thread (test: " + mode + ")", float(region), 1.0, "-",
+                   src + ", section 5: from the core of the necking region", tol=0.0)]
     return out, keep
 
 
