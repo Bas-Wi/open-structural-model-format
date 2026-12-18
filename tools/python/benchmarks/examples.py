@@ -20,7 +20,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 from osmf_solver.package import read_package
 
-from . import cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic
+from . import cables, concrete, contact, dynamics, nonlinear, rivets, sheets, shells, surface, solids, staged, submodel, traffic
 from .common import OUT
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
@@ -107,6 +107,9 @@ EXAMPLES = [
     (surface.contact_region, "Contact op een deel van een vlak: plaat op een blok",
      "De plaat is een Shell en het blok een Solid in het constructiemodel. Het Contact noemt van de plaat een gebied (region: een gesloten keten van vier knopen, een strook van 0,3 m) en van het blok het bovenvlak (faces: [2]). Zo leg je een contact op een vlak van de geometrie vast. De belasting staat alleen op de strook.",
      "In contact_force staan alleen knopen binnen de strook, vijftien stuks; de som van de normaalkrachten is de belasting van 36 kN."),
+    (sheets.steel_beams_sheet, "Rekenblad gestuurd door het model: twee staalliggers",
+     "Twee liggers IPE 300 in S235 met een permanente en een veranderlijke lijnlast. Het pakket heeft twee Design Checks met de uitbreiding osmf_sheets: elk noemt een rekenblad (een tekstbestand in extensions/osmf_sheets/), een lijst met de twee staven en de invoer (een combinatie of een geval). Het rekenblad leest de afmetingen uit de doorsnede, de vloeigrens uit het materiaal en de krachten en verplaatsingen uit de resultaten, en rekent per staaf en per invoer de toetsen van NEN-EN 1993-1-1 uit. De invoer met de grootste benutting is maatgevend. Na osmf-solve schrijft <font face='Courier'>osmf-sheet check resultaten/sheets-steel-beams.smf</font> per Design Check een pdf: een overzicht en per staaf het volledige blad, met formule, ingevulde waarden en uitkomst, zoals een handberekening. De twee pdf's en de rekenbladen staan ook in deze map.",
+     "De ligger van 6 m voldoet (benutting 0,79 op buiging), die van 8 m niet (1,40). Het moment en de dwarskracht uit het model zijn qL²/8 en qL/2 met q = 1,35 g + 1,5 q; de weerstanden zijn die van de profieltabel."),
 ]
 
 
@@ -187,7 +190,7 @@ def build(folder):
         if dst.exists():
             shutil.rmtree(dst)
         dst.mkdir()
-        for p in files:
+        for p in files + list(getattr(fn, "files", [])):
             shutil.copy(p, dst / p.name)
         bad += sum(not r["ok"] for r in rows)
         what = TEXT.get(fn.__name__, ("", ttl, ""))[2]

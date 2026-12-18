@@ -461,3 +461,14 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |
 | K16 | A Spring may have `friction` `{ mu }`: Coulomb friction between the normal `x` and the tangents `y`, `z`, with the slip remembered between load steps. | Proposed |
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
+
+## Proposed, December 2026: verification sheets
+
+Presented with `osmf-sheet`; text in [`proposals/2026-12-verification-sheets.md`](proposals/2026-12-verification-sheets.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| DC1 | A Verification Sheet is a text file in the package (`calculations/sheets/*.osheet`) with headings, text, definitions with units and checks, in a language defined in `sheets.md`. | Proposed |
+| DC2 | A sheet reads the model only through `fem`, `section`, `material` and `length`, for the checked object and the current input; where each value came from is recorded. | Proposed |
+| DC3 | A Design Check may have `sheet` and `given`; the sheet is evaluated per member of its List and per input, and the input with a failing check or the largest utilisation governs. With `sheet` no code extension is required. | Proposed |
+| DC4 | The outcome of a Design Check is a JSON file next to the package, an External File of kind `check_results`. | Proposed |

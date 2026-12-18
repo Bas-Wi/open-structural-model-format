@@ -28,6 +28,7 @@ Accelerate framework of macOS for linear algebra.
 | `osmf-generate in.smf out.smf [--max-size 1.0] [--add-cases] [--self-weight] [--plane xz] [--fix-lowest]` | Structural Model of Beams to an Analysis Model |
 | `osmf-import-ifc model.ifc model.smf` | IFC (for example from Tekla Structures) to a Structural Model of Beams |
 | `osmf-validate model.smf out/*.smr` | The reference validator, see [`README.md`](README.md) |
+| `osmf-sheet check out/model.smf` | Runs the Design Checks that have a verification sheet (extension `osmf_sheets`), see [`SHEETS.md`](SHEETS.md) |
 | `python -m benchmarks.run [--json bench.json] [names]` | Runs the benchmarks |
 | `python -m benchmarks.report bench.json report.pdf` | Writes the validation report |
 | `pytest` | The fast benchmarks and the validator tests |
@@ -210,11 +211,12 @@ long time, add a last stage with an empty Case and a late `time`.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
   mean, so the mesh has to follow the moment line. Relaxation and the long-term losses of Tendons are not included.
 - A Tendon is calculated as the Loads that `osmf-generate` makes of it (Tendons in straight Beams); its long-term losses are not.
-- Free Temperature Loads, Scaled Modes in Combinations and Envelopes, and Design Checks are not calculated.
+- Free Temperature Loads and Scaled Modes in Combinations and Envelopes are not calculated. Design Checks are not
+  calculated by `osmf-solve`; a Design Check with a verification sheet is run afterwards by `osmf-sheet` ([`SHEETS.md`](SHEETS.md)).
 - `osmf-generate` handles Beams and the Tendons in them only; `osmf-import-ifc` handles bar-shaped members with one extruded profile.
 
 ## Validation
 
-`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete
-and staged. Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
+staged and sheets (a verification sheet driven by a solved model, `osmf-sheet`). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.

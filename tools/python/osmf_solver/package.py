@@ -63,6 +63,8 @@ def read_package(path) -> Package:
     structural, calculations, ams = {}, {}, {}
     for f in manifest["files"]:
         dom = f["domain"]
+        if dom not in ("structural", "calculations", "analysis"):
+            continue                    # extension files need not be JSON
         data = json.loads(z.read(f["path"]))
         if dom == "structural":
             for k, v in data.items():

@@ -26,9 +26,13 @@ osmf-solve = "osmf_solver.cli:main"
 osmf-compare = "osmf_solver.compare:main"
 osmf-import-ifc = "osmf_import.ifc:main"
 osmf-generate = "osmf_generate.beams:main"
+osmf-sheet = "osmf_sheets.cli:main"
 
 [tool.setuptools]
-packages = ["osmf_validator", "osmf_solver", "osmf_import", "osmf_generate"]
+packages = ["osmf_validator", "osmf_solver", "osmf_import", "osmf_generate", "osmf_sheets"]
+
+[tool.setuptools.package-data]
+osmf_sheets = ["library/*.osheet"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
