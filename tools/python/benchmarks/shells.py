@@ -9,18 +9,18 @@ from osmf_solver.builder import Builder
 
 from .common import Run, result
 
-MITC4 = {"extensions": {"osmf_solver": {"shell_formulation": "mitc4"}}}
+REAL = {"mitc4": "quad4", "mitc9": "quad9"}
 
 
 def _form(shp):
-    """Shell Property keys: "mitc4" is a quad4 with the curved MITC4 formulation (osmf_solver.mitc)."""
-    return MITC4 if shp == "mitc4" else {}
+    """Shell Property keys: "mitc4" / "mitc9" are a quad4 / quad9 with the curved MITC formulation (osmf_solver.mitc)."""
+    return {"extensions": {"osmf_solver": {"shell_formulation": shp}}} if shp in REAL else {}
 
 
 def _plate_mesh(B, prop, shape, n, a, b=None, fmap=None):
     """n x n cells on [0, a] x [0, b]; returns node grid dict (i, j) -> id in node steps and the step factor."""
     b = b or a
-    shape = "quad4" if shape == "mitc4" else shape
+    shape = REAL.get(shape, shape)
     quad = shape in ("quad8", "quad9", "tri6")
     f = 2 if quad else 1
     N = {}
@@ -118,7 +118,7 @@ def scordelis_lo():
     out = []
     E, nu, R, L, t, q = 4.32e8, 0.0, 25.0, 50.0, 0.25, 90.0
     th = math.radians(40)
-    for shp, n in (("quad4", 16), ("quad4", 32), ("tri3", 32), ("quad8", 8), ("mitc4", 16), ("mitc4", 32)):
+    for shp, n in (("quad4", 16), ("quad4", 32), ("tri3", 32), ("quad8", 8), ("mitc4", 16), ("mitc4", 32), ("mitc9", 8)):
         B = Builder(f"shell-scordelis-lo-{shp}-{n}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # quarter: x along the axis (0 = diaphragm end, L/2 = symmetry), angle from the crown (0) to the free edge
@@ -181,7 +181,7 @@ def _param_mesh(B, prop, shape, ni, nj, fmap, **cols):
     """ni x nj cells on the unit square, mapped to space by fmap(s, t). Returns {(i, j): node id} in node steps
     and the number of node steps (mi, mj). Nodes at the same position are shared through `cols`-free merging
     by grid index only. Shape "mitc4" is a quad4 (its formulation is set on the Shell Property)."""
-    shape = "quad4" if shape == "mitc4" else shape
+    shape = REAL.get(shape, shape)
     f = 2 if shape in ("quad8", "quad9", "tri6") else 1
     N = {}
 
@@ -195,8 +195,8 @@ def _param_mesh(B, prop, shape, ni, nj, fmap, **cols):
             c = [(I, J), (I + f, J), (I + f, J + f), (I, J + f)]
             if shape == "quad4":
                 B.element(shape, [node(*p) for p in c], prop, **cols)
-            elif shape == "quad8":
-                m = [(I + 1, J), (I + 2, J + 1), (I + 1, J + 2), (I, J + 1)]
+            elif shape in ("quad8", "quad9"):
+                m = [(I + 1, J), (I + 2, J + 1), (I + 1, J + 2), (I, J + 1)] + ([(I + 1, J + 1)] if shape == "quad9" else [])
                 B.element(shape, [node(*p) for p in c + m], prop, **cols)
             else:
                 B.element(shape, [node(*c[0]), node(*c[1]), node(*c[2])], prop, **cols)
@@ -251,7 +251,7 @@ def nafems_le1():
             if j == mj:
                 B.support(nid, ["x"])
         lc = B.loadcase("p")
-        f = 2 if shp == "quad8" else 1
+        f = 2 if REAL.get(shp, shp) in ("quad8", "quad9") else 1
         # edge 2 of each element on the outer ellipse: traction p n (n the outward normal of the ellipse)
         for k, e in enumerate(B.elements):
             if k % nj != nj - 1 and False:
@@ -282,7 +282,7 @@ def nafems_le2():
     E, nu, R, H, t, M = 2.1e11, 0.3, 1.0, 0.5, 0.01, 1.0e3
     th = math.radians(30)
     cases = [("quad4", 4, None), ("quad8", 2, None), ("quad4", 2, (20 / 30, 0.3 / 0.5)), ("quad8", 2, (20 / 30, 0.3 / 0.5)), ("tri3", 8, None),
-             ("mitc4", 4, None), ("mitc4", 2, (20 / 30, 0.3 / 0.5))]
+             ("mitc4", 4, None), ("mitc4", 2, (20 / 30, 0.3 / 0.5)), ("mitc9", 2, None), ("mitc9", 2, (20 / 30, 0.3 / 0.5))]
     for shp, n, dist in cases:
         tag = "distorted" if dist else "regular"
         B = Builder(f"nafems-le2-{shp}-{n}x{n}-{tag}")
@@ -307,7 +307,7 @@ def nafems_le2():
                 B.support(nid, sorted(s))
         lc = B.loadcase("M")
         ys = [B.nodes["position"][B.nodes["id"].index(N[(mi, j)])][1] for j in range(mj + 1)]
-        w = _line_weights(ys, shp == "quad8")
+        w = _line_weights(ys, REAL.get(shp, shp) in ("quad8", "quad9"))
         for j in range(mj + 1):
             B.load("NodeLoad", lc, node=N[(mi, j)], values={"my": float(M * w[j])})
         B.task("linear_static", [B.case("M", {lc: 1.0})])
@@ -324,8 +324,8 @@ def nafems_le2():
 def _octant(B, prop, shape, n, R):
     """Octant of a sphere (x, y, z >= 0) as three patches (the faces x = 1, y = 1, z = 1 of a cube, projected).
     Nodes are merged by position. Returns {position key: node id}."""
-    shape = "quad4" if shape == "mitc4" else shape
-    f = 2 if shape == "quad8" else 1
+    shape = REAL.get(shape, shape)
+    f = 2 if shape in ("quad8", "quad9") else 1
     ids = {}
 
     def node(p):
@@ -346,13 +346,13 @@ def _octant(B, prop, shape, n, R):
             for j in range(n):
                 I, J = i * f, j * f
                 c = [(I, J), (I + f, J), (I + f, J + f), (I, J + f)]
-                if shape == "quad8":
-                    c += [(I + 1, J), (I + 2, J + 1), (I + 1, J + 2), (I, J + 1)]
+                if shape in ("quad8", "quad9"):
+                    c += [(I + 1, J), (I + 2, J + 1), (I + 1, J + 2), (I, J + 1)] + ([(I + 1, J + 1)] if shape == "quad9" else [])
                 nodes = [node(pt(*q)) for q in c]
                 X = np.array([B.nodes["position"][B.nodes["id"].index(q)] for q in nodes[:4]])
                 nrm = np.cross(X[2] - X[0], X[3] - X[1])
                 if nrm @ X.mean(axis=0) < 0:          # outward normal
-                    nodes = [nodes[k] for k in ([0, 3, 2, 1] + ([7, 6, 5, 4] if shape == "quad8" else []))]
+                    nodes = [nodes[k] for k in ([0, 3, 2, 1] + ([7, 6, 5, 4] if shape in ("quad8", "quad9") else []) + ([8] if shape == "quad9" else []))]
                 B.element(shape, nodes, prop)
     return ids
 
@@ -361,11 +361,11 @@ def nafems_le3():
     """NAFEMS LE3: hemisphere (R = 10 m, t = 40 mm) with point loads of 2 kN at the equator, quarter model:
     radial displacement at A = 185 mm.
 
-    With the curved MITC4 only: the octant mesh has warped quadrilaterals, and the flat quad4 projects each on a
+    With the curved MITC4 and MITC9 only: the octant mesh has warped quadrilaterals, and the flat quad4 projects each on a
     plane and is far too stiff (68, 126, 165 and 176 mm with 8, 16, 32 and 48 per patch); see SOLVER.md."""
     out = []
     E, nu, R, t, F = 6.825e10, 0.3, 10.0, 0.04, 2.0e3
-    for shp, n in (("mitc4", 16), ("mitc4", 32)):
+    for shp, n in (("mitc4", 16), ("mitc4", 32), ("mitc9", 4), ("mitc9", 8)):
         B = Builder(f"nafems-le3-{shp}-{n}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         ids = _octant(B, prop, shp, n, R)
@@ -395,7 +395,7 @@ def nafems_le5():
     applied as two edge shears of 0.6 MN: axial (warping) stress at A, x = 2.5 m on the free edge of a flange, = -108 MPa."""
     out = []
     E, nu, t, L, S = 2.1e11, 0.3, 0.1, 10.0, 0.6e6
-    for shp, nx, nw in (("quad4", 40, 8), ("quad8", 20, 4), ("mitc4", 40, 8)):
+    for shp, nx, nw in (("quad4", 40, 8), ("quad8", 20, 4), ("mitc4", 40, 8), ("mitc9", 20, 4)):
         B = Builder(f"nafems-le5-{shp}-{nx}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # web y = -1 .. 1 at z = 0; flange 1 at y = -1 upwards (z 0 .. 1), flange 2 at y = +1 downwards (z 0 .. -1)
@@ -426,7 +426,7 @@ def nafems_le5():
         for nid in [q for (i, j), q in Nw.items() if i == 0] + [q for Nf in (F1, F2) for (i, j), q in Nf.items() if i == 0]:
             B.support(nid, ["x", "y", "z", "xx", "yy", "zz"])
         lc = B.loadcase("T")
-        w = _edge_weights(mjf, shp == "quad8")
+        w = _edge_weights(mjf, REAL.get(shp, shp) in ("quad8", "quad9"))
         for j in range(mjf + 1):
             B.load("NodeLoad", lc, node=F1[(mi, j)], values={"fz": float(S * w[j])})
             B.load("NodeLoad", lc, node=F2[(mi, j)], values={"fz": float(-S * w[j])})
@@ -483,7 +483,7 @@ def pinched_hemisphere():
     out = []
     E, nu, R, t, F = 6.825e7, 0.3, 10.0, 0.04, 1.0
     p0 = math.radians(18)
-    for shp, n in (("quad4", 16), ("mitc4", 16), ("mitc4", 32)):
+    for shp, n in (("quad4", 16), ("mitc4", 16), ("mitc4", 32), ("mitc9", 8)):
         B = Builder(f"shell-pinched-hemisphere-{shp}-{n}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
 
@@ -517,7 +517,7 @@ def pinched_cylinder():
     two opposite loads P = 1 at mid-length: displacement under the load 1.8248e-5. Octant model."""
     out = []
     E, nu, R, L, t, P = 3.0e6, 0.3, 300.0, 600.0, 3.0, 1.0
-    for shp, n in (("quad4", 32), ("mitc4", 32)):
+    for shp, n in (("quad4", 32), ("mitc4", 32), ("mitc9", 8)):
         B = Builder(f"shell-pinched-cylinder-{shp}-{n}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # x along the axis: 0 at mid-length (symmetry) .. L/2 (diaphragm); angle from the load (0) to 90 degrees
@@ -539,7 +539,8 @@ def pinched_cylinder():
         B.task("linear_static", [B.case("P", {lc: 1.0})])
         r = Run(B)
         out.append(result(f"Pinched cylinder {shp} {n}x{n}", "displacement under the load", -r.u(N[(0, 0)])[2], 1.8248e-5, "-",
-                          f"{MACNEAL_HARDER}: 1.8248e-5", tol=0.02, note="converges slowly: 16 x 16 is 7 % too stiff"))
+                          f"{MACNEAL_HARDER}: 1.8248e-5", tol=0.02,
+                          note="" if shp == "mitc9" else "converges slowly with four-node elements: 16 x 16 is 7 % too stiff"))
     return out
 
 
@@ -549,7 +550,7 @@ def twisted_beam():
     1.754e-3. Every element is warped."""
     out = []
     E, nu, L, w, t, P = 29.0e6, 0.22, 12.0, 1.1, 0.32, 1.0
-    for shp, n in (("mitc4", 4), ("mitc4", 8)):
+    for shp, n in (("mitc4", 4), ("mitc4", 8), ("mitc9", 2)):
         for d, ref in (("fz", 5.424e-3), ("fy", 1.754e-3)):
             B = Builder(f"shell-twisted-beam-{shp}-{n}-{d}")
             prop = B.shell_property(B.material(E, nu), t, **_form(shp))

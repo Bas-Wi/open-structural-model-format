@@ -84,7 +84,7 @@ same Case.
 | Beam | `beam2` | Timoshenko or Euler-Bernoulli, tapered, offsets, releases, bar, strut, tie, cable |
 | Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
 | Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
-| Shell, curved | `quad4` with `shell_formulation: "mitc4"` | MITC4 of Dvorkin & Bathe: a continuum based shell with a director at every node (averaged over the MITC4 elements at the node unless they meet at more than 20 degrees), assumed transverse shear, 2 x 2 x 2 points. For warped quadrilaterals and doubly curved shells. Linear stiffness and resultants of its own; loads, mass, geometric stiffness and corotation as the flat `quad4`; with plasticity the flat `quad4` is used |
+| Shell, curved | `quad4` with `shell_formulation: "mitc4"`, `quad9` with `"mitc9"` | MITC4 (Dvorkin & Bathe 1984) and MITC9 (Bucalem & Bathe 1993): continuum based shells with a director at every node (averaged over the MITC elements at the node unless they meet at more than 20 degrees), assumed strains (MITC4: transverse shear; MITC9: all components), 2 x 2 x 2 and 3 x 3 x 2 points. For warped quadrilaterals and doubly curved shells. Linear stiffness and resultants of their own; loads, mass, geometric stiffness and corotation as the flat element; with plasticity the flat element is used |
 | Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
 | Coupling | rigid, equal, distributing | A prescribed displacement of a source node is passed on to its targets |
 
@@ -103,7 +103,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
-| Shell Property | `shell_formulation` | `flat` (default) or `mitc4`: the curved MITC4 element for `quad4` (see What it calculates) |
+| Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
@@ -257,7 +257,7 @@ long time, add a last stage with an empty Case and a late `time`.
   8, 16, 32 and 48 `quad4` per patch, and the twisted beam of MacNeal & Harder is 10 to 17 % off and does not
   converge clearly. On meshes of plane quadrilaterals (the pinched hemisphere on a latitude-longitude mesh,
   Scordelis-Lo, LE2, LE5) they are good. Use `shell_formulation: "mitc4"` for warped meshes; it gives LE3 within
-  1 % with 768 elements. `quad8` is flat too; there is no curved quadratic element (MITC9) yet.
+  1 % with 768 elements, and `mitc9` with 48. `quad8` is flat too; for a curved quadratic element use `quad9` with `mitc9`.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
@@ -272,7 +272,7 @@ long time, add a last stage with an empty Case and a late `time`.
 staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
 threaded bolt to plastic collapse) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
-The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
+The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4, MITC9), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
 vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against
 the corrected bounds of Ramsay 2019). The shell problems of MacNeal & Harder (1985) in the checks are Scordelis-Lo,
 the pinched hemisphere, the pinched cylinder and the twisted beam.

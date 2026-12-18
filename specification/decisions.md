@@ -450,7 +450,7 @@ an earlier one, the entry states what it replaces.
 
 ## Proposed, December 2026
 
-Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md). Not part of the specification files or the schemas.
+Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md) and, for B30–B32, AM17, AM18 and P30, [`proposals/2026-12-elements.md`](proposals/2026-12-elements.md). Not part of the specification files or the schemas.
 
 | # | Decision | Status |
 |---|---|---|
@@ -464,3 +464,9 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
 | R39 | A `submodel` may drive some cuts by the section forces of the driving Beams instead of displacements (`force_nodes`, with a factor), and may load the local model with the end forces of driving Beams that end in the cut-out part but are not in it (`loads`). | Proposed |
 | TR10 | An Analysis Case of a `linear_static` Task may have `traffic_state`: the governing placement of one result (quantity, element, position, component, extreme) of a `traffic` Case, applied as an ordinary load. | Proposed |
+| B30 | A Beam Property may have `warping`: Vlasov torsion about the shear centre with G·i_t and E·i_w and a seventh DOF `w` (rate of twist) at both Beam ends. | Proposed |
+| B31 | The warping DOF belongs to the Beam end; Beams with `warping` share it at a Node only when their axes are collinear within 1e-3 rad. `releases` get `w`; a Simple Support may fix `w` of given Beam ends (`beam_ends`). | Proposed |
+| AM17 | A Simple Support may have `beam_ends`: `{ beam, end, w: "fixed" }` to restrain warping. | Proposed |
+| P30 | Results `beam_warping` (`b`, `mt_sv`, `mt_w` at Beam positions) and `beam_end_warping` (rad/m). | Proposed |
+| AM18 | Analysis Model shape `beam3`: three-node quadratic Beam (I, J, middle), axis the parabola through its nodes, local axes carried along the tangent. | Proposed |
+| B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
