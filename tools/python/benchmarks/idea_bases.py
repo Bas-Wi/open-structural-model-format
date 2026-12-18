@@ -228,10 +228,11 @@ def base_plate_weak_axis():
     """8.3, benchmark (8.3.4): the base plate of 8.2 under N = -708 kN and a bending moment about the weak axis.
     CM (Tab. 8.3.1, point 2): M_Rd = 73 kN.m at N = -708 kN; IDEA CBFEM at M = 73 kN.m: anchors 97.5 % (138.2 kN
     against the concrete cone breakout of 141.7 kN), welds 99.2 %, concrete 85.7 % (23.0 MPa)."""
-    rows, fjd, data = _base_plate_bending("idea-8-3-base-plate-weak-axis", -708e3, [30, 50, 60, 70, 73, 80, 90], "x", "base_plate_weak_axis")
+    rows, fjd, data = _base_plate_bending("idea-8-3-base-plate-weak-axis", -708e3, [40, 60, 73, 80], "x", "base_plate_weak_axis")
     M, why = _moment_at_limit(rows)
-    at73 = next(rw for rw in rows if abs(rw["M"] - 73) < 1e-6)
-    note = (f"{why}; at 73 kN.m: sigma / f_jd = {at73['ratio']:.3f}, largest anchor force {at73['anchor'] / 1e3:.1f} kN "
+    # the Case of 73 kN.m, or the last Case below it when a limit stopped the path earlier
+    at73 = max((rw for rw in rows if rw["M"] <= 73 + 1e-6), key=lambda rw: rw["M"])
+    note = (f"{why}; at {at73['M']:.1f} kN.m: sigma / f_jd = {at73['ratio']:.3f}, largest anchor force {at73['anchor'] / 1e3:.1f} kN "
             f"(F_t,Rd = {data['F_t_Rd'] / 1e3:.0f} kN), welds {at73['weld'] * 100:.0f} %; the concrete breakout of the anchors "
             "(EN 1992-4) is not part of the model")
     T = "8.3 Base plate HEB240, N = -708 kN, weak axis"
