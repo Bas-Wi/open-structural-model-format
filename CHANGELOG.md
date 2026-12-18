@@ -97,6 +97,11 @@ Combinations and Envelopes).
 
 ### Tools
 
+- The reference solver `osmf-solve` (`tools/python/osmf_solver`), its benchmarks,
+  validation report and example library moved to their own repository,
+  `Bas-Wi/osmf-solve`, with their history. This repository keeps the format, the
+  validator, the generator and the importers; `osmf-solve` and `osmf-compare` are
+  no longer installed from `tools/python`, and the extra `solver` is gone.
 - `osmf-import-tekla` reads a model shared from Tekla Structures (`.tekla`, a TrimBIM model) into a Geometry
   Model (one Geometry Object per part, bolt group, weld, rebar and pour, with the GUID as `source_id`) and a
   Structural Model (flat plates as Shells, bars as Beams with their cross-section as a geometry Section), each
