@@ -220,8 +220,13 @@ def portal_eaves_bolted():
     M = Rr * 1.0
     gov = governing(cs)
     cc = cs.quantities["connector_check"]
-    ub = float(np.max(cc["values"][:, 0]))
-    note = f"stopped by {'a bolt' if ub > 0.97 else gov[0]} (bolts {ub * 100:.0f} %, weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
+    vals = np.asarray(cc["values"])
+    ub = float(np.max(vals[:, 0]))
+    util = dict(zip(cc["rows"], vals[:, 0]))
+    per_bolt = {bt["name"]: max(util.get(e, 0.0) for e in bt["elements"]) for bt in J.bolts}
+    top3 = ", ".join(f"{n} {u * 100:.0f} %" for n, u in sorted(per_bolt.items(), key=lambda t: -t[1])[:3])
+    note = (f"stopped by {'a bolt' if ub > 0.97 else gov[0]} (bolts {ub * 100:.0f} %, weld strain {gov[1] * 5:.1f} %, "
+            f"plate strain {gov[2] * 5:.2f} %); most used bolts: {top3}")
     return [result("9.2 Eaves joint IPE330 / HEB300, bolted end plate", "design resistance M_Rd", M / 1e3, 204.0, "kN.m",
                    SRC + "Tab. 9.2.2, component method (column web panel in shear)", note, tol=0.10),
             result("9.2 Eaves joint IPE330 / HEB300, bolted end plate", "against IDEA StatiCa CBFEM", M / 1e3, 199.0, "kN.m",

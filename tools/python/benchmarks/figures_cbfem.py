@@ -41,20 +41,24 @@ def view3d(k, folder, name, title, view=(22, -58), scale=None, caption=""):
     umax = float(np.abs(U).max()) or 1.0
     s = scale if scale is not None else 0.04 * size / umax
     Y = X + s * U
-    polys, vals = [], []
-    for p in J.plates.values():
+    polys, vals, tint = [], [], []
+    tints = ["#dfe6ee", "#c9d6e3", "#e8e2d6", "#d5e3da"]
+    for ip, p in enumerate(J.plates.values()):
         for eid in p.elements:
             idx = [am.node_index[n] for n in els[eid]["nodes"]]
             polys.append(Y[idx] * 1e3)
             vals.append(eps.get(eid, 0.0) * 100)
+            tint.append(colors.to_rgba(tints[ip % len(tints)]))
     vals = np.array(vals)
     norm = colors.Normalize(0.0, 5.0)
     cmap = plt.get_cmap("YlOrRd")
     face = cmap(norm(np.minimum(vals, 5.0)))
-    face[vals < 1e-4] = colors.to_rgba("#dfe6ee")
+    el = vals < 1e-4
+    face[el] = np.array(tint)[el]
     fig = plt.figure(figsize=(7.4, 5.4))
     ax = fig.add_subplot(111, projection="3d")
-    ax.add_collection3d(Poly3DCollection(polys, facecolors=face, edgecolors="#6b7785", linewidths=0.08))
+    ax.computed_zorder = False                      # welds and bolts drawn over the plates
+    ax.add_collection3d(Poly3DCollection(polys, facecolors=face, edgecolors="#6b7785", linewidths=0.08, zorder=1))
     # welds (by plastic strain) and bolts (by utilisation)
     wl, wc, bl, bc = [], [], [], []
     for w in J.welds:
@@ -76,26 +80,34 @@ def view3d(k, folder, name, title, view=(22, -58), scale=None, caption=""):
                 bl.append([Y[idx[0]] * 1e3, (Y[idx[0]] - 0.03 * nrm) * 1e3])
             bc.append(u)
     if wl:
-        ax.add_collection3d(Line3DCollection(wl, colors=plt.get_cmap("cool")(np.array(wc)), linewidths=2.2))
+        ax.add_collection3d(Line3DCollection(wl, colors=plt.get_cmap("cool")(np.array(wc)), linewidths=2.2, zorder=3))
     if bl:
-        ax.add_collection3d(Line3DCollection(bl, colors=plt.get_cmap("viridis")(np.array(bc)), linewidths=3.5))
+        ax.add_collection3d(Line3DCollection(bl, colors=plt.get_cmap("viridis")(np.array(bc)), linewidths=3.5, zorder=4))
     lo, hi = Y.min(axis=0) * 1e3, Y.max(axis=0) * 1e3
-    mid, rng = (lo + hi) / 2, (hi - lo).max() / 2
-    ax.set_xlim(mid[0] - rng, mid[0] + rng)
-    ax.set_ylim(mid[1] - rng, mid[1] + rng)
-    ax.set_zlim(mid[2] - rng, mid[2] + rng)
-    ax.set_box_aspect((1, 1, 1))
+    ext = hi - lo
+    pad = 0.04 * ext.max()
+    ext = np.maximum(ext, 0.12 * ext.max())          # a flat joint keeps some depth in the picture
+    mid = (lo + hi) / 2
+    ax.set_xlim(mid[0] - ext[0] / 2 - pad, mid[0] + ext[0] / 2 + pad)
+    ax.set_ylim(mid[1] - ext[1] / 2 - pad, mid[1] + ext[1] / 2 + pad)
+    ax.set_zlim(mid[2] - ext[2] / 2 - pad, mid[2] + ext[2] / 2 + pad)
+    ax.set_box_aspect(tuple(ext + 2 * pad), zoom=1.15)
+    for a_ in (ax.xaxis, ax.yaxis, ax.zaxis):
+        a_.pane.set_visible(False)
+        a_._axinfo["grid"]["color"] = (0.85, 0.85, 0.85, 0.6)
+    ax.tick_params(labelsize=7)
     ax.view_init(*view)
     ax.set_xlabel("x (mm)")
     ax.set_ylabel("y (mm)")
     ax.set_zlabel("z (mm)")
     ax.set_title(title)
     sm = cm.ScalarMappable(norm=norm, cmap=cmap)
-    fig.colorbar(sm, ax=ax, shrink=0.55, pad=0.08, label="plastische rek in de platen (%)")
-    fig.tight_layout()
+    ax.set_position([0.0, 0.0, 0.84, 0.95])
+    cax = fig.add_axes([0.93, 0.25, 0.015, 0.45])
+    fig.colorbar(sm, cax=cax, label="plastische rek in de platen (%)")
     path = _save(fig, folder, name)
     cap = (f"{caption} Vervorming {s:.0f} keer vergroot, bij de ontwerpweerstand. De kleur van de platen is de grootste plastische rek "
-           f"over de dikte (grijs: elastisch, rood: 5 %). " + ("Lassen zijn lijnen, van blauw (elastisch) naar paars (5 % plastische rek in de las). " if wl else "")
+           f"over de dikte (grijs- en blauwtinten per plaat: elastisch; geel tot rood: plastisch tot 5 %). " + ("Lassen zijn lijnen, van blauw (elastisch) naar paars (5 % plastische rek in de las). " if wl else "")
            + ("Bouten zijn dikke lijnen, van paars (onbelast) naar geel (100 % benut). " if bl else ""))
     return path, cap
 
@@ -125,7 +137,7 @@ def path_plot(ks, folder, name, title, refs=(), labels=None, caption=""):
     ax.set_xlim(left=0)
     ax.set_ylim(bottom=0)
     ax.set_title(title)
-    if labels:
+    if labels and any(labels):
         ax.legend(fontsize=7, loc="lower right")
     fig.tight_layout()
     return _save(fig, folder, name), (caption + " Het vierkantje is de ontwerpweerstand: daar bereikt het eerste onderdeel zijn grens.").strip()

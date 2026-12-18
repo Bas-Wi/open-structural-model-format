@@ -310,6 +310,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     dstep = 1.0               # displacement control: fraction of a nominal step
     tgt_prev = (start.u[control] if start is not None and control is not None else 0.0)
     r_prev = 0.0              # governing ratio of the limit after the last accepted step
+    r_old = 0.0
     tries = 0
 
     def scaled(l):
@@ -427,7 +428,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                     dstep *= frac
                 continue
             tries = 0
-            r_prev = ratio
+            r_old, r_prev = r_prev, ratio
             sol.limit_ratio, sol.limit_what = ratio, what
             if ratio >= 1.0 - tl:
                 sol.stopped = what
@@ -459,8 +460,15 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         if getattr(sol, "stopped", None):
             sol.completion = "incomplete"
             break
-        if mode == "load" and dlam_load < 1.0 / steps and it <= 6 and not (limit and r_prev > 0.9):
-            dlam_load = min(2 * dlam_load, 1.0 / steps)
+        if mode == "load" and dlam_load < 1.0 / steps and it <= 6:
+            if not (limit and r_prev > 0.9):
+                dlam_load = min(2 * dlam_load, 1.0 / steps)
+            elif r_prev - r_old < 0.25 * (1.0 - limit.get("tolerance", 0.02) / 2 - r_prev):
+                # close to the limit, but the last step moved the ratio little: a longer step (by the secant)
+                dlam_load = min(2 * dlam_load, 1.0 / steps)
+        if mode == "load" and step >= 50 * steps:
+            sol.completion = "incomplete"
+            break
         if mode == "arc_length":
             dl *= min(max(np.sqrt(5.0 / max(it - 1, 1)), 0.5), 1.5) if (path or {}).get("adaptive", True) else 1.0
         if mode == "displacement" and abs(tgt_prev) >= abs(target) * (1 - 1e-9):

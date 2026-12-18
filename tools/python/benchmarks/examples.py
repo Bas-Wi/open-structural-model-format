@@ -179,6 +179,9 @@ EXAMPLES = [
     (idea_bases.base_plate_compression, 'Voetplaat onder een kolom op druk (IDEA 8.1)',
      'De voetplaat en de kolom zijn quad4-schalen met von Mises-plasticiteit; de lassen zijn veren met osmf_solver.connector type weld. Onder elke knoop van de voetplaat zit een grondveer die alleen druk opneemt (Winkler). De betoncontrole gebeurt na de berekening, zoals in het boek: de drukkracht over het effectieve oppervlak tegen f_jd.',
      'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen. spring_force geeft de kracht in elke veer, dus de betondruk maal het oppervlak van de veer.'),
+    (idea_frames.portal_eaves_bolted, 'Geboute portaalhoek met kopplaat (IDEA 9.2)',
+     'Ligger, kopplaat, kolom en verstijvingen zijn quad4-schalen met von Mises-plasticiteit. De kopplaat ligt tegen de kolomflens met contact (alleen druk). Elke bout is een veer met osmf_solver.connector type bolt tussen de gaten van kopplaat en kolomflens: trek alleen op trek, afschuiving bilineair, benutting volgens tabel 3.4 van EN 1993-1-8. De lassen van ligger aan kopplaat zijn veren type weld. De berekening stopt bij 100 % benutting van een bout of 5 % rek in een plaat of las.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
     (idea_frames.eaves_stiffness_welded, 'Stijfheid van een gelaste hoekverbinding (IDEA 10.1)',
      'Twee pakketten met hetzelfde model: één tot de grens van 5 % rek, één tot 2/3 van de weerstand voor de stijfheid. De rotatie van de verbinding volgt uit de verplaatsingen van de flenzen van ligger en kolom op enige afstand van de verbinding, gecorrigeerd voor de buiging van de staven.',
      'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
@@ -282,6 +285,11 @@ def build(folder, names=None):
              "De bibliotheek wordt gemaakt met `python -m benchmarks.examples <map>` in `tools/python`; de verwachte waarden worden daarbij opnieuw gerekend en gecontroleerd.", "",
              "| Nr | Voorbeeld | Pakketten | Controles |", "|---|---|---|---|"]
     bad = 0
+    try:
+        from . import figures_cbfem
+        figures_cbfem.register()                 # before the runs: the CBFEM benchmarks keep their runs for the figures
+    except ImportError:
+        pass
     for k, (fn, ttl, how, look) in enumerate(EXAMPLES, start=1):
         if names and fn.__name__ not in names:
             continue
@@ -298,8 +306,7 @@ def build(folder, names=None):
         dst.mkdir()
         figs = {}
         try:
-            from . import figures, figures_cbfem
-            figures_cbfem.register()
+            from . import figures
             for f in [fn] + EXTRA.get(fn.__name__, []):
                 if f.__name__ in figures.FIGURES:
                     try:

@@ -70,7 +70,7 @@ def lap_joint():
         J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
     ref = J.reference("load", [L + 0.1, 0, t], p1.nodes_on(u=L + 0.1))
     cm = 2 * L * a * PAR
-    r, R, c = solve(J, ref, 1.3 * cm, keep="lap_joint")
+    r, R, c = solve(J, ref, 1.3 * cm, keep="lap_joint", label="langslassen (P150)")
     gov = governing(c)
     note = f"stopped by {gov[0]} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
     out.append(result("4.1 Lap joint P150, parallel welds", "design resistance F_Rd", R / 1e3, cm / 1e3, "kN",
@@ -87,7 +87,7 @@ def lap_joint():
         J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
     ref = J.reference("load", [-0.1, 0, t], p1.nodes_on(u=-0.1))
     cm = L * a * TRA
-    r, R, c = solve(J, ref, -1.3 * cm, keep="lap_joint")
+    r, R, c = solve(J, ref, -1.3 * cm, keep="lap_joint", label="dwarslas (T150)")
     gov = governing(c)
     note = f"stopped by {gov[0]} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
     out.append(result("4.1 Lap joint T150, transverse weld", "design resistance F_Rd", R / 1e3, cm / 1e3, "kN",
