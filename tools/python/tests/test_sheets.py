@@ -54,6 +54,7 @@ def test_syntax_errors_name_the_line():
 
 
 def test_pdf(tmp_path):
+    pytest.importorskip("reportlab")          # optional extra "report", not installed in CI
     from osmf_sheets.render import write_pdf
     r = evaluate(Sheet.parse(SHEET))
     out = tmp_path / "t.pdf"
