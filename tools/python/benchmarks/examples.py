@@ -140,6 +140,12 @@ EXAMPLES = [
     (truss_bridge.truss_bridge_project, "Vakwerkbrug met twee knopen als plaatmodel",
      "Eén pakket met drie Analysis Models: de brug als staven en twee knopen als membranen (tri6). De taken van de knopen zijn submodellen: de linker snede volgt de verplaatsingen van de brug, de andere sneden krijgen de snedekrachten (force_nodes), en de dwarsdrager en het windverband zijn belastingen op de knoop (loads). Voor verkeer drijft de maatgevende verkeersstand (traffic_state) het submodel aan.",
      "De reacties, de dwarskracht in een veld onder een puntlast, de verkeerskracht in de eerste diagonaal, en in de knopen de normaalkracht in de staafstroken gelijk aan de staafkracht uit het staafmodel."),
+    (shells.pinched_hemisphere, "Gekromde schaalelementen: halve bol met puntlasten (MITC4, MITC9)",
+     "Een kwart halve bol met een gat van 18°, belast door twee radiale puntlasten. De schaaleigenschap kiest het element met de uitbreiding osmf_solver.shell_formulation: mitc4 bij quad4, mitc9 bij quad9. Zonder die sleutel rekent het vlakke element.",
+     "De verplaatsing onder de last (node_displacement, ux in de belaste knoop) moet 0,0924 zijn."),
+    (shells.solid_shell_hemisphere, "Solid-shell: dezelfde halve bol met één laag hex8-elementen",
+     "Elke knoop van de schaal wordt twee knopen, op de binnen- en de buitenkant; daartussen één hex8 dik. Knopen 1-4 liggen op de ene kant, 5-8 op de andere. De volume-eigenschap kiest het element met osmf_solver.solid_formulation: solid_shell. Lasten en opleggingen staan op beide knopen van een vezel.",
+     "Het gemiddelde van ux in de twee belaste knopen moet 0,0924 zijn; solid_stress op de knopen geeft de spanningen aan de binnen- en buitenkant."),
 ]
 
 

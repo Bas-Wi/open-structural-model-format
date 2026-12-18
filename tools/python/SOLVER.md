@@ -85,6 +85,7 @@ same Case.
 | Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
 | Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
 | Shell, curved | `quad4` with `shell_formulation: "mitc4"`, `quad9` with `"mitc9"` | MITC4 (Dvorkin & Bathe 1984) and MITC9 (Bucalem & Bathe 1993): continuum based shells with a director at every node (averaged over the MITC elements at the node unless they meet at more than 20 degrees), assumed strains (MITC4: transverse shear, plus the four incompatible membrane modes of the flat `quad4` so that in-plane bending does not lock; MITC9: all components), 2 x 2 x 2 and 3 x 3 x 2 points. For warped quadrilaterals and doubly curved shells. Linear stiffness and resultants of their own; loads, mass, geometric stiffness and corotation as the flat element; with plasticity the flat element is used |
+| Solid-shell | `hex8` with `solid_formulation: "solid_shell"` | One hex8 through the thickness of a thin wall; nodes 1-4 on one face, 5-8 on the other. Translations only and 3D elasticity, with assumed natural strains for the transverse shear (edge mid-points, as MITC4) and the thickness strain (corners, Betsch & Stein 1995), and five enhanced assumed strain modes (Simo & Rifai 1990) against membrane and Poisson thickness locking; 2 x 2 x 2 points. Linear; in a nonlinear calculation the hex8 with incompatible modes is used. Passes the membrane patch test; a distortion through the thickness is not reproduced exactly |
 | Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
 | Coupling | rigid, equal, distributing | A prescribed displacement of a source node is passed on to its targets |
 
@@ -104,6 +105,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
 | Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
+| Solid Property | `solid_formulation` | `standard` (default) or `solid_shell` (the solid-shell `hex8`); see What it calculates |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
@@ -275,5 +277,6 @@ tolerance. `python -m benchmarks.report` writes them into a PDF with the method,
 The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4, MITC9), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
 vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against
 the corrected bounds of Ramsay 2019). The shell problems of MacNeal & Harder (1985) in the checks are Scordelis-Lo,
-the pinched hemisphere, the pinched cylinder and the twisted beam. Every elastic shell check (static, buckling, modal and the hinged
+the pinched hemisphere, the pinched cylinder and the twisted beam. The solid-shell is checked on a membrane patch test, a thin plate, Scordelis-Lo, the
+pinched hemisphere and the twisted beam. Every elastic shell check (static, buckling, modal and the hinged
 roof) also runs with `mitc4` and `mitc9`; the plastic ones do not, since plasticity uses the flat element.

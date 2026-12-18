@@ -381,7 +381,7 @@ class System:
         self.n = am.n_nodes
         self.ndof = 6 * self.n
         self.beams, self.springs, self.continua = [], [], []
-        from . import continuum, mitc, shells, solids  # noqa: F401 (registers the shapes)
+        from . import continuum, mitc, shells, solids, solidshell  # noqa: F401 (registers the shapes)
         for k, row in enumerate(am.elements):
             if active is not None and not active(row):
                 continue

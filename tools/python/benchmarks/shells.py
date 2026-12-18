@@ -572,5 +572,199 @@ def twisted_beam():
     return out
 
 
+# ---------------------------------------------------------------- solid-shell (hex8, one element through the thickness)
+
+SOLID_SHELL = {"extensions": {"osmf_solver": {"solid_formulation": "solid_shell"}}}
+
+
+def _ss_mesh(B, prop, ni, nj, fmap, t):
+    """One layer of hex8 on the surface fmap(s, a) (unit square), thickness t along the normal. Returns
+    {(i, j, k): node} with k = 0 (face of nodes 1-4) and 1 (face of nodes 5-8), and the element areas
+    {element id: (area, [(i, j) of its corners])}."""
+    h = 1e-6
+    N, cells = {}, {}
+
+    def at(i, j):
+        s, a = i / ni, j / nj
+        P = np.array(fmap(s, a))
+        ds = (np.array(fmap(min(s + h, 1), a)) - np.array(fmap(max(s - h, 0), a)))
+        da = (np.array(fmap(s, min(a + h, 1))) - np.array(fmap(s, max(a - h, 0))))
+        n = np.cross(ds, da)
+        return P, n / np.linalg.norm(n)
+
+    def node(i, j, k):
+        if (i, j, k) not in N:
+            P, n = at(i, j)
+            N[(i, j, k)] = B.node(*(P + (k - 0.5) * t * n))
+        return N[(i, j, k)]
+    for i in range(ni):
+        for j in range(nj):
+            c = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+            eid = B.element("hex8", [node(*p, 0) for p in c] + [node(*p, 1) for p in c], prop)
+            X = np.array([at(*p)[0] for p in c])
+            area = 0.5 * np.linalg.norm(np.cross(X[2] - X[0], X[3] - X[1]))
+            cells[eid] = (area, c)
+    return N, cells
+
+
+def solid_shell_patch_test():
+    """Membrane patch test of the solid-shell: a wall of 2 x 2 elements, distorted in its plane, under uniform
+    tension. The element must give the uniform stress exactly. (Distortion through the thickness, which a wall
+    does not have, is not part of it: the assumed natural strains do not reproduce a constant strain there.)"""
+    E, nu, p, t = 2.0e11, 0.3, 1.0e8, 0.05
+    B = Builder("solid-shell-patch")
+    prop = B.solid_property(B.material(E, nu), **SOLID_SHELL)
+
+    def fmap(s, a):
+        d = 0.12 * math.sin(math.pi * s) * math.sin(math.pi * a)
+        return 2 * s + d, a + 0.7 * d, 0.0
+    N, cells = _ss_mesh(B, prop, 2, 2, fmap, t)
+    for (i, j, k), nid in N.items():
+        sup = (["x"] if i == 0 else []) + (["y"] if j == 0 else []) + (["z"] if k == 0 else [])
+        if sup:
+            B.support(nid, sup)
+    lc = B.loadcase("tension")
+    for j in range(3):
+        w = 0.5 if j in (0, 2) else 1.0
+        for k in (0, 1):
+            B.load("NodeLoad", lc, node=N[(2, j, k)], values={"fx": p * t * 0.5 * w / 2})
+    B.task("linear_static", [B.case("tension", {lc: 1.0})])
+    r = Run(B)
+    q = r.case().quantities["solid_stress"]["values"]
+    sx = q[..., 0][np.isfinite(q[..., 0])]
+    other = np.abs(q[..., 1:6][np.isfinite(q[..., 1:6])]).max()
+    return [result("Patch test solid-shell", "sx (largest deviation)", sx[np.argmax(abs(sx - p))], p, "Pa", "exact: uniform stress", tol=1e-8),
+            result("Patch test solid-shell", "other stresses / sx", other / p + 1.0, 1.0, "-", "exact: zero", tol=1e-8),
+            result("Patch test solid-shell", "ux at the loaded face", r.u(N[(2, 2, 1)])[0], p / E * 2.0, "m", "exact: p L / E", tol=1e-8)]
+
+
+def solid_shell_plate():
+    """Thin square plate (a/t = 100), simply supported, uniform load, one layer of solid-shell elements:
+    Timoshenko's w = 0.00406 q a^4 / D and sigma = 6 M / t^2 with M = 0.0479 q a^2."""
+    E, nu, a, t, q = 2.1e11, 0.3, 4.0, 0.04, 1.0e4
+    D = E * t ** 3 / (12 * (1 - nu ** 2))
+    src = "Timoshenko & Woinowsky-Krieger, Theory of Plates and Shells, table 8"
+    out = []
+    for n in (8, 16):
+        B = Builder(f"solid-shell-plate-{n}")
+        prop = B.solid_property(B.material(E, nu), **SOLID_SHELL)
+        N, cells = _ss_mesh(B, prop, n, n, lambda s, v: (a * s, a * v, 0.0), t)
+        for (i, j, k), nid in N.items():
+            sup = []
+            if i in (0, n) or j in (0, n):
+                sup.append("z")
+            if (i, j, k) == (0, 0, 0):
+                sup += ["x", "y"]
+            if (i, j, k) == (n, 0, 0):
+                sup.append("y")
+            if sup:
+                B.support(nid, sup)
+        lc = B.loadcase("q")
+        for eid, (A, c) in cells.items():
+            for p in c:
+                B.load("NodeLoad", lc, node=N[(*p, 1)], values={"fz": -q * A / 4})
+        B.task("linear_static", [B.case("q", {lc: 1.0})])
+        r = Run(B)
+        c0, c1 = N[(n // 2, n // 2, 0)], N[(n // 2, n // 2, 1)]
+        name = f"Simply supported plate solid-shell {n}x{n}"
+        out.append(result(name, "deflection at the centre", 0.5 * (r.u(c0)[2] + r.u(c1)[2]), -0.00406 * q * a ** 4 / D, "m", src, tol=0.02))
+        out.append(result(name, "sigma_xx at the lower face, centre", r.node_average("solid_stress", c0, "sx"),
+                          6 * 0.0479 * q * a ** 2 / t ** 2, "Pa", src, tol=0.04))
+    return out
+
+
+def solid_shell_scordelis_lo():
+    """Scordelis-Lo roof with one layer of solid-shell elements: 0.3024 (MacNeal & Harder)."""
+    E, nu, R, L, t, q = 4.32e8, 0.0, 25.0, 50.0, 0.25, 90.0
+    th = math.radians(40)
+    out = []
+    for n in (8, 16):
+        B = Builder(f"solid-shell-scordelis-lo-{n}")
+        prop = B.solid_property(B.material(E, nu), **SOLID_SHELL)
+        N, cells = _ss_mesh(B, prop, n, n, lambda s, a: (L / 2 * s, R * math.sin(th * a), R * math.cos(th * a)), t)
+        for (i, j, k), nid in N.items():
+            sup = set()
+            if i == 0:
+                sup |= {"y", "z"}
+            if i == n:
+                sup.add("x")
+            if j == 0:
+                sup.add("y")
+            if sup:
+                B.support(nid, sorted(sup))
+        lc = B.loadcase("q")
+        for eid, (A, c) in cells.items():
+            for p in c:
+                for k in (0, 1):
+                    B.load("NodeLoad", lc, node=N[(*p, k)], values={"fz": -q * A / 8})
+        B.task("linear_static", [B.case("q", {lc: 1.0})])
+        r = Run(B)
+        w = 0.5 * (r.u(N[(n, n, 0)])[2] + r.u(N[(n, n, 1)])[2])
+        out.append(result(f"Scordelis-Lo roof solid-shell {n}x{n}", "uz at the middle of the free edge", w, -0.3024, "m",
+                          "MacNeal & Harder 1985: 0.3024", tol=0.03))
+    return out
+
+
+def solid_shell_hemisphere():
+    """Pinched hemisphere with an 18 degree hole (R/t = 250) with one layer of solid-shell elements: 0.0924."""
+    E, nu, R, t, F = 6.825e7, 0.3, 10.0, 0.04, 1.0
+    p0 = math.radians(18)
+    out = []
+    for n in (16, 32):
+        B = Builder(f"solid-shell-pinched-hemisphere-{n}")
+        prop = B.solid_property(B.material(E, nu), **SOLID_SHELL)
+
+        def fmap(s, a):
+            ph, th = p0 + s * (math.pi / 2 - p0), a * math.pi / 2
+            return R * math.sin(ph) * math.cos(th), R * math.sin(ph) * math.sin(th), R * math.cos(ph)
+        N, cells = _ss_mesh(B, prop, n, n, fmap, t)
+        for (i, j, k), nid in N.items():
+            sup = set()
+            if j == 0:
+                sup.add("y")
+            if j == n:
+                sup.add("x")
+            if (i, j) == (n, n // 2):
+                sup.add("z")
+            if sup:
+                B.support(nid, sorted(sup))
+        lc = B.loadcase("F")
+        for k in (0, 1):
+            B.load("NodeLoad", lc, node=N[(n, 0, k)], values={"fx": F / 2})
+            B.load("NodeLoad", lc, node=N[(n, n, k)], values={"fy": -F / 2})
+        B.task("linear_static", [B.case("F", {lc: 1.0})])
+        r = Run(B)
+        u = 0.5 * (r.u(N[(n, 0, 0)])[0] + r.u(N[(n, 0, 1)])[0])
+        out.append(result(f"Pinched hemisphere solid-shell {n}x{n}", "displacement under the load", u, 0.0924, "-",
+                          f"{MACNEAL_HARDER}; Simo, Fox & Rifai (1989): 0.0924", tol=0.02))
+    return out
+
+
+def solid_shell_twisted_beam():
+    """Twisted beam (MacNeal & Harder) with one layer of solid-shell elements: 5.424e-3 and 1.754e-3."""
+    E, nu, L, w, t, P = 29.0e6, 0.22, 12.0, 1.1, 0.32, 1.0
+    out = []
+    for n in (2, 4):
+        for d, ref in (("fz", 5.424e-3), ("fy", 1.754e-3)):
+            B = Builder(f"solid-shell-twisted-beam-{n}-{d}")
+            prop = B.solid_property(B.material(E, nu), **SOLID_SHELL)
+            fmap = lambda s, a: (L * s, (a - 0.5) * w * math.cos(s * math.pi / 2), (a - 0.5) * w * math.sin(s * math.pi / 2))
+            N, cells = _ss_mesh(B, prop, 6 * n, n, fmap, t)
+            for (i, j, k), nid in N.items():
+                if i == 0:
+                    B.support(nid, ["x", "y", "z"])
+            lc = B.loadcase("P")
+            tip = [nid for (i, j, k), nid in N.items() if i == 6 * n]
+            for nid in tip:
+                B.load("NodeLoad", lc, node=nid, values={d: P / len(tip)})
+            B.task("linear_static", [B.case("P", {lc: 1.0})])
+            r = Run(B)
+            kk = "xyz".index(d[1])
+            out.append(result(f"Twisted beam solid-shell {n}x{6 * n}", f"tip displacement, load along {d[1]}", np.mean([r.u(q)[kk] for q in tip]), ref, "-",
+                              f"{MACNEAL_HARDER}: {ref:.4g}", tol=0.03 if n == 2 else 0.01))
+    return out
+
+
 BENCHMARKS = [simply_supported_plate, membrane_cantilever, scordelis_lo, plate_buckling, nafems_le1, nafems_le2, nafems_le3, nafems_le5, nafems_le6,
-              pinched_hemisphere, pinched_cylinder, twisted_beam]
+              pinched_hemisphere, pinched_cylinder, twisted_beam,
+              solid_shell_patch_test, solid_shell_plate, solid_shell_scordelis_lo, solid_shell_hemisphere, solid_shell_twisted_beam]
