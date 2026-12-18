@@ -84,8 +84,10 @@ same Case.
 | Beam | `beam2` | Timoshenko or Euler-Bernoulli, tapered, offsets, releases, bar, strut, tie, cable |
 | Spring | `spring2`, `ground_spring1` | Linear, compression-only, tension-only, gap, curves |
 | Shell | `tri3`, `tri6`, `quad4`, `quad8`, `quad9` | Mindlin plate with membrane, drilling stiffness, orthotropy, Plate Stiffness |
+| Shell, curved | `quad4` with `shell_formulation: "mitc4"`, `quad9` with `"mitc9"` | MITC4 (Dvorkin & Bathe 1984) and MITC9 (Bucalem & Bathe 1993): continuum based shells with a director at every node (averaged over the MITC elements at the node unless they meet at more than 20 degrees), assumed strains (MITC4: transverse shear, plus the four incompatible membrane modes of the flat `quad4` so that in-plane bending does not lock; MITC9: all components), 2 x 2 x 2 and 3 x 3 x 2 points. For warped quadrilaterals and doubly curved shells. Linear stiffness and resultants of their own; loads, mass, geometric stiffness and corotation as the flat element; with plasticity the flat element is used |
+| Solid-shell | `hex8` with `solid_formulation: "solid_shell"` | One hex8 through the thickness of a thin wall; nodes 1-4 on one face, 5-8 on the other. Translations only and 3D elasticity, with assumed natural strains for the transverse shear (edge mid-points, as MITC4) and the thickness strain (corners, Betsch & Stein 1995), and five enhanced assumed strain modes (Simo & Rifai 1990) against membrane and Poisson thickness locking; 2 x 2 x 2 points. Linear; in a nonlinear calculation the hex8 with incompatible modes is used. Passes the membrane patch test; a distortion through the thickness is not reproduced exactly |
 | Solid | `tet4`, `tet10`, `wedge6`, `wedge15`, `hex8` (enhanced strains), `hex20`, `pyramid5` | Plasticity |
-| Coupling | rigid, equal, distributing | |
+| Coupling | rigid, equal, distributing | A prescribed displacement of a source node is passed on to its targets |
 
 ## Settings that the format does not have
 
@@ -97,11 +99,20 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Task | `mass_formulation` | `consistent` (default) or `lumped` |
 | Task | `adaptive` | Arc length adapts its step (default `true`) |
 | Task | `creep_steps` | Time steps per stage interval of a `time_dependent` staged Task (default 24) |
-| Task | `submodel` | `{ nodes, driving, tolerance }`: see Submodelling |
+| Task | `submodel` | `{ nodes, driving, tolerance, force_nodes, force_factor, loads }`: see Submodelling |
+| Analysis Case | `traffic_state` | `{ case, quantity, element, position, component, extreme, factor }`: the governing placement of one traffic result as a load; see How influence and traffic are calculated |
 | Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
+| Task | `step_growth_iterations` | Under load control a step that was cut is doubled again after a step that converged in at most this many iterations (default 6) |
+| Task | `min_step_fraction` | Under load control a Case stops as `not_converged` when a step has to be cut below this fraction of a load step (default: no limit, only eight cuts in a row) |
+| Task | `line_search` | `true`: every Newton correction is shortened (halved up to five times) while it does not lower the residual or while it turns an element inside out (default only with friction) |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
+| Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
+| Solid Property | `solid_formulation` | `standard` (default), `solid_shell` (the solid-shell `hex8`; see What it calculates) or `reduced_integration` (`hex20` with 2 x 2 x 2 points instead of 3 x 3 x 3: no volumetric locking at large plastic strains) |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
+| Material | `hardening_curve` | `[[equivalent plastic strain, true stress (Pa)], …]`: isotropic hardening of Solids, linear between the points and with the last slope after them; replaces `hardening_modulus` |
+| Material | `finite_strain` | `true`: plasticity of Solids at large strains in a `large_displacement` Task (logarithmic strains, Miehe, Apel and Lambrecht 2002); see Ductile fracture |
+| Material | `fracture` | `{ criterion: "rice_tracey", alpha, beta }` or `{ criterion: "bao_wierzbicki", C1, C2, eta0 }`: the damage index of Solids, written as `solid_damage`; see Ductile fracture |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
@@ -127,6 +138,15 @@ partly on the bridge; a wheel with a contact area acts as four point loads. The 
 load are each left out when they are favourable. Uniform loads act on straight strips: on a curved axis the area
 is not corrected. Results are `values` with maximum and minimum, `governing` and `configurations`.
 
+A Case of a `linear_static` Task with the extension `traffic_state` carries the governing placement of one result
+of a traffic Case as an ordinary load: `case` (the traffic Case), `quantity`, `element`, `position` (index of the
+result position; negative counts from the end), `component`, `extreme` (`max` or `min`) and `factor` (default 1).
+The Vehicles are put back at their places and the uniform loads on the parts of their strips where the influence
+surface is unfavourable (for marked lanes the remaining area outside the loaded lanes too); every load point goes
+through the same distribution as the unit load. The result of that Case at the chosen position equals the
+envelope value. The traffic Case must be calculated in the same run, as its influence surfaces are kept in memory
+only.
+
 ## Submodelling
 
 A `linear_static` Task on a local Analysis Model can be driven by a Case of a global model in the same package.
@@ -142,6 +162,20 @@ that contains it, else from the nearest Shell mid-surface, else from the nearest
 (plane sections, so a node off the axis follows the rotation). Rotations are prescribed too where the global
 element has them. Loads on the cut-out part must be given again in the local model. The global model is read
 without imperfections and in its base state.
+
+A local model that is stiffer than the Beams it replaces draws too much force when every cut is displacement
+driven (a gusset plate in a truss: 1.3 to 2.2 times the member forces). Then drive one cut by displacements
+(`nodes`, which also removes the rigid body motion) and the others by forces:
+
+- `force_nodes`: boundary nodes that get the section forces of the global Beam at their place instead of a
+  displacement. Nodes are grouped by nearest Beam and position along it; the force of each group is spread
+  equally over its nodes and its moment linearly over their distance to the group centroid. `force_factor`
+  scales these forces (0.5 when the local model is one of two symmetric halves, such as one plate of two).
+- `loads`: a list of `{ beam, node, nodes, factor }`: the end force of a global Beam that ends in the cut-out part
+  but is not in the local model (a cross girder, a bracing bar), applied on the local `nodes` in the same way.
+
+A driving Case of a `linear_static` Task supplies its own load factors (also synthetic ones such as a
+`traffic_state`); for other Cases the factors are read from the Case.
 
 ## Surface contact
 
@@ -171,6 +205,27 @@ the rotations of the nodes take part in the slip of the surface. The pairing doe
 (`fn ft1 ft2 pressure opening`). Friction makes a `linear_static` Case iterate with a line search; a load history
 needs `sequence`.
 
+Finite sliding (`sliding` `finite`, K18): the pairing is made again on the deformed geometry at the start of every
+iteration (the first 25 of a `linear_static` Case, the first 15 of a load step), and the contact law is linear around
+the latest pairing. A node that was in contact stays connected for one iteration after its pairing moved, so that a
+body held only by contact keeps its support; the next pairing lets it go if it pulls. A point that slid at the end of a step starts the next step with the sliding tangent, and when the first solve was made
+with the tangent of sticking before there was pressure, the pairing waits one iteration. A long
+slide without friction can be one `linear_static` Case; with friction it is a history: `nonlinear_static` with load
+steps of about half an element; the convergence is then slow (the solver cuts steps: the benchmark of 18 steps
+takes almost five minutes). Limits: no geometric stiffness of the contact itself, and the test that a Solid face
+looks at the master uses the undeformed normal of the slave (moderate rotations).
+
+Self contact (K18): slave and master with the same elements. Every node of the surface is tested against the faces
+of that surface, except its own faces and their neighbours. Contact that arises only after deformation needs
+`finite`; that combination is implemented but has no benchmark yet.
+
+Lines (K18): Beams (`members`, or beam elements in `elements`) and Shell edges (`edges`, or `nodes`) with `offset`
+and `width`. A line against a surface: the nodes of the line are slave nodes with the tributary length times `width`
+as area, at `offset` from the axis; a surface named as slave against a line is turned round. Line against line:
+one contact point where two segments cross (between the closest points, with both offsets), and node on segment
+where the lines run along each other (within 20 degrees). Line against line is small sliding, edges are straight,
+and the rotation of a Beam does not move its contact line.
+
 `Builder.member_contact` writes a Contact of the Structural Model and `Builder.contact` an Analysis Contact, for a
 mesh without Structural Model. The older extension form (`contacts` in `osmf_solver` on the Analysis Model) is still
 read.
@@ -181,6 +236,38 @@ read.
 the rivet rows as a system of springs, a strip with an open hole, a hole loaded by a pin through compression-only springs
 along the radius, and a web splice as two membranes with the rivets as springs. `riveted_joint_solid` is the solid model of one rivet column with rivets clamped by cooling and friction between
 all bodies, loaded and unloaded as a load history. Contact is node to node, so for small slip and matching meshes.
+
+`pin_loaded_flange` and `riveted_flange` model the flanges of details 1 and 2 (staggered rivets in several columns,
+straps of their real outline): the first row as pins in the real ply (table 5) and the whole flange as two membranes
+with the rivets as springs (table 4). The solid models of whole flanges with clamping and friction (table 6) are not
+made: one rivet column of the web already takes eight minutes in this solver.
+
+## Ductile fracture
+
+With `finite_strain` a Solid works in logarithmic strain space: the Hencky strain 1/2 ln C is split additively into
+an elastic and a plastic part, the return map is that of small strains (with `hardening_curve` solved per point by
+Newton), and the stress conjugate to the Hencky strain is pulled back to the second Piola-Kirchhoff stress through the
+derivative of the logarithm in the principal directions of C. For an isotropic material this is exact in uniaxial
+tension and close to multiplicative plasticity elsewhere. The tangent is found by forward differences per point.
+Written stresses are Cauchy stresses. A hex8 with `finite_strain` in a geometrically nonlinear Task is an F-bar
+element (de Souza Neto et al. 1996, total Lagrangian form: the volume change of the element centre at every point)
+with an element tangent by forward differences, instead of the incompatible modes: those lose stability at large
+plastic strains and the iteration then cycles.
+
+With `fracture` every integration point sums the damage index D = sum(d peeq / eps_f(eta)), with eta the stress
+triaxiality (mean stress over von Mises stress) at the end of the step. Rice-Tracey: eps_f = alpha exp(beta eta)
+(void growth model, default alpha 2.0, beta -1.5). Bao-Wierzbicki: infinite below eta = -1/3, C1 / (3 eta + 1) up
+to 0, (C2 - C1)(eta / eta0)^2 + C1 up to eta0 (default 1/3), C2 eta0 / eta above. `solid_damage` gives `triaxiality`
+and `damage` at the element nodes. Elements are not removed: fracture starts where D reaches 1, and the calculation
+is followed up to that moment. A Task does not stop there by itself.
+
+In a nonlinear Task the Solids of one shape, Material law and stiffness are evaluated together, vectorized over
+the elements.
+
+The bolt model of `benchmarks/fracture.py` (Yang, Veljkovic and Liu 2021; hex20 with reduced integration) has no nut: the nut
+is rigid and its teeth are an elastic foundation of E / 1 mm on the loaded flanks of the bolt (Ground Springs along
+the flank normal, by the flank area of each node, free to slide). Contact between the threads of bolt and nut with
+friction at large strains does not converge in this solver: the pairing changes while the flanks yield.
 
 ## Combinations and Envelopes
 
@@ -199,12 +286,23 @@ long time, add a last stage with an empty Case and a late `time`.
 
 ## Known limits
 
+- The F-bar hex8 of `finite_strain` can become unstable in a notched part that yields over its whole section (the
+  threaded bolt of `benchmarks/fracture.py`): the tangent gets negative eigenvalues and the steps shrink to a few
+  micrometres. A round bar necks without trouble. Without F-bar the hex8 locks and hardly necks. The `hex20` with
+  `reduced_integration` (and `wedge15` at an axis) has neither problem and is used for the bolt.
+
 - Material nonlinearity for Solids, for Shells (von Mises in 9 layers, plane stress per layer) and for Beams (fibres, for the
   parametric Sections rectangle, i_section and rectangular_hollow; a plastic hinge needs short elements: L/8 gives a
   limit load that is 8 % too high, L/32 one that is 1.5 % too high) and for geometry Sections. Beams with releases, a taper
   or an explicit or library Section stay elastic. Concrete in fibres has no memory (it unloads along its loading curve),
   no tension stiffening and no shear failure; tendons act as loads, not as fibres with a prestrain.
   `tri3` is up to 8 % too stiff in plastic bending.
+- The flat elements project every element on one plane. On warped quadrilaterals they are far too stiff or erratic:
+  NAFEMS LE3 (hemisphere meshed as three patches of warped quadrilaterals) gives 37, 68, 89 and 95 % of 185 mm with
+  8, 16, 32 and 48 `quad4` per patch, and the twisted beam of MacNeal & Harder is 10 to 17 % off and does not
+  converge clearly. On meshes of plane quadrilaterals (the pinched hemisphere on a latitude-longitude mesh,
+  Scordelis-Lo, LE2, LE5) they are good. Use `shell_formulation: "mitc4"` for warped meshes; it gives LE3 within
+  1 % with 768 elements, and `mitc9` with 48. `quad8` is flat too; for a curved quadratic element use `quad9` with `mitc9`.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
@@ -215,6 +313,13 @@ long time, add a last stage with an empty Case and a late `time`.
 
 ## Validation
 
-`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete
-and staged. Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+`benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
+staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
+threaded bolt to plastic collapse) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
+The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4, MITC9), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
+vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against
+the corrected bounds of Ramsay 2019). The shell problems of MacNeal & Harder (1985) in the checks are Scordelis-Lo,
+the pinched hemisphere, the pinched cylinder and the twisted beam. The solid-shell is checked on a membrane patch test, a thin plate, Scordelis-Lo, the
+pinched hemisphere and the twisted beam. Every elastic shell check (static, buckling, modal and the hinged
+roof) also runs with `mitc4` and `mitc9`; the plastic ones do not, since plasticity uses the flat element.

@@ -19,6 +19,19 @@ the rotation too where the global model has one. The global displacement at a po
 The local calculation is linear static with the loads of its own Case; loads on the cut-out part that are also
 in the global model must be given again in the local model. The global model is taken without imperfections and
 in its base state.
+
+Cuts can also be loaded instead of driven (`force_nodes`): the nodes of one cut get the section forces of the
+nearest global Beam at that cut, spread like `loads`, as the force that the removed part exerts on the kept part.
+The local model then needs displacement-driven `nodes` at one cut at least, to hold it; the reactions there must
+then be the section forces of the global model at that cut (equilibrium of the joint). This suits a joint
+that is much stiffer than the Beams that meet in it: driven by displacements, such a joint takes more force than
+the global model gives it. `force_factor` scales these forces (0.5 for one of two equal sides of a joint).
+
+A member of the global model that ends in the cut-out part but is not in the local model (a cross girder at a
+truss joint) passes its force with `loads`: [{ "nodes": [local node, …], "beam": <global beam element>,
+"node": <global node where it ends> }]. The force and moment that this Beam exerts on that node in the driving Case
+are spread over the local nodes: the force evenly, the moment as forces M x r / sum |r|^2 about their centre (exact
+for a moment normal to the plane of the nodes; the part in that plane is lost on a membrane).
 """
 from __future__ import annotations
 
@@ -163,3 +176,73 @@ def apply(sys_local, values, lc):
         if th is not None:
             for k in range(3):
                 pr[6 * i + 3 + k] = float(th[k])
+
+
+def beam_end_load(gsys, u, factors, beam_id, node_id):
+    """(force (3), moment (3), position) that the global Beam beam_id exerts on its end node node_id."""
+    b = next((b for b in gsys.beams if b.row["id"] == beam_id), None)
+    if b is None:
+        raise KeyError(f"submodel loads: {beam_id} is not a beam of the global model")
+    i = gsys.am.node_index[node_id]
+    k = b.nodes.index(i)
+    f = b.A.T @ b.end_forces(u, b.local_loads(factors))       # on the element, at its node DOFs (global)
+    on_node = -f[6 * k:6 * k + 6]
+    return on_node[:3], on_node[3:], gsys.xyz[i]
+
+
+def apply_loads(sys_local, items, lc):
+    """items: [(local node indices, F, M, position)]: spreads each force and moment over the nodes."""
+    P = sys_local.P.setdefault(lc, np.zeros(sys_local.ndof))
+    for idx, F, M, X in items:
+        pts = sys_local.xyz[idx]
+        c = pts.mean(axis=0)
+        r = pts - c
+        Mc = M + np.cross(X - c, F)
+        S = float((r * r).sum())
+        for i, ri in zip(idx, r):
+            P[6 * i:6 * i + 3] += F / len(idx) + (np.cross(Mc, ri) / S if S > 0 else 0.0)
+
+
+def nearest_beam(gsys, X, tol):
+    """(Beam, relative position s, point on the axis) of the Beam axis nearest to X within tol, or None."""
+    best = None
+    for b in gsys.beams:
+        xi_, xj_ = gsys.xyz[b.nodes[0]] + b.o[0], gsys.xyz[b.nodes[1]] + b.o[1]
+        e = xj_ - xi_
+        L = np.linalg.norm(e)
+        s = min(max((X - xi_) @ e / (L * L), 0.0), 1.0)
+        dist = np.linalg.norm(X - (xi_ + s * e))
+        if dist <= tol and (best is None or dist < best[0]):
+            best = (dist, b, s, xi_ + s * e)
+    return None if best is None else best[1:]
+
+
+def cut_loads(gsys, u, factors, am_local, nodes, tol, warn, factor=1.0):
+    """Groups the force nodes by the global Beam nearest to them and returns the items for apply_loads: the section
+    forces of that Beam at the cut, as the force of the removed part on the kept part (the side of the local
+    model's centre)."""
+    centre = am_local.xyz.mean(axis=0)
+    groups = {}
+    for uid in nodes:
+        i = am_local.node_index[uid]
+        got = nearest_beam(gsys, am_local.xyz[i], tol)
+        if got is None:
+            continue
+        b, s, P = got
+        key = (b.index, round(s, 3))
+        groups.setdefault(key, [b, [], []])
+        groups[key][1].append(i)
+        groups[key][2].append(s)
+    items = []
+    for b, idx, ss in groups.values():
+        s = float(np.mean(ss))
+        loads = b.local_loads(factors)
+        S = b.el.section_forces(b.end_forces(u, loads), loads, [s])[0]      # j-side on i-side, local axes
+        xi_, xj_ = gsys.xyz[b.nodes[0]] + b.o[0], gsys.xyz[b.nodes[1]] + b.o[1]
+        P = xi_ + s * (xj_ - xi_)
+        sign = 1.0 if (centre - P) @ (xj_ - xi_) < 0 else -1.0             # kept part on the i-side: +S
+        items.append((np.array(idx), factor * sign * (b.R.T @ S[:3]), factor * sign * (b.R.T @ S[3:]), P))
+    missing = len(nodes) - sum(len(v[1]) for v in groups.values())
+    if missing:
+        warn(f"submodel: {missing} force nodes are further than the tolerance from a global Beam; they are left free")
+    return items

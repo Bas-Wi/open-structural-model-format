@@ -11,6 +11,7 @@ from osmf_solver.package import read_package
 from osmf_solver.shapes import shape as S
 
 OUT = Path(__file__).resolve().parent / "out"
+WRITTEN: list = []                          # every package a Run wrote, in order (for the example library)
 
 TET_SPLIT = [(0, 1, 2, 6), (0, 2, 3, 6), (0, 3, 7, 6), (0, 7, 4, 6), (0, 4, 5, 6), (0, 5, 1, 6)]
 WEDGE_SPLIT = [(0, 1, 2, 4, 5, 6), (0, 2, 3, 4, 6, 7)]
@@ -101,6 +102,7 @@ class Run:
         self.B = B
         folder = Path(folder) if folder else OUT
         self.path = B.write(folder / f"{B.name}.smf")
+        WRITTEN.append(self.path)
         self.solved, self.out, self.log = solve_file(self.path, folder / "solved", quiet=True)
         self.pkg = read_package(self.path)
         self.am = self.pkg.analysis_models[B.am["id"]]
@@ -108,6 +110,44 @@ class Run:
         self.cases = [cr for res in self.out.values() for cr in res]
         self.messages = [m for _, msgs in self.log for m in msgs] + list(getattr(solve_file, "notes", []))
         self.envelopes = dict(getattr(solve_file, "envelopes", {}))
+
+    @classmethod
+    def load(cls, B: Builder, folder=None):
+        """The Run of a package that was solved before (its .smr files are read, nothing is solved): to redo
+        figures or a document without calculating again. Only the main result of each Case is read."""
+        from osmf_solver.run import CaseResult
+        from osmf_solver.smr import read_smr
+        self = cls.__new__(cls)
+        self.B = B
+        folder = Path(folder) if folder else OUT
+        self.path = folder / f"{B.name}.smf"
+        WRITTEN.append(self.path)
+        self.pkg = read_package(self.path)
+        self.am = self.pkg.analysis_models[B.am["id"]]
+        self.ams = self.pkg.analysis_models
+        data = {}
+        for f in sorted((folder / "solved").glob(f"{B.name}_*.smr")):
+            data.update(read_smr(f))
+        self.cases = []
+        for t in self.pkg.calculations.get("analysis_tasks", []):
+            am = self.ams[t["analysis_model"]]
+            for cid in t.get("cases", []):
+                if cid not in data:
+                    continue
+                cr = CaseResult(cid, dict(data[cid]["attrs"]))
+                for name, q in data[cid]["quantities"].items():
+                    rows = list(q["values"])
+                    cr.quantities[name] = dict(rows=rows, values=np.array([q["values"][r] for r in rows]),
+                                               components=q["attrs"].get("components", ""), positions=q["positions"])
+                nd = cr.quantities.get("node_displacement")
+                if nd is not None:
+                    u = np.zeros((am.n_nodes, 6))
+                    for r, v in zip(nd["rows"], nd["values"]):
+                        u[am.node_index[r]] = v
+                    cr.u = u.ravel()
+                self.cases.append(cr)
+        self.messages, self.envelopes, self.log = [], {}, []
+        return self
 
     def case(self, n=0):
         return self.cases[n]

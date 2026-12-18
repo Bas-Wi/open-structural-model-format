@@ -106,6 +106,8 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
     up = sys.prescribed_vector(factors)
     for s in sys.springs:
         s.slip = np.zeros(2)                 # friction: every static Case starts without slip
+    from . import contact
+    contact.reset(sys)
     u = up.copy() if u0 is None else u0.copy()
     T = sys.T
     Kg = sp.csr_matrix((sys.ndof, sys.ndof))
@@ -116,6 +118,7 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
     it = 0
     for it in range(1, max_iter + 1):
         K = sys.K_linear()
+        contact.update(sys, u, it, last=25)      # finite sliding: the pairing follows the deformation
         fs, Ks, nonlin = spring_state(sys, u, factors)
         Kt = K + Ks + Kg
         # total form: the spring law is affine around u (fs = Ks u + f0), which avoids the round-off of P - K u
@@ -131,7 +134,7 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
                 rn = resid(u + alpha * du)
                 if best is None or rn < best[0]:
                     best = (rn, alpha)
-                if rn < r0:
+                if rn <= r0 * (1 + 1e-9):            # not worse: a point that goes from sliding back to sticking
                     break
                 alpha *= 0.5
             du = best[1] * du

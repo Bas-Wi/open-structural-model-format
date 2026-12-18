@@ -81,7 +81,7 @@ REF_TYPES = {
     "vehicle": {"Vehicle"},
     "load_model": {"TrafficLoadModel"},
     "influence_case": {"AnalysisCase"},
-    "members": {"Shell", "Solid"},  # Contact Surface [K17]
+    "members": {"Shell", "Solid", "Beam"},  # Contact Surface [K17, K18]
 }
 
 # In an Analysis Model file, these refer to analysis nodes and elements [analysis-model.md 7].
@@ -278,8 +278,8 @@ def check_references(model: Model, report: Report, strict: bool) -> None:
             if owner is None or owner.data is not obj:
                 continue
             for key, value in obj.items():
-                if key in ("id", "extensions"):
-                    continue
+                if key in ("id", "extensions", "source_id"):
+                    continue  # source_id is an identifier of the source (a Tekla GUID has the form of a UUID) [GM2]
                 _check_value(model, report, strict, key, value, obj, owner, domain, f"{path}/{key}")
 
 
@@ -370,19 +370,18 @@ def check_numbers(model: Model, report: Report) -> None:
 def check_contacts(model: Model, report: Report) -> None:
     for c in model.of_type("Contact"):
         where = dict(file=c.file, path=c.path, uuids=[c.id])
-        used: dict[str, set] = {}
         for role in ("slave", "master"):
             surface = c.data.get(role)
             if not isinstance(surface, dict):
                 continue
             members = [model.objects.get(m) for m in surface.get("members") or []]
-            used[role] = set(surface.get("members") or [])
             types = {m.type for m in members if m is not None}
-            if "side" in surface and "Shell" not in types and None not in members:
+            known = None not in members
+            if "side" in surface and "Shell" not in types and known:
                 report.error("CONTACT_SIDE", f"'side' of the {role} surface needs a Shell among its members [K17]", **where)
             if "faces" in surface:
                 if len(members) != 1 or members[0] is None or members[0].type != "Solid":
-                    if None not in members:
+                    if known:
                         report.error(
                             "CONTACT_FACES", f"'faces' of the {role} surface needs exactly one Solid as member [K17]", **where
                         )
@@ -393,33 +392,33 @@ def check_contacts(model: Model, report: Report) -> None:
                             report.error(
                                 "CONTACT_FACES", f"the {role} surface names face {k}; the Solid has {count} faces [K17]", **where
                             )
-        if (
-            len(used) == 2
-            and used["slave"] & used["master"]
-            and not any(k in c.data[r] for r in ("slave", "master") for k in ("faces", "region"))
-        ):
-            report.error(
-                "CONTACT_SELF",
-                "slave and master share a member; without 'faces' or 'region' that is self contact, "
-                "which is outside the format [K17]",
-                **where,
-            )
+            for ed in surface.get("edges") or []:
+                shell = model.objects.get(ed.get("shell")) if isinstance(ed, dict) else None
+                if shell is not None and shell.type == "Shell":
+                    count = len((shell.data.get("outline") or {}).get("nodes") or [])
+                    if isinstance(ed.get("edge"), int) and count and ed["edge"] > count:
+                        report.error(
+                            "CONTACT_EDGE",
+                            f"the {role} surface names edge {ed['edge']}; the outline of the Shell has {count} edges [K18]",
+                            **where,
+                        )
+            lines = bool(surface.get("edges")) or "Beam" in types
+            for key in ("offset", "width"):
+                if key in surface and not lines and known:
+                    report.error(
+                        "CONTACT_LINE_KEY", f"'{key}' of the {role} surface is for Beams and edges only [K18]", **where
+                    )
     for c in model.of_type("AnalysisContact"):
         where = dict(file=c.file, path=c.path, uuids=[c.id])
-        elements = {
-            role: set((c.data.get(role) or {}).get("elements") or []) for role in ("slave", "master")
-        }
-        if elements["slave"] & elements["master"]:
-            report.error("CONTACT_SELF", "slave and master of an analysis contact share an element [K17]", **where)
-        for role, ids in elements.items():
-            for i in ids:
+        for role in ("slave", "master"):
+            for i in (c.data.get(role) or {}).get("elements") or []:
                 e = model.objects.get(i)
                 kind = SHAPES.get(e.data.get("shape"), (None, None))[1] if e is not None else "shell"
-                if kind not in ("shell", "solid"):
+                if kind not in ("shell", "solid", "beam"):
                     report.error(
                         "CONTACT_ELEMENT",
-                        f"the {role} surface names a {e.data.get('shape')}; a contact surface is made of shell and "
-                        "solid elements [K17]",
+                        f"the {role} surface names a {e.data.get('shape')}; a contact surface is made of shell, solid "
+                        "and beam elements [K17, K18]",
                         **where,
                     )
                     break

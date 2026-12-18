@@ -817,3 +817,25 @@ def test_traffic_influence_case_must_be_influence(validator, tmp_path):
 def test_influence_case_in_smr_needs_load_points(validator, tmp_path):
     report = run(validator, tmp_path, smr_options={"analysis_type": "influence"})
     assert "SMR_LOAD_POINTS" in errors(report)
+
+
+def test_source_id_in_the_form_of_a_uuid_is_not_a_reference(validator, tmp_path):
+    """A Tekla GUID is a UUID; it names an object in the source, not one in the package [GM2]."""
+    smf = mm.build_package(tmp_path)
+    with zipfile.ZipFile(smf) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    imp, obj = "7b0d1c2e-0000-4000-8000-000000000001", "7b0d1c2e-0000-4000-8000-000000000002"
+    files["geometry/geometry.json"] = json.dumps({
+        "geometry_imports": [{"id": imp, "type": "GeometryImport", "number": 1, "format": "tekla", "file": "m.tekla", "sha256": "0" * 64}],
+        "geometry_objects": [{"id": obj, "type": "GeometryObject", "number": 1, "import": imp,
+                              "source_id": "62c8c3bc-5bf0-49e2-a1c4-cc54f196669b", "class": "part"}]}).encode()
+    import hashlib
+    manifest["files"].append({"path": "geometry/geometry.json", "domain": "geometry",
+                              "sha256": hashlib.sha256(files["geometry/geometry.json"]).hexdigest()})
+    manifest["external"] = [{"path": "m.tekla", "kind": "geometry_source", "sha256": "0" * 64}]
+    files["manifest.json"] = json.dumps(manifest).encode()
+    with zipfile.ZipFile(smf, "w") as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+    assert errors(validator.validate_paths([smf])) == set()

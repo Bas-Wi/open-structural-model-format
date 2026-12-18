@@ -416,4 +416,54 @@ def free_loads():
     return out
 
 
-BENCHMARKS = [influence_lines, influence_surface, traffic_one_lane, traffic_lanes, combinations, free_loads]
+def traffic_state():
+    """The governing placement of a traffic Task as the load of an ordinary linear static Case (extension
+    traffic_state): its static result must be the traffic value, and its displacements can drive a submodel."""
+    out = []
+    name = "Governing traffic placement as a load Case (traffic_state)"
+    L, nel = 20.0, 20
+    TS, UDL = (300e3, 200e3, 100e3), (9e3, 2.5e3, 2.5e3)
+    cases = (("notional", 10.0, None, 1, "min", "edge girder, sagging at midspan, three notional lanes"),
+             ("marked", 8.0, [{"offset": 1.25, "width": 3.5}, {"offset": -2.25, "width": 3.5}], 1, "min", "edge girder, sagging at midspan, two marked lanes"),
+             ("two-spans", 3.0, None, 2, "max", "hogging over the pier of a two-span girder, uniform load on parts of the spans"))
+    for tag, W, lanes, spans, extreme, what in cases:
+        B = Builder(f"traffic-state-{tag}", global_restraints={"y": "fixed", "zz": "fixed"})
+        prop = B.beam_property(B.material(E, 0.2), B.section(area=0.5, i_y=0.05, i_z=0.05, i_t=0.05), element_type="beam_no_shear")
+        ys = (0.0,) if spans == 2 else (-W / 2, W / 2)
+        girders = []
+        for y in ys:
+            ns, els = _line(B, prop, spans * L, spans * nel, y=y)
+            B.support(ns[0], ("x", "z", "xx"))
+            for k in range(1, spans + 1):
+                B.support(ns[k * nel], ("z", "xx"))
+            girders.append(els)
+        lp = _plane(B, "single", angle=90.0) if spans == 1 else _plane(B)
+        keys = {"lanes": lanes} if lanes else {}
+        cw = B._obj("carriageways", "Carriageway", name="deck", load_plane=lp, axis=[[0, 0, 0], [spans * L, 0, 0]], width=W, **keys)
+        lm = B._obj("traffic_load_models", "TrafficLoadModel", name="LM1", remaining_udl=2.5e3,
+                    lanes=[{"vehicle": _tandem(B, p, f"TS {k + 1}"), "udl": u} for k, (p, u) in enumerate(zip(TS, UDL))])
+        tcase = B.case("traffic", {})
+        B.task("traffic", [tcase], carriageways=[cw], load_model=lm, spacing=[0.5, 0.5], quantities=["beam_force"])
+        el = girders[-1][nel // 2 - 1] if spans == 1 else girders[0][nel - 1]
+        gcase = B.case("governing placement", {})
+        case = next(c for c in B.calc["analysis_cases"] if c["id"] == gcase)
+        case["extensions"] = {"osmf_solver": {"traffic_state": {"case": tcase, "quantity": "beam_force", "element": el, "position": -1, "component": "my", "extreme": extreme}}}
+        B.uses_extension = True
+        B.task("linear_static", [gcase], name="governing placement")
+        r = Run(B)
+        (mx, mn), g = _extreme(r, el, -1)
+        env = mx if extreme == "max" else mn
+        q = r.case(1).quantities["beam_force"]
+        got = q["values"][_row(q, el), -1, q["components"].split().index("my")]
+        out.append(result(name, f"{what}: moment of the Case / traffic {extreme}imum", got / env, 1.0, "-",
+                          "the same load points with the same weights as the traffic calculation", tol=1e-6))
+        if spans == 1:
+            # everything on the deck is unfavourable for the edge girder: all lanes, the remaining area, all tandems
+            lw = [3.0, 3.0, 3.0] if not lanes else [3.5, 3.5]
+            total = sum(2 * TS[k] + UDL[k] * w * L for k, w in enumerate(lw)) + 2.5e3 * (W - sum(lw)) * L
+            out.append(result(name, f"{what}: sum of the vertical reactions", r.reaction_sum(1)[2], total, "N",
+                              "tandems 600, 400 and 200 kN and the uniform loads on lanes and remaining area", tol=1e-9))
+    return out
+
+
+BENCHMARKS = [influence_lines, influence_surface, traffic_one_lane, traffic_lanes, combinations, free_loads, traffic_state]
