@@ -250,6 +250,10 @@ long time, add a last stage with an empty Case and a late `time`.
   or an explicit or library Section stay elastic. Concrete in fibres has no memory (it unloads along its loading curve),
   no tension stiffening and no shear failure; tendons act as loads, not as fibres with a prestrain.
   `tri3` is up to 8 % too stiff in plastic bending.
+- Thin, doubly curved Shells converge slowly with `quad4` and `quad8` (membrane locking of the flat elements):
+  NAFEMS LE3 (hemisphere, R/t = 250, point loads) gives 37, 68, 89 and 95 % of the 185 mm with 8, 16, 32 and 48
+  `quad4` per patch of an octant (192 to 6912 elements); `quad8` is stiffer still. Singly curved Shells (LE2,
+  Scordelis-Lo) and folded plates (LE5) are not affected. LE3 is in `benchmarks/shells.py` but not yet in the checks.
 - Couplings keep their small-rotation form in a large-displacement calculation.
 - Struts and ties act in both directions in a calculation with load steps.
 - A staged Task has linear stages; creep and shrinkage act on Beams only, with the forces of an element as their
@@ -264,3 +268,6 @@ long time, add a last stage with an empty Case and a late `time`.
 staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
 threaded bolt to plastic collapse) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
+The NAFEMS tests in the checks are LE1, LE2, LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
+vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against
+the corrected bounds of Ramsay 2019).

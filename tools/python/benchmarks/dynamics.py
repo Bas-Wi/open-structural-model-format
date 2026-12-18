@@ -234,4 +234,52 @@ def sdof_and_spectrum():
     return out
 
 
-BENCHMARKS = [beam_frequencies, plate_frequencies, nafems_fv32, nafems_fv52, nafems_deep_beam, sdof_and_spectrum]
+def nafems_fv2():
+    """NAFEMS FV2: pin-ended double cross (8 arms of 5 m, 125 x 125 mm, at 45 degrees) vibrating in its plane.
+    The reference values follow from Euler-Bernoulli: an arm pinned at both ends (11.336 Hz) and an arm pinned
+    at one end and clamped at the other (17.709 Hz, seven times)."""
+    E, nu, rho, L, w = 2.0e11, 0.3, 8000.0, 5.0, 0.125
+    A, I = w * w, w ** 4 / 12
+    sec = dict(area=A, i_y=I, i_z=I, i_t=0.141 * w ** 4, shear_area_y=1e4 * A, shear_area_z=1e4 * A)
+    targets = [11.336] + [17.709] * 7 + [45.345] + [57.390] * 7
+    out = []
+    for nel in (4, 8):
+        B = Builder(f"nafems-fv2-{nel}", global_restraints={"z": "fixed", "xx": "fixed", "yy": "fixed"})
+        prop = B.beam_property(B.material(E, nu, density=rho), B.section(**sec))
+        c = B.node(0.0, 0.0, 0.0)
+        for k in range(8):
+            a = k * math.pi / 4
+            ns = [c] + [B.node(L * i / nel * math.cos(a), L * i / nel * math.sin(a), 0.0) for i in range(1, nel + 1)]
+            B.support(ns[-1], ("x", "y"))
+            for i in range(nel):
+                B.element("beam2", [ns[i], ns[i + 1]], prop)
+        B.task("modal", [B.case("modes", {})], modes=16)
+        r = Run(B)
+        fs = sorted(x["frequency"] for x, _, _ in r.case().subs)
+        for k in (0, 1, 7, 8, 9, 15):
+            out.append(result(f"NAFEMS FV2, {nel} beam2 per arm", f"frequency {k + 1}", fs[k], targets[k], "Hz", f"{NAFEMS_FV}, test FV2", tol=0.01,
+                              note="the reference takes the arms as inextensible; their axial stiffness splits the seven equal frequencies by up to 0.6 %"))
+    return out
+
+
+def nafems_fv16():
+    """NAFEMS FV16: cantilevered thin square plate, 10 x 10 x 0.05 m, clamped along one edge: six frequencies."""
+    E, nu, rho, a, t = 2.0e11, 0.3, 8000.0, 10.0, 0.05
+    targets = [0.421, 1.029, 2.582, 3.306, 3.753, 6.555]
+    out = []
+    for kind, n in (("quad4", 16), ("quad8", 8)):
+        B = Builder(f"nafems-fv16-{kind}-{n}", global_restraints={"x": "fixed", "y": "fixed", "zz": "fixed"})
+        prop = B.shell_property(B.material(E, nu, density=rho), t)
+        N, f = shell_grid(B, prop, kind, n, n, lambda s, v: (a * s, a * v, 0.0))
+        for (i, j), nd in N.items():
+            if i == 0:
+                B.support(nd, ("z", "xx", "yy"))
+        B.task("modal", [B.case("modes", {})], modes=6)
+        r = Run(B)
+        fs = sorted(x["frequency"] for x, _, _ in r.case().subs)
+        for k in range(6):
+            out.append(result(f"NAFEMS FV16 {kind} {n}x{n}", f"frequency {k + 1}", fs[k], targets[k], "Hz", f"{NAFEMS_FV}, test FV16", tol=0.01))
+    return out
+
+
+BENCHMARKS = [beam_frequencies, plate_frequencies, nafems_fv2, nafems_fv16, nafems_fv32, nafems_fv52, nafems_deep_beam, sdof_and_spectrum]

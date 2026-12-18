@@ -458,4 +458,48 @@ def plastic_frames():
     return out
 
 
-BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames]
+def nafems_nl7():
+    """NAFEMS NL7A and NL7B (Selected Benchmarks for Material Non-linearity, vol. 2, 1993): a square plate,
+    L = 40, t = 0.4, E = 30000, nu = 0.3, von Mises with f_y = 30, perfectly plastic, under a uniform pressure;
+    simply supported (A) or clamped (B). Collapse load as p L^2 / m_p with m_p = f_y t^2 / 4. The targets are the
+    bounds of Ramsay (2019): 25.01 .. 25.02 (A) and 43.97 .. 45.29 (B); the NAFEMS target of NL7B (0.03852, i.e.
+    51.4) is 13 % too high. Quarter model, small displacements, displacement control at the centre."""
+    E, nu, fy, L, t = 3.0e4, 0.3, 30.0, 40.0, 0.4
+    mp = fy * t * t / 4
+    src = "Ramsay (2019), NAFEMS Benchmarks for Plastic Collapse of Square Metal Plates: bounds {}"
+    out = []
+    for clamped, shape, n, W, steps in ((False, "quad4", 8, 20.0, 20), (False, "quad4", 16, 20.0, 20), (False, "quad8", 8, 20.0, 20),
+                                        (True, "quad4", 16, 4.0, 40), (True, "quad8", 8, 4.0, 40)):
+        pref = (45.0 if clamped else 25.0) * mp / L ** 2
+        B = Builder(f"nafems-nl7{'b' if clamped else 'a'}-{shape}-{n}")
+        prop = B.shell_property(B.material(E, nu, f_y=fy), t)
+        N, f = shell_grid(B, prop, shape, n, n, lambda s, v: (L / 2 * s, L / 2 * v, 0.0))
+        m = n * f
+        for (i, j), nd in N.items():
+            d = set()
+            if i == 0:
+                d |= {"x", "yy", "zz"}                 # symmetry on the centre lines
+            if j == 0:
+                d |= {"y", "xx", "zz"}
+            if m in (i, j):
+                d |= {"z"} | ({"xx", "yy"} if clamped else set())
+            if d:
+                B.support(nd, sorted(d))
+        lc = B.loadcase("p")
+        for e in B.elements:
+            B.load("ShellFaceLoad", lc, shell=e["id"], coordinate_system="global", distribution="uniform", values={"fz": -pref})
+        B.task("nonlinear_static", [B.case("p", {lc: 1.0})], geometric=False, material=True, load_steps=steps,
+               path_following={"method": "displacement", "node": N[(0, 0)], "dof": "uz", "target": -W})
+        r = Run(B)
+        k = r.case().attrs["max_load_factor"] * pref * L ** 2 / mp
+        name = f"NAFEMS NL7{'B, clamped' if clamped else 'A, simply supported'}, {shape} {n}x{n} (quarter)"
+        note = ("highest load on the path; the path stops where the iteration fails on the plateau, "
+                f"after a centre deflection of {-r.case().path[-1, 1]:.1f} = {-r.case().path[-1, 1] / t:.0f} t")
+        if clamped:
+            out.append(result(name, "collapse load p L^2 / m_p", k, 0.5 * (43.97 + 45.29), "-", src.format("43.97 .. 45.29"), note, tol=0.015))
+        else:
+            out.append(result(name, "collapse load p L^2 / m_p", k, 25.015, "-", src.format("25.01 .. 25.02"), note, tol=0.005))
+    return out
+
+
+BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames, nafems_nl7]

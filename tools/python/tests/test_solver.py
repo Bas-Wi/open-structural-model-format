@@ -6,9 +6,9 @@ pytest.importorskip("scipy")
 from benchmarks import cables, concrete, staged, contact, dynamics, nonlinear, rivets, shells, solids, submodel, surface, traffic  # noqa: E402
 
 FAST = [solids.patch_test, solids.thermal_block, solids.hanging_bar, contact.cantilever_gap, contact.beam_liftoff,
-        contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, nonlinear.truss_snap,
+        contact.stacked_blocks, shells.membrane_cantilever, shells.plate_buckling, shells.nafems_le2, shells.nafems_le5, nonlinear.truss_snap,
         nonlinear.plastic_bar, nonlinear.plastic_shell, nonlinear.plastic_frames, nonlinear.plastic_beam, nonlinear.plastic_cylinder, dynamics.beam_frequencies,
-        dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
+        dynamics.nafems_fv2, dynamics.nafems_fv52, dynamics.nafems_deep_beam, dynamics.sdof_and_spectrum, concrete.tendon_losses,
         concrete.prestressed_beam, concrete.shrinkage_table, concrete.rc_section, concrete.long_term_losses, concrete.rc_beam, staged.composite_girder, traffic.influence_lines, traffic.influence_surface, traffic.traffic_one_lane, traffic.traffic_lanes, traffic.combinations, traffic.free_loads, submodel.shell_to_shell, submodel.beam_to_shell, submodel.beam_to_solid, cables.catenary_level,
         cables.cable_point_load, cables.stay_pretension, staged.span_by_span, staged.temporary_prop, staged.free_creep_and_shrinkage,
         staged.restrained_shrinkage, staged.made_continuous, contact.friction_block, contact.friction_bar, surface.solid_on_solid, surface.shell_on_solid, surface.solid_on_shell, surface.shell_on_shell, surface.leaf_springs, surface.leaf_springs_members, surface.contact_region, surface.sliding_block, surface.self_contact, surface.beam_on_plate, surface.beam_on_plate_members, surface.crossing_beams, surface.edge_on_plate, surface.edge_on_plate_members, rivets.rivet_rows, rivets.hole_in_strip, rivets.pin_loaded_hole, rivets.riveted_web]
@@ -26,7 +26,8 @@ def test_benchmark_packages_are_valid_osmf(tmp_path):
     from benchmarks.common import OUT
     cables.stay_pretension()
     staged.span_by_span()
-    files = sorted(OUT.glob("solid-selfweight-*.smf")) + sorted(OUT.glob("cable-*.smf")) + sorted(OUT.glob("staged-*.smf")) + sorted(OUT.glob("concrete-rc-beam-*.smf")) + sorted(OUT.glob("concrete-pt-fibres-*.smf"))
+    shells.nafems_le2()
+    files = sorted(OUT.glob("nafems-le2-*.smf")) + sorted(OUT.glob("solid-selfweight-*.smf")) + sorted(OUT.glob("cable-*.smf")) + sorted(OUT.glob("staged-*.smf")) + sorted(OUT.glob("concrete-rc-beam-*.smf")) + sorted(OUT.glob("concrete-pt-fibres-*.smf"))
     assert files
     report = Validator().validate_paths(files)
     assert not [f for f in report.findings if f.severity == "error"]
