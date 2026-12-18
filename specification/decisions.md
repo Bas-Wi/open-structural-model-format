@@ -472,3 +472,14 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
+
+## Proposed, December 2026: verification sheets
+
+Presented with `osmf-sheet`; text in [`proposals/2026-12-verification-sheets.md`](proposals/2026-12-verification-sheets.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| DC1 | A Verification Sheet is a text file in the package (`calculations/sheets/*.osheet`) with headings, text, definitions with units and checks, in a language defined in `sheets.md`. | Proposed |
+| DC2 | A sheet reads the model only through `fem`, `section`, `material` and `length`, for the checked object and the current input; where each value came from is recorded. | Proposed |
+| DC3 | A Design Check may have `sheet` and `given`; the sheet is evaluated per member of its List and per input, and the input with a failing check or the largest utilisation governs. With `sheet` no code extension is required. | Proposed |
+| DC4 | The outcome of a Design Check is a JSON file next to the package, an External File of kind `check_results`. | Proposed |

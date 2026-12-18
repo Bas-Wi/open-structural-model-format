@@ -1,0 +1,11 @@
+@title Staalligger: doorbuiging
+@code NEN-EN 1990 bijlage A1.4; grenswaarde volgens het project
+-- Rekenblad voor osmf-sheet: grootste verticale verplaatsing van de knopen van de staaf, uit het model.
+
+# Doorbuiging
+De grootste verplaatsing uz van een knoop van de staaf. Bij een ligger op twee steunpunten is dat de doorbuiging ten opzichte van de steunpunten.
+Overspanning: L := length()
+Grenswaarde als deel van de overspanning: n_lim := 250
+Grenswaarde: w_lim := L/n_lim in mm
+Doorbuiging, uit het model: w_max := fem("node_displacement", "uz") in mm
+Doorbuiging: check w_max <= w_lim

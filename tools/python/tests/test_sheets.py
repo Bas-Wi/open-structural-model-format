@@ -1,0 +1,113 @@
+"""Verification sheets (osmf_sheets): units, evaluation, the PDF and the sheet driven by a solved model."""
+import math
+from pathlib import Path
+
+import pytest
+
+from osmf_sheets.sheet import Sheet, SheetError, evaluate
+from osmf_sheets.units import Quantity, UnitError, parse_unit
+
+SHEET = """@title Test
+# Buiging
+Vloeigrens: f_y := 235[MPa]
+Weerstandsmoment: W := 628.4e3[mm^3]
+gamma_M0 := 1.0
+Momentcapaciteit: M_c_Rd := W*f_y/gamma_M0 in kNm
+M_Ed := 120[kNm]
+De waarde is {M_Ed}.
+Buiging: check M_Ed <= M_c_Rd
+Wortel: x := sqrt(2[m]^2 + (300[mm])^2) in m
+Keuze: y := if(x > 1[m], 1, 2)
+Fout: z := f_y + W
+"""
+
+
+def test_units():
+    assert parse_unit("N/mm²") == parse_unit("MPa")
+    assert parse_unit("kN.m")[0] == pytest.approx(1e3)
+    q = Quantity.of(235, "MPa") * Quantity.of(628.4e3, "mm^3")
+    assert q.in_unit("kNm")[0] == pytest.approx(147.674)
+    assert (Quantity.of(2, "m") + Quantity.of(300, "mm")).in_unit()[0] == pytest.approx(2.3)
+    with pytest.raises(UnitError):
+        Quantity.of(1, "m") + Quantity.of(1, "kN")
+    with pytest.raises(UnitError):
+        parse_unit("furlong")
+
+
+def test_evaluate_with_given_values_and_errors():
+    r = evaluate(Sheet.parse(SHEET), given={"gamma_M0": 1.1})
+    v = r.values
+    assert v["M_c_Rd"].in_unit()[0] == pytest.approx(147.674 / 1.1, rel=1e-6)
+    assert v["x"].in_unit("m")[0] == pytest.approx(math.hypot(2, 0.3))
+    assert float(v["y"]) == 1
+    assert [e.item.name for e in r.errors] == ["z"]
+    (c,) = r.checks
+    assert c.ok and c.ratio == pytest.approx(120 / (147.674 / 1.1), rel=1e-6)
+    assert not r.ok                      # the line with an error makes the sheet fail
+    assert r.as_dict()["checks"][0]["ok"]
+
+
+def test_syntax_errors_name_the_line():
+    with pytest.raises(SheetError, match="line 2"):
+        Sheet.parse("a := 1\nb := (a +\n")
+    with pytest.raises(UnitError):
+        Sheet.parse("a := 1[parsec]")
+
+
+def test_pdf(tmp_path):
+    pytest.importorskip("reportlab")          # optional extra "report", not installed in CI
+    from osmf_sheets.render import write_pdf
+    r = evaluate(Sheet.parse(SHEET))
+    out = tmp_path / "t.pdf"
+    write_pdf(out, [(r, dict(object="Staaf 1", case="UGT"))], project="Test")
+    assert out.read_bytes()[:4] == b"%PDF"
+
+
+EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "sheets"
+# The example: two simply supported IPE 300 beams in S235 (6 and 8 m), g = 8 kN/m, q = 10 kN/m, solved with
+# osmf-solve. Targets: ArcelorMittal, Sales programme 2024, IPE 300 (A, A_v,z, W_pl,y), beam theory by hand
+# (M = qL^2/8, V = qL/2, w = 5qL^4/(384EI)) and NEN-EN 1993-1-1 (6.12), (6.13), (6.18).
+TABLE = dict(A=53.81e-4, A_v=25.68e-4, W_pl_y=628.4e-6)
+FY, E, G_K, Q_K, SPANS = 235e6, 2.1e11, 8e3, 10e3, (6.0, 8.0)
+
+
+def test_sheet_driven_by_a_solved_model():
+    from osmf_sheets.model import Model, design_checks, run_check
+    from osmf_validator import Validator
+    smf = EXAMPLE / "sheets-steel-beams.smf"
+    report = Validator().validate_paths([smf, EXAMPLE / "sheets-steel-beams_task1.smr"])
+    assert not [f for f in report.findings if f.severity in ("error", "warning")], report.findings
+    m = Model(smf)
+    uls, sls = design_checks(m)
+    ru, rs = run_check(m, uls), run_check(m, sls)
+    v = ru[0]["result"].values
+    assert v["A"].value == pytest.approx(TABLE["A"], rel=1e-3)
+    assert v["A_v"].value == pytest.approx(TABLE["A_v"], rel=1e-3)
+    assert v["W_pl_y"].value == pytest.approx(TABLE["W_pl_y"], rel=1e-3)
+    assert v["M_c_Rd"].value == pytest.approx(TABLE["W_pl_y"] * FY, rel=1e-3)
+    assert v["V_pl_Rd"].value == pytest.approx(TABLE["A_v"] * FY / math.sqrt(3), rel=1e-3)
+    qd, qk = 1.35 * G_K + 1.5 * Q_K, G_K + Q_K
+    h, b, tw, tf = 0.300, 0.150, 0.0071, 0.0107
+    EI = E * (b * h ** 3 - (b - tw) * (h - 2 * tf) ** 3) / 12      # I_y of the parametric section, as the solver
+    for row, srow, L in zip(ru, rs, SPANS):
+        r, s = row["result"], srow["result"]
+        M, V, w = qd * L ** 2 / 8, qd * L / 2, 5 * qk * L ** 4 / (384 * EI)
+        assert row["source"].label.startswith("UGT")
+        assert r.values["M_Ed"].value == pytest.approx(M, rel=1e-6)
+        assert r.values["V_Ed"].value == pytest.approx(V, rel=1e-6)
+        assert r.unity == pytest.approx(M / (TABLE["W_pl_y"] * FY), rel=2e-3)
+        assert r.ok == (M <= TABLE["W_pl_y"] * FY)
+        assert s.values["w_max"].value == pytest.approx(w, rel=1e-6)
+        assert s.unity == pytest.approx(w / (L / 250), rel=1e-6)
+
+
+def test_cli_writes_the_check_results(tmp_path):
+    pytest.importorskip("reportlab")
+    import shutil
+    from osmf_sheets.cli import main
+    for f in EXAMPLE.iterdir():
+        shutil.copy(f, tmp_path / f.name)
+    assert main(["check", str(tmp_path / "sheets-steel-beams.smf")]) == 1      # the 8 m beam fails
+    assert sorted(p.name for p in tmp_path.glob("*_check*")) == [
+        "sheets-steel-beams_check1.json", "sheets-steel-beams_check1.pdf",
+        "sheets-steel-beams_check2.json", "sheets-steel-beams_check2.pdf"]
