@@ -111,16 +111,17 @@ class Plate:
         self.holes = []
         uk, vk = set(map(float, u)) | set(map(float, ulines)), set(map(float, v)) | set(map(float, vlines))
         hc = []
-        for hu, hv, r in holes:
+        for cu, cv, r in holes:
             c = cell or max(1.6 * r, r + 2 * h)
-            hc.append((hu, hv, r, c))
-            uk |= {hu - c, hu + c}
-            vk |= {hv - c, hv + c}
+            hc.append((cu, cv, r, c))
+            uk |= {cu - c, cu + c}
+            vk |= {cv - c, cv + c}
         lo_u, hi_u, lo_v, hi_v = min(u), max(u), min(v), max(v)
         uk = sorted(x for x in uk if lo_u - 1e-9 <= x <= hi_u + 1e-9)
         vk = sorted(x for x in vk if lo_v - 1e-9 <= x <= hi_v + 1e-9)
-        self.gu, self.iu = self._subdivide(uk, h, hu)
-        self.gv, self.iv = self._subdivide(vk, h, hv)
+        grade_u, grade_v = hu, hv
+        self.gu, self.iu = self._subdivide(uk, h, grade_u)
+        self.gv, self.iv = self._subdivide(vk, h, grade_v)
         self.node, self.uv, self.elements = {}, {}, []
         inside = set()        # grid cells (a, b) covered by a hole cell
         cells = []

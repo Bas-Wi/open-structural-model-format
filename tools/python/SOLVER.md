@@ -113,7 +113,31 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
+| Spring element | `connector` | `{ type: "weld", f_w, throat, length, k, hardening, strain_limit }` or `{ type: "bolt", F_t_Rd, F_v_Rd, F_v_lim, k_t, k_v, c1, c2, F_b_Rd, B_p_Rd, F_s_Rd, F_p_C }`: an elastic-plastic weld or bolt between plates; see CBFEM joints |
+| Task (`solver`) | `limit` | `{ plastic_strain, connector, tolerance }`: a `nonlinear_static` Task stops where the largest plastic strain of the Shells and Solids reaches `plastic_strain` or a connector its utilisation `connector` (default 1.0; a weld counts its plastic strain against `strain_limit`), within `tolerance` (default 0.02); see CBFEM joints |
 | Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
+
+## CBFEM joints
+
+The component based finite element method (Wald et al., *Benchmark cases for advanced design of structural steel
+connections*, 2020) models a steel joint as plates of `quad4` Shells with von Mises plasticity (9 layers, hardening
+E/10000), welds and bolts as Spring elements with a `connector`, and contact between plates as compression-only
+springs. `osmf_solver/cbfem.py` builds such joints (plates with holes, I and box members, welds, bolts, contact) with
+the Builder; `benchmarks/idea_*.py` are the examples of the book.
+
+- A weld connector links a node of the welded plate to the plate it is welded to (rigidly offset to the weld root).
+  It is elastic-plastic with the directional method of EN 1993-1-8 4.5.3.2: yield when
+  `3 f_x² + 2 f_y² + 2 f_z² = (f_w a l)²` with `f_w = f_u / (beta_w gamma_M2)` with `x` along the weld, nearly perfect plasticity (`hardening`), plastic
+  strain = plastic slip / throat. The weld fails at 5 % plastic strain.
+- A bolt connector has a tension-only axial law (ISO 898 with `c1`, `c2`) and a bilinear shear law (2/3 of
+  `F_v_lim` elastic, then hardening to `F_v_lim` at three times that slip). Its utilisation is the largest of
+  F_t/F_t,Rd, F_v/F_v,Rd, F_v/F_b,Rd, F_t/B_p,Rd and the interaction F_v/F_v,Rd + F_t/(1.4 F_t,Rd) (EN 1993-1-8
+  Table 3.4); `F_s_Rd` makes it a slip-resistant bolt. Utilisation 100 % ends the calculation.
+- A `limit` on the Task stops the load path where the first plate reaches 5 % plastic strain, a weld 5 %, or a bolt
+  100 %, by shortening the last step until the criterion is met within 2 %. The design resistance is the load factor
+  at the stop times the applied load. The result `connector_check` gives utilisation, plastic strain and forces per connector.
+- Plastic flat shells of the same shape, thickness and material are evaluated in batches (`ShellBatch`); results are
+  the same as element by element.
 
 ## How influence and traffic are calculated
 
@@ -299,7 +323,7 @@ long time, add a last stage with an empty Case and a late `time`.
 
 `benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
 staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
-threaded bolt to plastic collapse) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+threaded bolt to plastic collapse), idea_welds, idea_bolts and idea_frames (CBFEM joints of the IDEA StatiCa verification book) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
 The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4, MITC9), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
 vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against

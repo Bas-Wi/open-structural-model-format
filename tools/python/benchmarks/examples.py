@@ -20,7 +20,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 
 from osmf_solver.package import read_package
 
-from . import bearings, bolts, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
+from . import bearings, bolts, idea_bases, idea_bolts, idea_frames, idea_welds, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
 from .common import WRITTEN
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
@@ -146,6 +146,36 @@ EXAMPLES = [
     (shells.solid_shell_hemisphere, "Solid-shell: dezelfde halve bol met één laag hex8-elementen",
      "Elke knoop van de schaal wordt twee knopen, op de binnen- en de buitenkant; daartussen één hex8 dik. Knopen 1-4 liggen op de ene kant, 5-8 op de andere. De volume-eigenschap kiest het element met osmf_solver.solid_formulation: solid_shell. Lasten en opleggingen staan op beide knopen van een vezel.",
      "Het gemiddelde van ux in de twee belaste knopen moet 0,0924 zijn; solid_stress op de knopen geeft de spanningen aan de binnen- en buitenkant."),
+    (idea_welds.lap_joint, 'Overlapverbinding met flankende en kopse hoeklassen (IDEA 4.1)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_welds.angle_joint, 'Hoekprofiel met lassen aan een knoopplaat (IDEA 4.2)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_welds.fin_plate, 'Gelaste lipplaat onder buiging (IDEA 4.3)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_welds.beam_to_column, 'Gelaste balk-kolomverbinding (IDEA 4.4)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_welds.plate_to_box, 'Plaat gelast op een kokerprofiel (IDEA 4.5)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_bolts.t_stub, 'T-stuk met bouten op trek (IDEA 5.1)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit. De bouten zijn veren met osmf_solver.connector type bolt: trek alleen op trek, afschuiving bilineair; de benutting volgt tabel 3.4 van EN 1993-1-8 (trek, afschuiving, interactie, stuik, doorpons). Platen die tegen elkaar drukken zijn verbonden met veren die alleen druk opnemen. De berekening stopt bij 100 % benutting van een bout, 5 % rek in een plaat of las (osmf_solver.limit).',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_bolts.splice, 'Overlapverbinding met bouten op afschuiving (IDEA 5.2)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit. De bouten zijn veren met osmf_solver.connector type bolt: trek alleen op trek, afschuiving bilineair; de benutting volgt tabel 3.4 van EN 1993-1-8 (trek, afschuiving, interactie, stuik, doorpons). Platen die tegen elkaar drukken zijn verbonden met veren die alleen druk opnemen. De berekening stopt bij 100 % benutting van een bout, 5 % rek in een plaat of las (osmf_solver.limit).',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_bolts.slip_resistant_splice, 'Voorgespannen glijvaste verbinding (IDEA 5.6)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit. De bouten zijn veren met osmf_solver.connector type bolt: trek alleen op trek, afschuiving bilineair; de benutting volgt tabel 3.4 van EN 1993-1-8 (trek, afschuiving, interactie, stuik, doorpons). Platen die tegen elkaar drukken zijn verbonden met veren die alleen druk opnemen. De berekening stopt bij 100 % benutting van een bout, 5 % rek in een plaat of las (osmf_solver.limit).',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_bolts.end_plate_splice, 'Kopplaatstuik van een balk (IDEA 5.5)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit. De bouten zijn veren met osmf_solver.connector type bolt: trek alleen op trek, afschuiving bilineair; de benutting volgt tabel 3.4 van EN 1993-1-8 (trek, afschuiving, interactie, stuik, doorpons). Platen die tegen elkaar drukken zijn verbonden met veren die alleen druk opnemen. De berekening stopt bij 100 % benutting van een bout, 5 % rek in een plaat of las (osmf_solver.limit).',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_frames.portal_eaves_welded, 'Gelaste portaalhoek (IDEA 9.1)',
+     'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
 ]
 
 
@@ -259,7 +289,8 @@ def build(folder, names=None):
         dst.mkdir()
         figs = {}
         try:
-            from . import figures
+            from . import figures, figures_cbfem
+            figures_cbfem.register()
             for f in [fn] + EXTRA.get(fn.__name__, []):
                 if f.__name__ in figures.FIGURES:
                     try:

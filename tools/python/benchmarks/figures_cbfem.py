@@ -190,7 +190,7 @@ def bolt_plot(k, folder, name, title, caption=""):
 def generic(fn, folder):
     """All figures of one benchmark function from idea_welds.KEEP (or idea_bolts)."""
     from .idea_welds import KEEP
-    ks = KEEP.get(fn.__name__, [])
+    ks = KEEP.pop(fn.__name__, [])
     out = []
     spec = getattr(fn, "figures", {})
     for i, k in enumerate(ks):
@@ -206,3 +206,12 @@ def generic(fn, folder):
         out.append(path_plot(ks, folder, "last-verplaatsing", "Belasting tegen verplaatsing van het belaste einde",
                              refs=spec.get("refs", ()), labels=[k.get("label", "") for k in ks] if len(ks) > 1 else None))
     return out
+
+
+def register():
+    """Adds the CBFEM examples to figures.FIGURES and lets their benchmarks keep their runs."""
+    from . import figures, idea_bases, idea_bolts, idea_frames, idea_welds
+    idea_welds.RECORD = True
+    for mod in (idea_welds, idea_bolts, idea_bases, idea_frames):
+        for fn in mod.BENCHMARKS:
+            figures.FIGURES[fn.__name__] = generic

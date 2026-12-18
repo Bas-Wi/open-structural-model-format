@@ -126,14 +126,12 @@ def slip_resistant_splice():
                    SRC + "5.6.4, IDEA StatiCa (another program, not a validation)", tol=0.04)]
 
 
-def end_plate_splice():
-    """5.5, benchmark (5.5.4): beam splice HEA300 with end plates 300 x 330 x 40 mm, four bolts M24 8.8 (e1 = 85,
-    p1 = 160, w1 = 75, w = 150 mm), S355, loaded by a shear force at 320 mm from the end plate (M / V of the book).
-    Half of the symmetric splice: the end plate on a rigid plane, the bolts to that plane with half their length.
-    AM M_Rd = 95 kNm with V = 297 kN; IDEA CBFEM 94 kNm and 294 kN, bolts in tension and shear."""
+def _end_plate_joint(name):
+    """Half of the HEA300 end plate splice of 5.5: the end plate on a rigid plane, the bolts to that plane with half
+    their length; returns the joint, the reference node at 320 mm from the plate and the bolt data."""
     tp, h = 0.040, 0.0125
     H, Bf, tw, tf, rr = section("HEA300")
-    J = Joint("idea-5-5-end-plate-splice", steel="S355")
+    J = Joint(name, steel="S355")
     data = bolt("M24", "8.8", plates=[tp, tp], f_u_plate=490e6)
     r = data["d0"] / 2
     hw = H - tf
@@ -147,24 +145,49 @@ def end_plate_splice():
     J.weld(bot, bot.nodes_on(u=0.0), ep, 0.0, butt=True, name="bottom flange")
     J.weld(web, web.nodes_on(u=0.0, lo=-hw / 2 + 1e-6, hi=hw / 2 - 1e-6), ep, 0.0, butt=True, name="web")
     B = J.B
-    h2 = h * h
-    prop = B.ground_spring_property(x={"behaviour": "compression_only", "k": 2.0e13 * h2})
+    prop = B.ground_spring_property(x={"behaviour": "compression_only", "k": 2.0e13 * h * h})
     for n in ep.uv:
         B.element("ground_spring1", [n], prop)
     for k in range(4):
         J.bolt([ep], [k], data, name=f"bolt {k + 1}", ground_dir=1.0, ground_k=2.0)
     ref = J.reference("load", [tp / 2 + L, 0, 0], sorted(set(top.nodes_on(u=L) + bot.nodes_on(u=L) + web.nodes_on(u=L))))
-    F = -1.3 * 297e3
-    run, V, cs = solve(J, ref, F, comp="fz", steps=20, keep="end_plate_splice")
+    return J, ref, data, L, H, tf
+
+
+def end_plate_splice():
+    """5.5, benchmark (5.5.4): beam splice HEA300 with end plates 300 x 330 x 40 mm, four bolts M24 8.8 (e1 = 85,
+    p1 = 160, w1 = 75, w = 150 mm), S355. IDEA CBFEM: M_Rd = 94 kNm with V = 294 kN, bolt failure in interaction of
+    shear and tension.
+
+    The analytical value of the book, 95 kNm, is the bending resistance with the bolts in tension only: the top row
+    at F_t,Rd, the bottom row in proportion to its distance from the centre of the compression flange,
+    M = 2 F_t,Rd (z1 + z2^2 / z1) with z1 = 218 mm, z2 = 58 mm. It is checked under a pure moment. Under the shear
+    force at 320 mm (M / V of the book) the four bolts share the shear; with the interaction of Table 3.4 for the
+    top row, F_v/F_v,Rd + F_t/(1.4 F_t,Rd) = 1 with F_v = M / (4 * 0.32) and F_t = M / (2 (z1 + z2^2/z1)), this
+    gives 75.3 kNm (derived here, same assumptions)."""
+    out = []
+    J, ref, data, L, H, tf = _end_plate_joint("idea-5-5-end-plate-splice-bending")
+    z1, z2 = 0.080 + (H - tf) / 2, (H - tf) / 2 - 0.080
+    arm = z1 + z2 * z2 / z1
+    Mam = 2 * data["F_t_Rd"] * arm
+    run, M0, cs = solve(J, ref, 1.3 * Mam, comp="my", steps=20, keep="end_plate_splice", label="zuiver moment")
+    ub = float(cs.quantities["connector_check"]["values"][:, 0].max())
+    out.append(result("5.5 HEA300 end plate splice, 4 M24 8.8, pure moment", "design resistance M_Rd", M0 / 1e3, 95.0, "kN.m",
+                      SRC + "Tab. 5.5.1, analytical model (bolts in tension, linear distribution)",
+                      f"closed form 2 F_t,Rd (z1 + z2^2/z1) = {Mam / 1e3:.1f} kNm; largest bolt utilisation {ub * 100:.0f} %", tol=0.10))
+    J, ref, data, L, H, tf = _end_plate_joint("idea-5-5-end-plate-splice")
+    Mi = 1.0 / (1.0 / (4 * L * data["F_v_Rd"]) + 1.0 / (2 * arm * 1.4 * data["F_t_Rd"]))
+    run, V, cs = solve(J, ref, -1.3 * Mi / L, comp="fz", steps=20, keep="end_plate_splice", label="dwarskracht op 320 mm")
     M = V * L
     gov = governing(cs)
-    cc = cs.quantities["connector_check"]
-    ub = float(cc["values"][:, 0].max())
+    ub = float(cs.quantities["connector_check"]["values"][:, 0].max())
     note = f"stopped by {'a bolt' if ub > 0.97 else gov[0]}; largest bolt utilisation {ub * 100:.0f} %, plate strain {gov[2] * 5:.2f} %"
-    return [result("5.5 HEA300 end plate splice, 4 M24 8.8", "design resistance M_Rd", M / 1e3, 95.0, "kN.m",
-                   SRC + "Tab. 5.5.1, analytical model", note, tol=0.10),
-            result("5.5 HEA300 end plate splice, 4 M24 8.8", "against IDEA StatiCa CBFEM", M / 1e3, 94.0, "kN.m",
-                   SRC + "5.5.4, IDEA StatiCa (another program, not a validation)", tol=0.10)]
+    out.append(result("5.5 HEA300 end plate splice, shear at 320 mm", "design resistance M_Rd with interaction", M / 1e3, Mi / 1e3, "kN.m",
+                      "derived here from EN 1993-1-8 Tab. 3.4 with the shear shared by the four bolts", note, tol=0.10))
+    out.append(result("5.5 HEA300 end plate splice, shear at 320 mm", "against IDEA StatiCa CBFEM", M / 1e3, 94.0, "kN.m",
+                      SRC + "5.5.4, IDEA StatiCa (another program, not a validation)",
+                      "IDEA reaches the tension-only value under this shear: its tension bolts evidently carry little shear; here all four share it", tol=0.10))
+    return out
 
 
 BENCHMARKS = [t_stub, splice, slip_resistant_splice, end_plate_splice]

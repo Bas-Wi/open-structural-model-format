@@ -25,19 +25,20 @@ TRA = FW / math.sqrt(2)                     # transverse, per unit throat area
 
 
 KEEP = {}                                   # name of the benchmark function -> what its figures need
+RECORD = False                              # True: solve() keeps the runs in KEEP (set by the example library)
 
 
-def solve(J, ref, F, comp="fx", steps=16, keep=None, **info):
+def solve(J, ref, F, comp="fx", steps=16, keep=None, limit=None, **info):
     """Loads the reference node with F (1.3 times the expected resistance) and returns the Run and the resistance."""
     B = J.B
     lc = B.loadcase("F")
     B.load("NodeLoad", lc, node=ref, values={comp: F})
     dof = {"fx": "ux", "fy": "uy", "fz": "uz", "mx": "rx", "my": "ry", "mz": "rz"}[comp]
-    J.task([B.case("to the limit", {lc: 1.0})], steps=steps, control=(ref, dof))
+    J.task([B.case("to the limit", {lc: 1.0})], steps=steps, control=(ref, dof), limit=limit)
     r = Run(B)
     c = r.case()
     R = abs(F) * c.attrs["load_factor"]
-    if keep:
+    if keep and RECORD:
         KEEP.setdefault(keep, []).append(dict(run=r, J=J, F=F, R=R, comp=comp, **info))
     return r, R, c
 
@@ -160,7 +161,7 @@ def fin_plate():
                    SRC + "4.3.5, IDEA StatiCa (another program, not a validation)", tol=0.05)]
 
 
-def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=0.010, hc=0.02, load_comp="fz", beam_fixed_end=False):
+def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=0.010, hc=0.02, load_comp="fz", beam_fixed_end=False, fix_top=None, beam_lines=(), column_lines=()):
     """An I beam (along x) welded to the flange of an I column (along z): beam flanges with double fillet welds af,
     web with aw (both None: butt welds). Column from z = -below to z = above (beam axis at z = 0), both ends fixed;
     stiffener (t, width from the web face) opposite the beam flanges. Returns the reference node at the beam end
@@ -175,11 +176,11 @@ def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=
     yl = [bb / 2 * k / ny for k in range(-ny, ny + 1)]
     xb = min(0.15, e)
     btop, bbot, bweb = J.i_member("beam", (hb, bb, twb, tfb, rb), [xf, 0, 0], [1, 0, 0], [0, 0, 1], e, h=h, web_lines=zl, flange_lines=yl,
-                                  axis_lines=[xb], h_axis=lambda x: h if x <= xb else 3 * h)
+                                  axis_lines=[xb, *[x for x in beam_lines if 0 < x < e]], h_axis=lambda x: h if x <= xb else 3 * h)
     Lc = below + above
     zj = (-hw / 2 - 0.1, hw / 2 + 0.1)
     ctop, cbot, cweb = J.i_member("column", (H, Bc, twc, tfc, rc), [0, 0, -below], [0, 0, 1], [1, 0, 0], Lc, h=hc,
-                                   axis_lines=[below + z for z in zl] + [below + z for z in zj if -below < z < above],
+                                   axis_lines=[below + z for z in zl] + [below + z for z in zj if -below < z < above] + list(column_lines),
                                    flange_lines=yl, h_axis=lambda z: hc if zj[0] <= z - below <= zj[1] else 2.5 * hc)
     hwc = H - tfc
     if stiffener:
@@ -207,7 +208,7 @@ def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=
         ends = (p.nodes_on(u=0.0) if below > 1e-9 else []) + p.nodes_on(u=Lc)
         for n in p.nodes_on(u=0.0):
             J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
-        if above > 0.3:
+        if (above > 0.3) if fix_top is None else fix_top:
             for n in p.nodes_on(u=Lc):
                 J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
     ref = J.reference("load", [xf + e, 0, 0], sorted(set(btop.nodes_on(u=e) + bbot.nodes_on(u=e) + bweb.nodes_on(u=e))))
