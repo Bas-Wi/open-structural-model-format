@@ -115,7 +115,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
 | Spring element or Spring Property (the element wins) | `connector` | `{ type: "weld", f_w, throat, length, k, hardening, strain_limit }` or `{ type: "bolt", F_t_Rd, F_v_Rd, F_v_lim, k_t, k_v, c1, c2, F_b_Rd, B_p_Rd, F_s_Rd, F_p_C }`: an elastic-plastic weld or bolt between plates; see CBFEM joints |
-| Task (`solver`) | `limit` | `{ plastic_strain, connector, tolerance }`: a `nonlinear_static` Task stops where the largest plastic strain of the Shells and Solids reaches `plastic_strain` or a connector its utilisation `connector` (default 1.0; a weld counts its plastic strain against `strain_limit`), within `tolerance` (default 0.02); see CBFEM joints |
+| Task (`solver`) | `limit` | `{ plastic_strain, connector, deformation, tolerance }`: a `nonlinear_static` Task stops where the largest plastic strain of the Shells and Solids reaches `plastic_strain`, a connector its utilisation `connector` (default 1.0; a weld counts its plastic strain against `strain_limit`), or the relative displacement of two nodes `deformation: { nodes: [a, b], dof, value }` reaches `value` (3 % of the chord width of a hollow section joint), within `tolerance` (default 0.02); the Case attribute `stopped_by` says which; see CBFEM joints |
 | Task (`solver`) | `line_search` | `true`: under load control, a Newton correction that does not lower the residual is shortened (halved up to five times); for spreading plasticity (the CBFEM joints set it) |
 | Material | `creep_shrinkage` | `{ f_cm (Pa), rh (%), h0 (m), cement (S, N, R), t_s (days) }` for creep and shrinkage |
 
@@ -138,6 +138,24 @@ the Builder; `benchmarks/idea_*.py` are the examples of the book.
 - A `limit` on the Task stops the load path where the first plate reaches 5 % plastic strain, a weld 5 %, or a bolt
   100 %, by shortening the last step until the criterion is met within 2 %. The design resistance is the load factor
   at the stop times the applied load. The result `connector_check` gives utilisation, plastic strain and forces per connector.
+- Mesh: the book's default (3.2.2), `cbfem.default_mesh`: 8 elements over the depth of a member, 16 over an end plate
+  or the largest wall of a hollow section, 10 to 50 mm. The 5 % strain is a strain at the scale of these elements:
+  where strain concentrates (a web under a transverse wall, the edge of a hole) a finer mesh reaches it at a lower
+  load (7.4: 364 kN with 10 mm elements, 420 kN with the default, FM 413 kN).
+- A bolt is joined to its plate by a rigid washer area (radius d_w / 2) by default. `contact_edge` (block shear,
+  bearing type): compression-only radial springs from the bolt axis to the edge of the hole, and the washer area
+  coupled in the bolt direction only; `washer: "distributing"`: the bolt end follows the mean normal displacement of
+  the washer area (a tree of two-node `equal` couplings), so that the area is not stiffened.
+- Local buckling (book 3.10, chapter 6): a materially nonlinear analysis gives M_ult,k, a `linear_buckling` Task of
+  the same model gives M_cr, and EN 1993-1-5 Annex B gives rho from lambda_p = sqrt(M_ult,k / M_cr) (alpha_p = 0.34,
+  lambda_p0 = 0.8); M_Rd = rho M_ult,k. This is post-processing in `benchmarks/idea_buckling.py`.
+- Column bases (chapter 8): the concrete is a bed of compression-only ground springs (E_c / 0.25 m per area) and the
+  concrete check of the book (3.9.2) is applied to the result: the compression force over the effective area (the
+  section widened by c, cut by the area in compression) against f_jd. With a constant axial force and a growing
+  moment the Task is a `sequence` of Cases.
+- The Newton iteration of these models stops at a residual of 1e-4 of the forces: the penalty springs of the rigid
+  plate junctions leave a floor of about 1e-5, below which a tighter tolerance only cuts the steps until the path
+  ends early.
 - Plastic flat shells of the same shape, thickness and material are evaluated in batches (`ShellBatch`); results are
   the same as element by element. The plates are `quad4` without incompatible modes (`incompatible_modes: false`) and
   the Task uses `line_search`. A symmetric tangent is factored with a minimum degree ordering in symmetric mode, two to
@@ -327,7 +345,7 @@ long time, add a last stage with an empty Case and a late `time`.
 
 `benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
 staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
-threaded bolt to plastic collapse), idea_welds, idea_bolts and idea_frames (CBFEM joints of the IDEA StatiCa verification book) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+threaded bolt to plastic collapse), idea_welds, idea_bolts, idea_buckling, idea_hollow, idea_bases and idea_frames (CBFEM joints of the IDEA StatiCa verification book) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
 The NAFEMS tests in the checks are LE1, LE2, LE3 (MITC4, MITC9), LE5, LE6 (shells), LE10 (solids), FV2, FV16, FV32, FV52 and forced
 vibration test 5 (dynamics), the Hertz cylinder of R0094 (contact) and NL7A/B (plastic collapse of a plate, against

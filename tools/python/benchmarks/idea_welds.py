@@ -28,13 +28,15 @@ KEEP = {}                                   # name of the benchmark function -> 
 RECORD = False                              # True: solve() keeps the runs in KEEP (set by the example library)
 
 
-def solve(J, ref, F, comp="fx", steps=16, keep=None, limit=None, **info):
-    """Loads the reference node with F (1.3 times the expected resistance) and returns the Run and the resistance."""
+def solve(J, ref, F, comp="fx", steps=16, keep=None, limit=None, also=None, target=None, **info):
+    """Loads the reference node with F (1.3 times the expected resistance) and returns the Run and the resistance.
+    also: other components in proportion to F ({"my": 2.0}: a moment 2 F with the force). target: displacement
+    control of the loaded DOF up to this value (F is then a reference load larger than the resistance)."""
     B = J.B
     lc = B.loadcase("F")
-    B.load("NodeLoad", lc, node=ref, values={comp: F})
+    B.load("NodeLoad", lc, node=ref, values={comp: F, **{k: v * F for k, v in (also or {}).items()}})
     dof = {"fx": "ux", "fy": "uy", "fz": "uz", "mx": "rx", "my": "ry", "mz": "rz"}[comp]
-    J.task([B.case("to the limit", {lc: 1.0})], steps=steps, control=(ref, dof), limit=limit)
+    J.task([B.case("to the limit", {lc: 1.0})], steps=steps, control=(ref, dof), limit=limit, target=target)
     r = Run(B)
     c = r.case()
     R = abs(F) * c.attrs["load_factor"]
@@ -164,7 +166,8 @@ def fin_plate():
 def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=0.010, hc=0.02, load_comp="fz", beam_fixed_end=False, fix_top=None, beam_lines=(), column_lines=()):
     """An I beam (along x) welded to the flange of an I column (along z): beam flanges with double fillet welds af,
     web with aw (both None: butt welds). Column from z = -below to z = above (beam axis at z = 0), both ends fixed;
-    stiffener (t, width from the web face) opposite the beam flanges. Returns the reference node at the beam end
+    stiffener (t, width from the web face) opposite the beam flanges, or a pair of them (top, bottom; None: none).
+    Returns the reference node at the beam end
     (x = column face + e) and the parts."""
     H, Bc, twc, tfc, rc = section(col) if isinstance(col, str) else col
     hb, bb, twb, tfb, rb = section(beam) if isinstance(beam, str) else beam
@@ -184,8 +187,11 @@ def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=
                                    flange_lines=yl, h_axis=lambda z: hc if zj[0] <= z - below <= zj[1] else 2.5 * hc)
     hwc = H - tfc
     if stiffener:
-        ts, wsf = stiffener
-        for zz in (hw / 2, -hw / 2):
+        pair = stiffener if isinstance(stiffener[0], (tuple, list)) or stiffener[0] is None else (stiffener, stiffener)
+        for zz, st_ in zip((hw / 2, -hw / 2), pair):
+            if st_ is None:
+                continue
+            ts, wsf = st_
             for sgn in (1, -1):
                 ws = min(Bc / 2, twc / 2 + wsf)
                 vl = sorted({abs(y) for y in ctop.gv if 0 <= sgn * y <= ws + 1e-9})

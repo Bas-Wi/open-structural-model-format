@@ -226,7 +226,7 @@ def _eig_largest(A, M, k):
         order = np.argsort(-w)
         return w[order], v[:, order]
     k_eff = min(max(2 * k, k + 4), n - 2)
-    lu = spla.splu(M)
+    lu = factor(M)
     op = spla.LinearOperator((n, n), matvec=lambda x: lu.solve(A @ x))
     w, v = spla.eigs(op, k=k_eff, which="LR")
     order = np.argsort(-w.real)

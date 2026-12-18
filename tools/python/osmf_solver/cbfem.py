@@ -44,6 +44,14 @@ def section(name):
     return tuple(v / 1000.0 for v in I_SECTIONS[name])
 
 
+def default_mesh(depth, n=8):
+    """Element size of the CBFEM default mesh of the book (3.2.2): n elements over the depth of the section (8 for
+    members, 16 for end plates and for the largest wall of a hollow section), at least 10 mm and at most 50 mm. The
+    5 % strain limit is a strain at the scale of these elements: a finer mesh reaches it at a lower load where the
+    strain concentrates (at a web root, the edge of a hole)."""
+    return max(0.010, min(0.050, depth / n))
+
+
 def hole_diameter(d):
     """Normal clearance hole, EN 1090-2 Table 11 (d in m)."""
     dm = round(d * 1000)
@@ -245,6 +253,7 @@ class Joint:
         self.B.uses_extension = True
         self.steel = steel
         self.plates = {}
+        self.washer = "rigid"         # bolt head and nut on the plate: "rigid" washer area or "distributing" (see bolt)
         self._props = {}
         self.welds, self.bolts, self.refs = [], [], {}
         self.hr = hardening_ratio
@@ -315,22 +324,49 @@ class Joint:
         self.welds.append(dict(name=name, elements=rows, throat=throat, n=n_welds, length=float(trib.sum()), butt=butt, steel=steel))
         return rows
 
-    def bolt(self, plates, holes, data, name="bolt", preload=None, slip=None, ground_dir=None, ground_k=None, shear_rd=None, bearing=None):
+    def bolt(self, plates, holes, data, name="bolt", preload=None, slip=None, ground_dir=None, ground_k=None, shear_rd=None, bearing=None,
+             contact_edge=False, washer=None):
         """A bolt through `plates` (in order from head to nut) at their holes (index in each plate's holes). The
         bolt is a chain of connector springs between nodes on the plate mid-surfaces on its axis; each node is
-        joined rigidly to the plate nodes within the washer radius."""
+        joined rigidly to the plate nodes within the washer radius. contact_edge: the shank bears on the edge of the
+        hole by compression-only radial springs, and the washer area carries the force along the bolt only (the normal
+        translation of the nodes in the washer radius), as in a bearing type connection (book 5.7.3); otherwise the
+        whole washer area is rigid."""
         B = self.B
         ends = []
+        axes = ("x", "y", "z")
         for p, hi in zip(plates, holes):
             ho = p.holes[hi]
             c = p.X(ho["u"], ho["v"])
             nid = B.node(*c)
             self.xyz[nid] = c
             rw = max(data["dw"] / 2, ho["r"] * 1.0001)
-            for lay in ho["layers"]:
-                for q in lay:
-                    if np.linalg.norm(self.xyz[q] - c) <= rw + 1e-9:
-                        B.coupling(nid, q, "rigid")
+            k = int(np.argmax(np.abs(p.n)))
+            normal_only = contact_edge and abs(p.n[k]) > 1 - 1e-9
+            edge = ho["edge"]
+            zone = [q for lay in ho["layers"] for q in lay if np.linalg.norm(self.xyz[q] - c) <= rw + 1e-9]
+            if (washer or self.washer) == "distributing" and abs(p.n[k]) > 1 - 1e-9:
+                # the head or nut presses on the washer area without stiffening it: the bolt end follows the mean
+                # normal displacement of the area (a tree of two-node interpolations), and the shank moves the
+                # edge of the hole in the plane of the plate
+                self._mean(nid, zone, axes[k])
+                inplane = tuple(a for i, a in enumerate(axes) if i != k)
+                for q in edge:
+                    B.coupling(nid, q, "rigid", inplane)
+            else:
+                for q in zone:
+                    B.coupling(nid, q, "rigid", (axes[k],) if normal_only else axes + ("xx", "yy", "zz"))
+            if normal_only:
+                # the shank bears on the edge of the hole: compression-only springs from the bolt axis to the edge
+                # nodes, along the radius (no tension, no friction), so that the hole can deform and the plate yield
+                # between the holes (book 5.7.3)
+                kb = 5.0 * E_STEEL * p.t
+                for q in edge:
+                    rad = self.xyz[q] - c
+                    rad /= np.linalg.norm(rad)
+                    tan = np.cross(p.n, rad)
+                    dofs = dict({d: {"behaviour": "free"} for d in ("y", "z", "xx", "yy", "zz")}, x={"behaviour": "compression_only", "k": kb})
+                    B.element("spring2", [nid, q], dofs=dofs, x_axis=list(rad), y_axis=list(tan))
             ends.append(nid)
         rows = []
         nseg = len(ends) - 1
@@ -370,6 +406,35 @@ class Joint:
         self.bolts.append(dict(name=name, elements=rows, data=data, ends=ends))
         return rows
 
+    def _mean(self, target, nodes, dof):
+        """target.dof = the mean of nodes.dof, as a tree of couplings with two source nodes each (the format allows
+        one or two): the force on the target is shared equally by the nodes."""
+        B = self.B
+        level = [(n, 1) for n in nodes]
+        while len(level) > 2:
+            nxt = []
+            for i in range(0, len(level) - 1, 2):
+                (a, na), (b, nb) = level[i], level[i + 1]
+                xa = (self.xyz[a] * na + self.xyz[b] * nb) / (na + nb)
+                m = B.node(*xa)
+                self.xyz[m] = xa
+                self._couple2(m, a, b, na / (na + nb), dof)
+                nxt.append((m, na + nb))
+            if len(level) % 2:
+                nxt.append(level[-1])
+            level = nxt
+        if len(level) == 2:
+            (a, na), (b, nb) = level
+            self._couple2(target, a, b, na / (na + nb), dof)
+        else:
+            self.B.coupling(level[0][0], target, "equal", (dof,))
+
+    def _couple2(self, target, a, b, wa, dof):
+        c = {"id": self.B._id("coupling"), "type": "AnalysisCoupling", "number": len(self.B.couplings) + 1,
+             "source_nodes": [{"node": a, "weight": wa}, {"node": b, "weight": 1.0 - wa}], "target_node": target,
+             "coupling": "equal", "dofs": {dof: "coupled"}}
+        self.B.couplings.append(c)
+
     def contact(self, A, Bp, friction=0.0, name="contact"):
         """Contact between the faces of two plates that lie against each other (penalty, small sliding)."""
         d = (self.xyz[next(iter(Bp.uv))] - A.O) @ A.n
@@ -387,13 +452,14 @@ class Joint:
         return r
 
     def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=(), h_axis=None,
-                 top_holes=(), cell=None):
+                 top_holes=(), cell=None, web_holes=()):
         """An I or H section as three plates on the mid-lines of flanges and web, from `origin` (centre of the end
         section) along `axis`, web in the plane of axis and `up`. Returns (top flange, bottom flange, web).
         web_lines: values of the height coordinate (from the centre) that must be grid lines of the web;
         flange_lines: values across the flange. Along the axis the grid lines are 0 and length. top_holes: bolt holes
         (u, v, r) in the top flange, with square cells of half size `cell` (their grid lines must be in axis_lines and
-        flange_lines, so that web and flange meet)."""
+        flange_lines, so that web and flange meet). web_holes: the same in the web (u along the axis, v the height
+        coordinate from the centre)."""
         hh, b, tw, tf, r = section(sec) if isinstance(sec, str) else sec
         ax = np.asarray(axis, float) / np.linalg.norm(axis)
         upv = np.asarray(up, float)
@@ -407,7 +473,8 @@ class Joint:
                          vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis, holes=list(top_holes), cell=cell)
         bot = self.plate(f"{name} bottom flange", o - upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
                          vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis)
-        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines, hu=h_axis)
+        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines, hu=h_axis,
+                         holes=list(web_holes), cell=cell)
         # web to flanges: a rigid connection along the root (rolled section)
         for f, vv in ((top, hw / 2), (bot, -hw / 2)):
             for n in web.nodes_on(v=vv):
@@ -417,10 +484,12 @@ class Joint:
                 self._merge(n, fn)
         return top, bot, web
 
-    def box_member(self, name, bb, hh, t, origin, axis, up, length, h=None, steel=None, axis_lines=(), face_lines=(), side_lines=(), h_axis=None):
+    def box_member(self, name, bb, hh, t, origin, axis, up, length, h=None, steel=None, axis_lines=(), face_lines=(), side_lines=(), h_axis=None,
+                   bottom_lines=()):
         """A rectangular hollow section (width bb across `up` x `side`, height hh along `up`, wall t) as four plates on
         the mid-lines of its walls, without corner radii. Returns (top, bottom, left, right); top and bottom are
-        normal to `up`. face_lines: values across the top and bottom faces; side_lines: across the side walls."""
+        normal to `up`. face_lines: values across the top face, bottom_lines across the bottom face; side_lines: across
+        the side walls."""
         ax = np.asarray(axis, float) / np.linalg.norm(axis)
         upv = np.asarray(up, float)
         upv = upv - (upv @ ax) * ax
@@ -430,7 +499,7 @@ class Joint:
         o = np.asarray(origin, float)
         H, W = (hh - t) / 2, (bb - t) / 2
         top = self.plate(f"{name} top", o + upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines, hu=h_axis)
-        bot = self.plate(f"{name} bottom", o - upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0], ulines=axis_lines, hu=h_axis)
+        bot = self.plate(f"{name} bottom", o - upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *bottom_lines], ulines=axis_lines, hu=h_axis)
         left = self.plate(f"{name} left", o - side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines, hu=h_axis)
         right = self.plate(f"{name} right", o + side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines, hu=h_axis)
         for wall in (left, right):
@@ -446,12 +515,19 @@ class Joint:
         """Joins two coincident nodes of different plates rigidly (a stiff spring in all six DOFs)."""
         self.B.element("spring2", [a, b], dofs={d: {"behaviour": "fixed"} for d in ("x", "y", "z", "xx", "yy", "zz")})
 
-    def task(self, cases, steps=20, limit=None, name="CBFEM", control=None, **kw):
+    def task(self, cases, steps=20, limit=None, name="CBFEM", control=None, sequence=False, target=None, **kw):
         """A nonlinear Task to the CBFEM limit (5 % plastic strain, connector utilisation 1). control: (node, dof)
-        whose displacement is stored with the load factor at every step (the path)."""
+        whose displacement is stored with the load factor at every step (the path); with `target` the path is
+        followed under displacement control of that DOF up to the target (the load is then a reference load)."""
         lim = {"plastic_strain": 0.05, "connector": 1.0, "tolerance": 0.02}
         lim.update(limit or {})
         if control:
             kw["path_following"] = {"method": "load", "node": control[0], "dof": control[1]}
+            if target is not None:
+                # displacement control to `target` at the control DOF (past a limit point of the load)
+                kw["path_following"].update(method="displacement", target=target)
+        solver = {"limit": lim, "line_search": True}
+        if sequence:
+            solver["sequence"] = True
         return self.B.task("nonlinear_static", cases, name=name, geometric=False, material=True, load_steps=steps,
-                           solver={"limit": lim, "line_search": True}, convergence={"criterion": "force", "tolerance": 1e-5}, **kw)
+                           solver=solver, convergence={"criterion": "force", "tolerance": 1e-4}, **kw)

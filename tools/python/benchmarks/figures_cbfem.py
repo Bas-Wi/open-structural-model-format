@@ -222,8 +222,8 @@ def generic(fn, folder):
 
 def register():
     """Adds the CBFEM examples to figures.FIGURES and lets their benchmarks keep their runs."""
-    from . import figures, idea_bases, idea_bolts, idea_frames, idea_welds
+    from . import figures, idea_bases, idea_bolts, idea_buckling, idea_frames, idea_hollow, idea_welds
     idea_welds.RECORD = True
-    for mod in (idea_welds, idea_bolts, idea_bases, idea_frames):
+    for mod in (idea_welds, idea_bolts, idea_buckling, idea_hollow, idea_bases, idea_frames):
         for fn in mod.BENCHMARKS:
             figures.FIGURES[fn.__name__] = generic

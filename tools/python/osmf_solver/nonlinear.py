@@ -264,8 +264,10 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     on_step  called as on_step(sol) after every converged step
     start    the solution of an earlier call: the path then runs from its loads and state to `factors`
              (a load history; lambda is the fraction of this part)
-    limit    {plastic_strain, connector, tolerance}: the path stops where the largest equivalent plastic strain of
-             the Shells and Solids or the largest utilisation of a connector (connector.py) reaches its limit; the
+    limit    {plastic_strain, connector, deformation, tolerance}: the path stops where the largest equivalent
+             plastic strain of the Shells and Solids, the largest utilisation of a connector (connector.py) or the
+             relative displacement of two DOFs ({value, dofs: [i, j]}, e.g. 3 % b0 of a hollow section chord face)
+             reaches its limit; the
              last step is shortened until the governing ratio lies within the tolerance below 1 (CBFEM)
     """
     method = (path or {}).get("method", "load")
@@ -501,6 +503,13 @@ def limit_ratio(model, sys, u, limit):
                 r = float(np.max(new["peeq"])) / ps
                 if r > best:
                     best, what = r, f"plastic strain {ps:g} in element {c.row['id']}"
+    dl = limit.get("deformation")
+    if dl:
+        dofs = dl["dofs"]
+        d = abs(u[dofs[0]] - (u[dofs[1]] if len(dofs) > 1 else 0.0))
+        r = d / dl["value"]
+        if r > best:
+            best, what = r, f"deformation {dl['value']:g}"
     cl = limit.get("connector", 1.0)
     if cl:
         for s in sys.springs:
