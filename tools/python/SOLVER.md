@@ -261,6 +261,6 @@ long time, add a last stage with an empty Case and a late `time`.
 ## Validation
 
 `benchmarks/` holds the checks, by group: frames, solids, contact, shells, nonlinear, cables, dynamics, concrete,
-staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling) and truss_bridge (a project with
-submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
+staged, traffic, submodel, rivets, surface, bearings (Hertz contact, rolling), bolts (a
+threaded bolt to plastic collapse) and truss_bridge (a project with submodels). Every check has a target with its source (closed form, NAFEMS, a paper, another program) and a
 tolerance. `python -m benchmarks.report` writes them into a PDF with the method, the sources and the deviations.
