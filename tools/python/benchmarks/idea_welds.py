@@ -160,51 +160,66 @@ def fin_plate():
                    SRC + "4.3.5, IDEA StatiCa (another program, not a validation)", tol=0.05)]
 
 
-def beam_to_column():
-    """4.4, benchmark IPE270 (4.4.5): IPE270 welded all round (a = 3 mm) to the flange of a HEB400 with stiffeners
-    10 x 140 mm opposite the beam flanges, loaded by a shear force at 200 mm from the column face. CM 239 kN
-    (book), IDEA CBFEM 244 kN."""
-    a, h = 0.003, 0.010
-    e = 0.200
-    H, Bc, twc, tfc, rc = section("HEB400")
-    hb, bb, twb, tfb, rb = section("IPE270")
-    J = Joint("idea-4-4-beam-to-column")
-    xf = H / 2                                          # column flange outer face (column along z)
+def welded_beam_column(J, beam, col, e, below, above, af, aw, stiffener=None, h=0.010, hc=0.02, load_comp="fz", beam_fixed_end=False):
+    """An I beam (along x) welded to the flange of an I column (along z): beam flanges with double fillet welds af,
+    web with aw (both None: butt welds). Column from z = -below to z = above (beam axis at z = 0), both ends fixed;
+    stiffener (t, width from the web face) opposite the beam flanges. Returns the reference node at the beam end
+    (x = column face + e) and the parts."""
+    H, Bc, twc, tfc, rc = section(col) if isinstance(col, str) else col
+    hb, bb, twb, tfb, rb = section(beam) if isinstance(beam, str) else beam
+    xf = H / 2
     hw = hb - tfb
-    # the beam along x from the column face; its web in the x-z plane
     nz = int(math.ceil(hw / h))
     zl = [-hw / 2 + hw * k / nz for k in range(nz + 1)]
     ny = int(math.ceil(bb / 2 / h))
     yl = [bb / 2 * k / ny for k in range(-ny, ny + 1)]
-    btop, bbot, bweb = J.i_member("beam", (hb, bb, twb, tfb, rb), [xf, 0, 0], [1, 0, 0], [0, 0, 1], e, h=h, web_lines=zl, flange_lines=yl)
-    Lc = 1.0
-    ctop, cbot, cweb = J.i_member("column", "HEB400", [0, 0, -Lc / 2], [0, 0, 1], [1, 0, 0], Lc, h=0.02,
-                                   axis_lines=[Lc / 2 + z for z in zl], flange_lines=yl)
-    # stiffeners in the column opposite the beam flanges: plates normal to z between the column flanges
+    xb = min(0.15, e)
+    btop, bbot, bweb = J.i_member("beam", (hb, bb, twb, tfb, rb), [xf, 0, 0], [1, 0, 0], [0, 0, 1], e, h=h, web_lines=zl, flange_lines=yl,
+                                  axis_lines=[xb], h_axis=lambda x: h if x <= xb else 3 * h)
+    Lc = below + above
+    zj = (-hw / 2 - 0.1, hw / 2 + 0.1)
+    ctop, cbot, cweb = J.i_member("column", (H, Bc, twc, tfc, rc), [0, 0, -below], [0, 0, 1], [1, 0, 0], Lc, h=hc,
+                                   axis_lines=[below + z for z in zl] + [below + z for z in zj if -below < z < above],
+                                   flange_lines=yl, h_axis=lambda z: hc if zj[0] <= z - below <= zj[1] else 2.5 * hc)
     hwc = H - tfc
-    for zz in (hw / 2, -hw / 2):
-        for sgn in (1, -1):
-            ws = Bc / 2 if Bc / 2 < twc / 2 + 0.140 else twc / 2 + 0.140
-            vl = sorted({abs(y) for y in ctop.gv if 0 <= sgn * y <= ws + 1e-9})
-            st = J.plate(f"stiffener z = {zz * 1e3:+.0f} side {sgn:+d}", [0, 0, zz], [1, 0, 0], [0, sgn, 0], [-hwc / 2, hwc / 2], [0.0, ws], 0.010, 0.02,
-                         ulines=list(cweb.gv), vlines=vl)
-            for n in st.nodes_on(v=0.0):
-                m = cweb.at(J.xyz[n])
-                if m is not None:
-                    J._merge(n, m)
-            for f, uu in ((ctop, hwc / 2), (cbot, -hwc / 2)):
-                for n in st.nodes_on(u=uu):
-                    m = f.at(J.xyz[n])
+    if stiffener:
+        ts, wsf = stiffener
+        for zz in (hw / 2, -hw / 2):
+            for sgn in (1, -1):
+                ws = min(Bc / 2, twc / 2 + wsf)
+                vl = sorted({abs(y) for y in ctop.gv if 0 <= sgn * y <= ws + 1e-9})
+                st = J.plate(f"stiffener z = {zz * 1e3:+.0f} side {sgn:+d}", [0, 0, zz], [1, 0, 0], [0, sgn, 0], [-hwc / 2, hwc / 2], [0.0, ws], ts, hc,
+                             ulines=list(cweb.gv), vlines=vl)
+                for n in st.nodes_on(v=0.0):
+                    m = cweb.at(J.xyz[n])
                     if m is not None:
                         J._merge(n, m)
-    # welds of the beam to the column flange: flanges (both faces, as a double fillet) and web (double)
-    J.weld(btop, btop.nodes_on(u=0.0), ctop, a, n_welds=2, name="top flange weld")
-    J.weld(bbot, bbot.nodes_on(u=0.0), ctop, a, n_welds=2, name="bottom flange weld")
-    J.weld(bweb, bweb.nodes_on(u=0.0, lo=-hw / 2 + h / 2, hi=hw / 2 - h / 2), ctop, a, n_welds=2, name="web weld")
+                for f, uu in ((ctop, hwc / 2), (cbot, -hwc / 2)):
+                    for n in st.nodes_on(u=uu):
+                        m = f.at(J.xyz[n])
+                        if m is not None:
+                            J._merge(n, m)
+    butt = af is None
+    J.weld(btop, btop.nodes_on(u=0.0), ctop, af or 0.0, n_welds=2, butt=butt, name="top flange weld")
+    J.weld(bbot, bbot.nodes_on(u=0.0), ctop, af or 0.0, n_welds=2, butt=butt, name="bottom flange weld")
+    J.weld(bweb, bweb.nodes_on(u=0.0, lo=-hw / 2 + h / 2, hi=hw / 2 - h / 2), ctop, aw or 0.0, n_welds=2, butt=aw is None, name="web weld")
     for p in (ctop, cbot, cweb):
-        for n in p.nodes_on(u=0.0) + p.nodes_on(u=Lc):
+        ends = (p.nodes_on(u=0.0) if below > 1e-9 else []) + p.nodes_on(u=Lc)
+        for n in p.nodes_on(u=0.0):
             J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
+        if above > 0.3:
+            for n in p.nodes_on(u=Lc):
+                J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
     ref = J.reference("load", [xf + e, 0, 0], sorted(set(btop.nodes_on(u=e) + bbot.nodes_on(u=e) + bweb.nodes_on(u=e))))
+    return ref, dict(btop=btop, bbot=bbot, bweb=bweb, ctop=ctop, cbot=cbot, cweb=cweb)
+
+
+def beam_to_column():
+    """4.4, benchmark IPE270 (4.4.5): IPE270 welded all round (a = 3 mm) to the flange of a HEB400 with stiffeners
+    10 x 140 mm opposite the beam flanges, loaded by a shear force at 200 mm from the column face. CM 239 kN
+    (book), IDEA CBFEM 244 kN."""
+    J = Joint("idea-4-4-beam-to-column")
+    ref, parts = welded_beam_column(J, "IPE270", "HEB400", 0.200, 0.5, 0.5, 0.003, 0.003, stiffener=(0.010, 0.140))
     cm = 239e3
     r, R, c = solve(J, ref, -1.3 * cm, comp="fz", steps=20, keep="beam_to_column")
     gov = governing(c)
@@ -225,10 +240,11 @@ def plate_to_box():
     J = Joint("idea-4-5-plate-to-box")
     ny = int(math.ceil(bp / h))
     yl = [-bp / 2 + bp * k / ny for k in range(ny + 1)]
-    Lc = 0.6
+    Lc = 0.5
     # column along z; top face normal to x
-    top, bot, left, right = J.box_member("column", bb, hh, t, [0, 0, -Lc / 2], [0, 0, 1], [1, 0, 0], Lc, h=0.01,
-                                         face_lines=yl, axis_lines=[Lc / 2 - 0.05, Lc / 2, Lc / 2 + 0.05])
+    top, bot, left, right = J.box_member("column", bb, hh, t, [0, 0, -Lc / 2], [0, 0, 1], [1, 0, 0], Lc, h=0.0125,
+                                         face_lines=yl, axis_lines=[Lc / 2 - 0.06, Lc / 2 - 0.02, Lc / 2, Lc / 2 + 0.02, Lc / 2 + 0.06],
+                                         h_axis=lambda z: 0.005 if abs(z - Lc / 2) < 0.021 else 0.0125 if abs(z - Lc / 2) < 0.061 else 0.03)
     xf = hh / 2                                       # outer face of the top wall
     pl = J.plate("plate", [xf, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0.15], [-bp / 2, bp / 2], tp, h, vlines=yl)
     J.weld(pl, pl.nodes_on(u=0.0), top, a, n_welds=2, name="double fillet weld")

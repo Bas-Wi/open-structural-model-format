@@ -95,10 +95,11 @@ def bolt(size, grade, plates=(), thread_in_shear=True, f_u_plate=None, e1=None, 
 class Plate:
     """A flat rectangle [u0, u1] x [v0, v1] at origin O with in-plane axes e1, e2, meshed with quad4.
 
-    ulines, vlines: values that must be grid lines (the bounds are added). holes: (u, v, r) circles; each gets a
+    ulines, vlines: values that must be grid lines (the bounds are added). hu, hv: element size as a function of the
+    position along u or v (default h), for a mesh that is fine near the joint and coarse away from it. holes: (u, v, r) circles; each gets a
     square cell of half size c around it (grid lines at u +- c, v +- c) meshed as an O-grid with `rings` rings."""
 
-    def __init__(self, joint, name, O, e1, e2, u, v, t, prop, h, ulines=(), vlines=(), holes=(), cell=None, rings=None):
+    def __init__(self, joint, name, O, e1, e2, u, v, t, prop, h, ulines=(), vlines=(), holes=(), cell=None, rings=None, hu=None, hv=None):
         self.J, self.name, self.t, self.prop = joint, name, t, prop
         self.O, self.e1, self.e2 = (np.asarray(a, float) for a in (O, e1, e2))
         self.e1 = self.e1 / np.linalg.norm(self.e1)
@@ -118,8 +119,8 @@ class Plate:
         lo_u, hi_u, lo_v, hi_v = min(u), max(u), min(v), max(v)
         uk = sorted(x for x in uk if lo_u - 1e-9 <= x <= hi_u + 1e-9)
         vk = sorted(x for x in vk if lo_v - 1e-9 <= x <= hi_v + 1e-9)
-        self.gu, self.iu = self._subdivide(uk, h)
-        self.gv, self.iv = self._subdivide(vk, h)
+        self.gu, self.iu = self._subdivide(uk, h, hu)
+        self.gv, self.iv = self._subdivide(vk, h, hv)
         self.node, self.uv, self.elements = {}, {}, []
         inside = set()        # grid cells (a, b) covered by a hole cell
         cells = []
@@ -163,10 +164,12 @@ class Plate:
             self.holes.append(dict(u=hu, v=hv, r=r, edge=layers[-1], layers=layers))
 
     @staticmethod
-    def _subdivide(keys, h):
+    def _subdivide(keys, h, hf=None):
+        """Grid lines through the keys, each interval divided in pieces of at most h (or hf(middle of the interval))."""
         g, idx = [keys[0]], [0]
         for a, b in zip(keys[:-1], keys[1:]):
-            n = max(1, int(math.ceil((b - a) / h - 1e-6)))
+            hh = hf(0.5 * (a + b)) if hf else h
+            n = max(1, int(math.ceil((b - a) / hh - 1e-6)))
             g += [a + (b - a) * k / n for k in range(1, n + 1)]
             idx.append(len(g) - 1)
         return np.array(g), idx
@@ -371,7 +374,7 @@ class Joint:
         self.refs[name] = r
         return r
 
-    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=()):
+    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=(), h_axis=None):
         """An I or H section as three plates on the mid-lines of flanges and web, from `origin` (centre of the end
         section) along `axis`, web in the plane of axis and `up`. Returns (top flange, bottom flange, web).
         web_lines: values of the height coordinate (from the centre) that must be grid lines of the web;
@@ -386,10 +389,10 @@ class Joint:
         h = h or min(max(hh / 8, 0.010), 0.050)
         o = np.asarray(origin, float)
         top = self.plate(f"{name} top flange", o + upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
-                         vlines=[0.0, *flange_lines], ulines=axis_lines)
+                         vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis)
         bot = self.plate(f"{name} bottom flange", o - upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
-                         vlines=[0.0, *flange_lines], ulines=axis_lines)
-        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines)
+                         vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis)
+        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines, hu=h_axis)
         # web to flanges: a rigid connection along the root (rolled section)
         for f, vv in ((top, hw / 2), (bot, -hw / 2)):
             for n in web.nodes_on(v=vv):
@@ -399,7 +402,7 @@ class Joint:
                 self._merge(n, fn)
         return top, bot, web
 
-    def box_member(self, name, bb, hh, t, origin, axis, up, length, h=None, steel=None, axis_lines=(), face_lines=(), side_lines=()):
+    def box_member(self, name, bb, hh, t, origin, axis, up, length, h=None, steel=None, axis_lines=(), face_lines=(), side_lines=(), h_axis=None):
         """A rectangular hollow section (width bb across `up` x `side`, height hh along `up`, wall t) as four plates on
         the mid-lines of its walls, without corner radii. Returns (top, bottom, left, right); top and bottom are
         normal to `up`. face_lines: values across the top and bottom faces; side_lines: across the side walls."""
@@ -411,10 +414,10 @@ class Joint:
         h = h or min(max(max(bb, hh) / 16, 0.005), 0.050)
         o = np.asarray(origin, float)
         H, W = (hh - t) / 2, (bb - t) / 2
-        top = self.plate(f"{name} top", o + upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines)
-        bot = self.plate(f"{name} bottom", o - upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines)
-        left = self.plate(f"{name} left", o - side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines)
-        right = self.plate(f"{name} right", o + side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines)
+        top = self.plate(f"{name} top", o + upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines, hu=h_axis)
+        bot = self.plate(f"{name} bottom", o - upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0], ulines=axis_lines, hu=h_axis)
+        left = self.plate(f"{name} left", o - side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines, hu=h_axis)
+        right = self.plate(f"{name} right", o + side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines, hu=h_axis)
         for wall in (left, right):
             for f, vv in ((top, H), (bot, -H)):
                 for n in wall.nodes_on(v=vv):
@@ -436,4 +439,4 @@ class Joint:
         if control:
             kw["path_following"] = {"method": "load", "node": control[0], "dof": control[1]}
         return self.B.task("nonlinear_static", cases, name=name, geometric=False, material=True, load_steps=steps,
-                           solver={"limit": lim}, convergence={"tolerance": 1e-5}, **kw)
+                           solver={"limit": lim}, convergence={"criterion": "force", "tolerance": 1e-5}, **kw)
