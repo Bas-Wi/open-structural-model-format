@@ -176,6 +176,15 @@ EXAMPLES = [
     (idea_frames.portal_eaves_welded, 'Gelaste portaalhoek (IDEA 9.1)',
      'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
      'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_bases.base_plate_compression, 'Voetplaat onder een kolom op druk (IDEA 8.1)',
+     'De voetplaat en de kolom zijn quad4-schalen met von Mises-plasticiteit; de lassen zijn veren met osmf_solver.connector type weld. Onder elke knoop van de voetplaat zit een grondveer die alleen druk opneemt (Winkler). De betoncontrole gebeurt na de berekening, zoals in het boek: de drukkracht over het effectieve oppervlak tegen f_jd.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen. spring_force geeft de kracht in elke veer, dus de betondruk maal het oppervlak van de veer.'),
+    (idea_frames.eaves_stiffness_welded, 'Stijfheid van een gelaste hoekverbinding (IDEA 10.1)',
+     'Twee pakketten met hetzelfde model: één tot de grens van 5 % rek, één tot 2/3 van de weerstand voor de stijfheid. De rotatie van de verbinding volgt uit de verplaatsingen van de flenzen van ligger en kolom op enige afstand van de verbinding, gecorrigeerd voor de buiging van de staven.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
+    (idea_frames.eaves_capacity_welded, 'Rotatiecapaciteit van een gelaste hoekverbinding (IDEA 11.1)',
+     'Hetzelfde soort model, maar osmf_solver.limit staat op 15 % plastische rek in de platen: zo ver laat het boek de platen vervormen om de rotatiecapaciteit te vinden. De lassen stoppen nog steeds bij 5 %.',
+     'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
 ]
 
 

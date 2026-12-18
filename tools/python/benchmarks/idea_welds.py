@@ -234,7 +234,8 @@ def beam_to_column():
 def plate_to_box():
     """4.5, benchmark K200/5 (4.5.5): a plate 190 x 5 mm welded across the face of a box section 200 x 200 x 5 mm with
     a double fillet weld a = 3 mm, pulled away from the face. CM: effective width b_eff = 2 t_w + 5 t_f = 35 mm
-    (EN 1993-1-8 4.10), N = 2 a b_eff f_u / (beta_w gamma_M2 sqrt 2) = 53 kN; IDEA CBFEM 50 kN."""
+    (EN 1993-1-8 4.10), welds N = 2 a b_eff f_u / (beta_w gamma_M2 sqrt 2) = 53 kN (the book), plate over the same
+    width b_eff t_p f_y = 41 kN (4.10 applies b_eff to the parent material too); IDEA CBFEM 50 kN."""
     a, tp, bp, h = 0.003, 0.005, 0.190, 0.005
     bb = hh = 0.200
     t = 0.005
@@ -254,15 +255,19 @@ def plate_to_box():
             J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
     ref = J.reference("load", [xf + 0.15, 0, 0], pl.nodes_on(u=0.15))
     beff = 2 * t + 5 * t
-    cm = 2 * a * beff * TRA
-    r, R, c = solve(J, ref, 1.6 * cm, steps=24, keep="plate_to_box")
+    cm_weld = 2 * a * beff * TRA
+    cm = beff * tp * 235e6                      # the plate over the same effective width (EN 1993-1-8 4.10)
+    r, R, c = solve(J, ref, 1.6 * cm_weld, steps=24, keep="plate_to_box")
     gov = governing(c)
-    note = f"stopped by {gov[0]} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
+    note = (f"stopped by {gov[0]} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %): the plate yields at its "
+            f"ends, over the side walls of the box, where the stiff support draws the load")
     return [result("4.5 Plate 190 x 5 on box 200 x 200 x 5", "design resistance N_Rd", R / 1e3, cm / 1e3, "kN",
-                   SRC + "Tab. 4.5.2, component method with effective width (EN 1993-1-8 4.10)", note +
-                   "; the effective width is a simplification: the comparison is not a strict validation", tol=0.15),
+                   "EN 1993-1-8 4.10: the plate over b_eff = 2 t_w + 5 t_f = 35 mm, b_eff t_p f_y (derived here)", note +
+                   f". The book's analytical model takes the welds over the same width only ({cm_weld / 1e3:.1f} kN); the "
+                   "effective width is a simplification, so the comparison is not a strict validation", tol=0.10),
             result("4.5 Plate 190 x 5 on box 200 x 200 x 5", "against IDEA StatiCa CBFEM", R / 1e3, 50.0, "kN",
-                   SRC + "4.5.5, IDEA StatiCa (another program, not a validation)", tol=0.15)]
+                   SRC + "4.5.5, IDEA StatiCa (another program, not a validation)",
+                   "IDEA's plates are meshed more coarsely, which spreads the strain at the plate ends", tol=0.15)]
 
 
 BENCHMARKS = [lap_joint, angle_joint, fin_plate, beam_to_column, plate_to_box]

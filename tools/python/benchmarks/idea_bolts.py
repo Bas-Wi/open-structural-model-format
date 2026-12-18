@@ -174,7 +174,9 @@ def end_plate_splice():
     ub = float(cs.quantities["connector_check"]["values"][:, 0].max())
     out.append(result("5.5 HEA300 end plate splice, 4 M24 8.8, pure moment", "design resistance M_Rd", M0 / 1e3, 95.0, "kN.m",
                       SRC + "Tab. 5.5.1, analytical model (bolts in tension, linear distribution)",
-                      f"closed form 2 F_t,Rd (z1 + z2^2/z1) = {Mam / 1e3:.1f} kNm; largest bolt utilisation {ub * 100:.0f} %", tol=0.10))
+                      f"closed form 2 F_t,Rd (z1 + z2^2/z1) = {Mam / 1e3:.1f} kNm; largest bolt utilisation {ub * 100:.0f} %. Not reproduced: "
+                      "the 40 mm plates stay nearly rigid and press at their bottom edge, 20 mm below the flange, so the lever arms "
+                      "are larger than with the centre of compression in the flange (EN 1993-1-8 6.2.7) and both rows take more tension", tol=0.10))
     J, ref, data, L, H, tf = _end_plate_joint("idea-5-5-end-plate-splice")
     Mi = 1.0 / (1.0 / (4 * L * data["F_v_Rd"]) + 1.0 / (2 * arm * 1.4 * data["F_t_Rd"]))
     run, V, cs = solve(J, ref, -1.3 * Mi / L, comp="fz", steps=20, keep="end_plate_splice", label="dwarskracht op 320 mm")
@@ -183,7 +185,7 @@ def end_plate_splice():
     ub = float(cs.quantities["connector_check"]["values"][:, 0].max())
     note = f"stopped by {'a bolt' if ub > 0.97 else gov[0]}; largest bolt utilisation {ub * 100:.0f} %, plate strain {gov[2] * 5:.2f} %"
     out.append(result("5.5 HEA300 end plate splice, shear at 320 mm", "design resistance M_Rd with interaction", M / 1e3, Mi / 1e3, "kN.m",
-                      "derived here from EN 1993-1-8 Tab. 3.4 with the shear shared by the four bolts", note, tol=0.10))
+                      "derived here from EN 1993-1-8 Tab. 3.4 with the shear shared by the four bolts and the lever arms of the book", note + "; the lever arms are those of the analytical model, which the pure moment case shows to be conservative for this model", tol=0.10))
     out.append(result("5.5 HEA300 end plate splice, shear at 320 mm", "against IDEA StatiCa CBFEM", M / 1e3, 94.0, "kN.m",
                       SRC + "5.5.4, IDEA StatiCa (another program, not a validation)",
                       "IDEA reaches the tension-only value under this shear: its tension bolts evidently carry little shear; here all four share it", tol=0.10))
