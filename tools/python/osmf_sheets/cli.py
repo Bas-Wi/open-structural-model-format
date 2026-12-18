@@ -70,8 +70,7 @@ def cmd_check(a):
 
 
 def cmd_attach(a):
-    from osmf_solver.package import read_package
-    from .package import add_design_check
+    from .package import add_design_check, read_package
     pkg = read_package(a.src)
     st = pkg.structural
     objects = []

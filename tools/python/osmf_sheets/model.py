@@ -19,9 +19,8 @@ from pathlib import Path
 import h5py
 import numpy as np
 
-from osmf_solver.package import read_package
-from osmf_solver.sections import section_properties
-
+from .package import read_package
+from .sections import section_properties
 from .sheet import Sheet, evaluate
 from .units import Quantity, parse_unit
 

@@ -1,16 +1,74 @@
-"""Add a Design Check with a sheet to an OSMF package: a List of the objects, the Design Check with the extension
-`osmf_sheets`, and the sheet itself as an extension file."""
+"""Read an OSMF package, and add a Design Check with a sheet to one: a List of the objects, the Design Check with
+the extension `osmf_sheets`, and the sheet itself as an extension file."""
 from __future__ import annotations
 
 import hashlib
 import json
 import uuid
 import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
+
+import numpy as np
 
 from . import __version__
 
 NS = "osmf_sheets"
+
+
+@dataclass
+class AnalysisModel:
+    id: str
+    node_index: dict        # node UUID -> row
+    xyz: np.ndarray
+    elements: list          # one dict per element row
+
+
+@dataclass
+class Package:
+    path: Path
+    manifest: dict
+    project: dict
+    structural: dict
+    analysis_models: dict
+    calculations: dict
+    by_id: dict = field(default_factory=dict)
+
+
+def _rows(table):
+    cols = list(table.keys())
+    return [{c: table[c][k] for c in cols if table[c][k] is not None} for k in range(len(table["id"]))]
+
+
+def read_package(path) -> Package:
+    """The JSON domains of a package: structural and calculations merged per collection, the Analysis Models with
+    their nodes and elements, and every object with an id in `by_id`. Extension files are not read."""
+    path = Path(path)
+    z = zipfile.ZipFile(path)
+    manifest = json.loads(z.read("manifest.json"))
+    project = json.loads(z.read("project.json"))
+    structural, calculations, ams = {}, {}, {}
+    for f in manifest["files"]:
+        dom = f["domain"]
+        if dom not in ("structural", "calculations", "analysis"):
+            continue                    # extension files need not be JSON
+        data = json.loads(z.read(f["path"]))
+        if dom == "analysis":
+            am, nodes = data["analysis_model"], data["analysis_nodes"]
+            ids = nodes["id"]
+            els = _rows(data["analysis_elements"]) if data.get("analysis_elements", {}).get("id") else []
+            ams[am["id"]] = AnalysisModel(am["id"], {u: i for i, u in enumerate(ids)},
+                                          np.array(nodes["position"], float).reshape(len(ids), 3), els)
+        else:
+            for k, v in data.items():
+                (structural if dom == "structural" else calculations).setdefault(k, []).extend(v)
+    pkg = Package(path, manifest, project, structural, ams, calculations)
+    for coll in (structural, calculations):
+        for v in coll.values():
+            for o in v:
+                if isinstance(o, dict) and "id" in o:
+                    pkg.by_id[o["id"]] = o
+    return pkg
 
 
 def _max_number(items):
