@@ -17,6 +17,43 @@ class Solution:
         self.load_factor = 1.0
 
 
+
+def factor(K):
+    """LU factors of a stiffness matrix. A symmetric matrix is factored in symmetric mode with a minimum degree
+    ordering of K + K^T and pivots on the diagonal: two to four times faster than the default (COLAMD, partial
+    pivoting) on shell models, with half the fill. Without pivoting a nearly singular tangent can break down, so a
+    solve that is not finite or whose residual is not small against the right-hand side is refined once and then
+    repeated with the default factors. (The penalty of fixed DOFs, 1e6 times the stiffness, keeps the residual of
+    any direct solve at about 1e-2 of the right-hand side; the check is meant for a breakdown, not for rounding.)"""
+    K = K.tocsc()
+    d = K - K.T
+    if d.nnz == 0 or abs(d).max() <= 1e-12 * abs(K).max():
+        try:
+            return _Checked(K, spla.splu(K, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options=dict(SymmetricMode=True)))
+        except RuntimeError:
+            pass
+    return spla.splu(K)
+
+
+class _Checked:
+    def __init__(self, K, lu):
+        self.K, self.lu, self.full = K, lu, None
+
+    def solve(self, b):
+        if self.full is not None:
+            return self.full.solve(b)
+        x = self.lu.solve(b)
+        nb = np.linalg.norm(b)
+        r = b - self.K @ x
+        if not np.all(np.isfinite(x)) or np.linalg.norm(r) > 0.5 * nb:
+            x = x + self.lu.solve(r)
+            r = b - self.K @ x
+            if not np.all(np.isfinite(x)) or np.linalg.norm(r) > 0.5 * nb:
+                self.full = spla.splu(self.K)
+                return self.full.solve(b)
+        return x
+
+
 def _reduce(sys, K):
     T = sys.T
     return (T.T @ K @ T).tocsc()
@@ -62,6 +99,12 @@ def spring_state(sys, u, factors):
         if s.ground_shift:
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6))
         d = s.deformation(u, shift)
+        if s.conn is not None:
+            fl, Kl = s.connector_state(d, kf)
+            np.add.at(f, s.dofs, s.Bm.T @ fl)
+            mats.append((s.dofs, s.Bm.T @ Kl @ s.Bm))
+            nonlin = 1
+            continue
         if s.mu is not None:
             fl, Kl = s.friction_state(d, kf)
             kt = np.diag(Kl).copy()
@@ -106,6 +149,8 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
     up = sys.prescribed_vector(factors)
     for s in sys.springs:
         s.slip = np.zeros(2)                 # friction: every static Case starts without slip
+        if s.conn is not None:
+            s.conn.reset()
     from . import contact
     contact.reset(sys)
     u = up.copy() if u0 is None else u0.copy()
@@ -181,7 +226,7 @@ def _eig_largest(A, M, k):
         order = np.argsort(-w)
         return w[order], v[:, order]
     k_eff = min(max(2 * k, k + 4), n - 2)
-    lu = spla.splu(M)
+    lu = factor(M)
     op = spla.LinearOperator((n, n), matvec=lambda x: lu.solve(A @ x))
     w, v = spla.eigs(op, k=k_eff, which="LR")
     order = np.argsort(-w.real)

@@ -472,3 +472,6 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
+| K19 | A Spring may have `connector`: an elastic-plastic weld (directional method) or a bolt (tension-only, bilinear shear, EN 1993-1-8 utilisation) between plates. See proposals/2026-12-cbfem.md. | Proposed |
+| R40 | `path_following` may have `limit`: the path stops where a plastic strain or a connector utilisation reaches its value, or a deformation (the difference of the displacements of two Nodes) its limit (CBFEM stop criterion); the Case says which criterion stopped it. | Proposed |
+| P32 | Result `connector_check`: utilisation, plastic strain and forces of connector Springs. | Proposed |

@@ -22,6 +22,17 @@ class CaseResult:
         self.path = None
 
 
+def _limit_dofs(limit, am):
+    """The CBFEM limit with its deformation limit given by node ids turned into DOF indices."""
+    if not limit or "deformation" not in limit:
+        return limit
+    d = dict(limit["deformation"])
+    k = ["ux", "uy", "uz", "rx", "ry", "rz"].index(d.get("dof", "uz"))
+    nodes = d["nodes"]
+    out = dict(limit)
+    out["deformation"] = dict(value=float(d["value"]), dofs=[6 * am.node_index[nodes[0]] + k] + ([6 * am.node_index[nodes[1]] + k] if len(nodes) > 1 else []))
+    return out
+
 def imperfection_offsets(pkg: Package, am, imp_ids, done, warn):
     off = np.zeros_like(am.xyz)
     g = pkg.gravity
@@ -172,7 +183,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for s in sys.springs:
             if s.ground:
                 shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
-                fl, _ = (s.friction_state if s.mu is not None else s.state)(s.deformation(u, shift), sys.k_fixed)
+                fl = s.force(s.deformation(u, shift), sys.k_fixed)
                 r[s.nodes[0]] -= s.Bm.T @ fl
                 has[s.nodes[0]] = True
         idx = np.flatnonzero(has)
@@ -239,8 +250,22 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for k, s in enumerate(own):
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
             d[k] = s.deformation(u, shift)
-            f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
+            if s.conn is not None:
+                f[k], _ = s.connector_state(d[k], sys.k_fixed, tangent=False)
+            else:
+                f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
         rows = [s.row["id"] for s in own]
+        con = [k for k, s in enumerate(own) if s.conn is not None]
+        if con:
+            # CBFEM welds and bolts: utilisation (1 = resistance or strain limit), plastic strain, axial and shear force
+            v = np.zeros((len(con), 4))
+            for r, k in enumerate(con):
+                c = own[k].conn
+                fc = f[k, :3]
+                v[r, :2] = c.check(fc)
+                v[r, 2], v[r, 3] = fc[0], float(np.hypot(fc[1], fc[2]))
+            q["connector_check"] = dict(rows=[rows[k] for k in con], values=v, coordinate_system="element_local", location_type="element_centroid",
+                                        components="utilisation plastic_strain fx fv", units="- - N N")
         q["spring_force"] = dict(rows=rows, values=f, coordinate_system="element_local", location_type="element_centroid",
                                  components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
         q["spring_deformation"] = dict(rows=rows, values=d, coordinate_system="element_local", location_type="element_centroid",
@@ -465,9 +490,12 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
                                                         control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
+                                                        limit=_limit_dofs(ext.get("limit"), am),
                                                         grow_iter=int(ext.get("step_growth_iterations", 6)),
                                                         line_search=ext.get("line_search", False),
                                                         min_step=ext.get("min_step_fraction"))
+                        if getattr(sol, "stopped", None):
+                            msgs.append(f"Case {case.get('name', cid)}: stopped at the limit ({sol.stopped}) at load factor {sol.load_factor:.4g}")
                         if sequence and sol.completion == "complete":
                             prev_sol = sol
                         if sol.path:
@@ -480,6 +508,8 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         cr.sys, cr.factors = sys, dict(factors)        # in memory, for a submodel driven by this Case
                     if kind == "nonlinear_static":
                         cr.attrs.update(completion=sol.completion, load_factor=float(sol.load_factor))
+                        if getattr(sol, "stopped", None):
+                            cr.attrs["stopped_by"] = str(sol.stopped)
                         if getattr(sol, "max_load_factor", None) is not None and stepped:
                             cr.attrs["max_load_factor"] = float(sol.max_load_factor)
                     elif any(s.nonlinear for s in sys.springs) or any(b.one_way for b in sys.beams):

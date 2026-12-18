@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
 import scipy.sparse as sp
@@ -276,6 +277,7 @@ class Beam:
 class SpringEl:
     """spring2 (two nodes) or ground_spring1 (one node)."""
     kind = "spring"
+    conn = None
 
     def __init__(self, sys, row, k):
         pkg, am = sys.pkg, sys.am
@@ -312,14 +314,19 @@ class SpringEl:
         self.ground_shift = {}     # loadcase -> imposed ground displacement (local)
         # Coulomb friction (extension osmf_solver.friction = {mu}): x is the normal, y and z slide when their
         # force exceeds mu times the compression in x
-        ext = ((row.get("extensions") or {}).get("osmf_solver") or {}) if "dofs" in row else \
-            ((pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {})
+        ext = {} if "dofs" in row else dict((pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {})
+        ext.update((row.get("extensions") or {}).get("osmf_solver") or {})      # the element's own keys win
         fr = ext.get("friction")
         self.mu = float(fr["mu"]) if fr else None
         self.slip = np.zeros(2)
         self.slip_trial = np.zeros(2)
         self.sliding = False
         if self.mu is not None:
+            self.nonlinear = True
+        self.conn = None
+        if ext.get("connector"):
+            from . import connector
+            self.conn = connector.make(ext["connector"])
             self.nonlinear = True
 
     def deformation(self, u, shift=None):
@@ -336,6 +343,22 @@ class SpringEl:
 
     def Ke(self, kt):
         return self.Bm.T @ (kt[:, None] * self.Bm)
+
+    def force(self, d, k_fixed):
+        """Local force at deformation d, whatever the law."""
+        if self.conn is not None:
+            return self.connector_state(d, k_fixed, tangent=False)[0]
+        return (self.friction_state if self.mu is not None else self.state)(d, k_fixed)[0]
+
+    def connector_state(self, d, k_fixed, tangent=True):
+        """CBFEM weld or bolt (connector.py) on the translations; the rotations keep their DOF Behaviours."""
+        f, kt = self.state(d, k_fixed)
+        fc, Kc = self.conn.state(d[:3], tangent)
+        f[:3] += fc
+        K = np.diag(kt)
+        if tangent:
+            K[:3, :3] += Kc
+        return f, K
 
     def friction_state(self, d, k_fixed):
         """Force and local tangent (6 x 6) with Coulomb friction between the normal x and the tangents y, z."""
@@ -679,7 +702,7 @@ class System:
             mats += [(c.dofs, c.Ke()) for c in self.continua]
             self._Klin = self.assemble(mats)
             d = self._Klin.diagonal()
-            self.k_fixed = 1e6 * (d.max() if d.size and d.max() > 0 else 1e9)
+            self.k_fixed = float(os.environ.get("OSMF_PENALTY", 1e6)) * (d.max() if d.size and d.max() > 0 else 1e9)
         return self._Klin
 
     def invalidate(self):
