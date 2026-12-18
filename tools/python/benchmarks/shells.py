@@ -55,9 +55,9 @@ def simply_supported_plate():
     E, nu, a, t, q = 2.1e11, 0.3, 4.0, 0.04, 1.0e4
     D = E * t ** 3 / (12 * (1 - nu ** 2))
     src = "Timoshenko & Woinowsky-Krieger, Theory of Plates and Shells, table 8"
-    for shp, n in (("quad4", 16), ("tri3", 24), ("quad8", 8), ("quad9", 8), ("tri6", 8)):
+    for shp, n in (("quad4", 16), ("tri3", 24), ("quad8", 8), ("quad9", 8), ("tri6", 8), ("mitc4", 16), ("mitc9", 8)):
         B = Builder(f"shell-ss-plate-{shp}")
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         N, m = _plate_mesh(B, prop, shp, n, a)
         for (i, j), nid in N.items():
             s = set()
@@ -92,9 +92,9 @@ def membrane_cantilever():
     E, nu, L, h, t, P = 2.1e11, 0.0, 8.0, 1.0, 0.1, 1.0e5
     I = t * h ** 3 / 12
     ref = P * L ** 3 / (3 * E * I) + P * L / (5 / 6 * E / 2 * t * h)
-    for shp, n in (("quad4", 8), ("quad8", 4), ("tri6", 4), ("tri3", 32)):
+    for shp, n in (("quad4", 8), ("quad8", 4), ("tri6", 4), ("tri3", 32), ("mitc4", 8), ("mitc9", 4)):
         B = Builder(f"shell-membrane-cantilever-{shp}", global_restraints={"y": "fixed", "xx": "fixed", "zz": "fixed"})
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         N, m = _plate_mesh(B, prop, shp, n, L, h, fmap=lambda x, y: (x, 0.0, y))
         for (i, j), nid in N.items():
             if i == 0:
@@ -147,30 +147,31 @@ def plate_buckling():
     """Simply supported square plate under uniaxial compression: N_cr = 4 pi^2 D / a^2."""
     E, nu, a, t = 2.1e11, 0.3, 2.0, 0.01
     D = E * t ** 3 / (12 * (1 - nu ** 2))
-    n = 16
-    B = Builder("shell-plate-buckling")
-    prop = B.shell_property(B.material(E, nu), t)
-    N, m = _plate_mesh(B, prop, "quad4", n, a)
-    for (i, j), nid in N.items():
-        s = set()
-        if i in (0, m) or j in (0, m):
-            s.add("z")
-        if i == 0:
-            s.add("x")
-        if j == 0:
-            s.add("y")
-        if s:
-            B.support(nid, sorted(s))
-    lc = B.loadcase("N")
-    for (i, j), nid in N.items():
-        if i == m:
-            w = (0.5 if j in (0, m) else 1.0) * a / n
-            B.load("NodeLoad", lc, node=nid, coordinate_system="global", values={"fx": -1.0e3 * w})
-    B.task("linear_buckling", [B.case("N", {lc: 1.0})], modes=1)
-    r = Run(B)
-    lam = r.case().subs[0][0]["load_factor"]
-    return [result("Plate buckling quad4 16x16", "critical load factor", lam, 4 * math.pi ** 2 * D / a ** 2 / 1.0e3, "-", "Timoshenko & Gere: k = 4", tol=0.02)]
-
+    out = []
+    for shp, n in (("quad4", 16), ("mitc4", 16), ("mitc9", 8)):
+        B = Builder("shell-plate-buckling" + ("" if shp == "quad4" else f"-{shp}"))
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
+        N, m = _plate_mesh(B, prop, shp, n, a)
+        lc = B.loadcase("N")
+        w = _edge_weights(m, REAL.get(shp, shp) == "quad9")
+        for (i, j), nid in N.items():
+            s = set()
+            if i in (0, m) or j in (0, m):
+                s.add("z")
+            if i == 0:
+                s.add("x")
+            if j == 0:
+                s.add("y")
+            if s:
+                B.support(nid, sorted(s))
+            if i == m:
+                B.load("NodeLoad", lc, node=nid, coordinate_system="global", values={"fx": -1.0e3 * a * w[j]})
+        B.task("linear_buckling", [B.case("N", {lc: 1.0})], modes=1)
+        r = Run(B)
+        lam = r.case().subs[0][0]["load_factor"]
+        out.append(result(f"Plate buckling {shp} {n}x{n}", "critical load factor", lam, 4 * math.pi ** 2 * D / a ** 2 / 1.0e3, "-",
+                          "Timoshenko & Gere: k = 4", tol=0.02))
+    return out
 
 # ---------------------------------------------------------------- NAFEMS linear elastic tests (LE1, LE2, LE3, LE5, LE6)
 
@@ -239,9 +240,9 @@ def nafems_le1():
     def ell(s, th):
         a, b = 2.0 + 1.25 * s, 1.0 + 1.75 * s
         return a * math.cos(th), b * math.sin(th)
-    for shp, ni, nj in (("quad4", 16, 24), ("quad4", 32, 48), ("quad8", 16, 24)):
+    for shp, ni, nj in (("quad4", 16, 24), ("quad4", 32, 48), ("quad8", 16, 24), ("mitc4", 32, 48), ("mitc9", 16, 24)):
         B = Builder(f"nafems-le1-{shp}-{ni}x{nj}", global_restraints={"z": "fixed", "xx": "fixed", "yy": "fixed"})
-        prop = B.shell_property(B.material(E, nu), t)
+        prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         # s: from the inner ellipse (0) to the outer (1), with the cells graded towards D; t: angle 0 .. 90 degrees
         fmap = lambda s, a: (*ell(s ** 1.5, a * math.pi / 2), 0.0)
         N, mi, mj = _param_mesh(B, prop, shp, ni, nj, fmap)
@@ -445,7 +446,7 @@ def nafems_le6():
     out = []
     E, nu, t, q = 2.1e11, 0.3, 0.01, 700.0
     c, s30 = math.cos(math.radians(30)), math.sin(math.radians(30))
-    for shp, n in (("quad4", 32), ("quad4", 64), ("quad8", 32), ("mitc4", 32)):
+    for shp, n in (("quad4", 32), ("quad4", 64), ("quad8", 32), ("mitc4", 32), ("mitc9", 16)):
         B = Builder(f"nafems-le6-{shp}-{n}")
         prop = B.shell_property(B.material(E, nu), t, **_form(shp))
         N, mi, mj = _param_mesh(B, prop, shp, n, n, lambda a, b: (a + b * c, b * s30, 0.0))

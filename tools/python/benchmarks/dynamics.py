@@ -12,6 +12,7 @@ from osmf_solver.package import read_package
 
 from .common import Grid, Run, result
 from .nonlinear import shell_grid
+from .shells import _form
 
 NAFEMS_FV = "NAFEMS, Selected Benchmarks for Natural Frequency Analysis (1987)"
 NAFEMS_FRV = "NAFEMS, Selected Benchmarks for Forced Vibration (1989), test 5"
@@ -64,9 +65,9 @@ def plate_frequencies():
     a, t, E, nu, rho = 2.0, 0.02, 2.1e11, 0.3, 7850.0
     D = E * t ** 3 / (12 * (1 - nu * nu))
     out = []
-    for kind, n in (("quad4", 16), ("quad8", 8), ("tri3", 16)):
+    for kind, n in (("quad4", 16), ("quad8", 8), ("tri3", 16), ("mitc4", 16), ("mitc9", 8)):
         B = Builder(f"dyn-plate-{kind}", global_restraints={"x": "fixed", "y": "fixed", "zz": "fixed"})
-        prop = B.shell_property(B.material(E, nu, density=rho), t)
+        prop = B.shell_property(B.material(E, nu, density=rho), t, **_form(kind))
         N, f = shell_grid(B, prop, kind, n, n, lambda s, v: (a * s, a * v, 0.0))
         for (i, j), nd in N.items():
             if i in (0, n * f) or j in (0, n * f):
@@ -267,9 +268,9 @@ def nafems_fv16():
     E, nu, rho, a, t = 2.0e11, 0.3, 8000.0, 10.0, 0.05
     targets = [0.421, 1.029, 2.582, 3.306, 3.753, 6.555]
     out = []
-    for kind, n in (("quad4", 16), ("quad8", 8)):
+    for kind, n in (("quad4", 16), ("quad8", 8), ("mitc4", 16), ("mitc9", 8)):
         B = Builder(f"nafems-fv16-{kind}-{n}", global_restraints={"x": "fixed", "y": "fixed", "zz": "fixed"})
-        prop = B.shell_property(B.material(E, nu, density=rho), t)
+        prop = B.shell_property(B.material(E, nu, density=rho), t, **_form(kind))
         N, f = shell_grid(B, prop, kind, n, n, lambda s, v: (a * s, a * v, 0.0))
         for (i, j), nd in N.items():
             if i == 0:

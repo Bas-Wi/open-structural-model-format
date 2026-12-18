@@ -16,6 +16,7 @@ MATTIASSON = "Mattiasson (1981), elliptic integral solution of the elastica"
 
 def shell_grid(B, prop, shape, nx, ny, fmap):
     """nx x ny cells on the unit square, mapped by fmap(s, t) -> (x, y, z). Returns {(i, j): node} and the step."""
+    shape = {"mitc4": "quad4", "mitc9": "quad9"}.get(shape, shape)   # the formulation is set on the Shell Property
     f = 2 if shape in ("quad8", "quad9", "tri6") else 1
     N = {}
 
@@ -168,14 +169,15 @@ def hinged_roof(formulation="flat"):
     """Hinged cylindrical roof with a central point load: snap-through followed with arc length. With
     formulation "mitc4" the curved MITC4 element (osmf_solver.mitc) is used."""
     R, L, th, E, nu, t, Pmax = 2540.0, 254.0, 0.1, 3102.75, 0.3, 12.7, 3000.0
-    n = 8
+    n = 4 if formulation == "mitc9" else 8
     B = Builder("nl-hinged-roof" + ("" if formulation == "flat" else f"-{formulation}"))
     ext = {} if formulation == "flat" else {"extensions": {"osmf_solver": {"shell_formulation": formulation}}}
     prop = B.shell_property(B.material(E, nu), t, **ext)
-    N, f = shell_grid(B, prop, "quad4", n, n, lambda s, v: (R * math.sin(th * s), L * v, R * math.cos(th * s) - R))
+    shape = "quad9" if formulation == "mitc9" else "quad4"
+    N, f = shell_grid(B, prop, shape, n, n, lambda s, v: (R * math.sin(th * s), L * v, R * math.cos(th * s) - R))
     for (i, j), nd in N.items():
         d = set()
-        if i == n:
+        if i == n * f:
             d |= {"x", "y", "z"}
         if i == 0:
             d |= {"x", "yy", "zz"}
@@ -465,6 +467,11 @@ def plastic_frames():
     return out
 
 
+def hinged_roof_mitc9():
+    """The hinged roof with the curved MITC9 element."""
+    return hinged_roof("mitc9")
+
+
 def nafems_nl7():
     """NAFEMS NL7A and NL7B (Selected Benchmarks for Material Non-linearity, vol. 2, 1993): a square plate,
     L = 40, t = 0.4, E = 30000, nu = 0.3, von Mises with f_y = 30, perfectly plastic, under a uniform pressure;
@@ -509,4 +516,4 @@ def nafems_nl7():
     return out
 
 
-BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, hinged_roof_mitc4, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames, nafems_nl7]
+BENCHMARKS = [elastica, rollup, truss_snap, hinged_roof, hinged_roof_mitc4, hinged_roof_mitc9, plastic_bar, plastic_cylinder, plastic_beam, plastic_shell, plastic_frames, nafems_nl7]

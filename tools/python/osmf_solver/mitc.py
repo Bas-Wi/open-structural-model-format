@@ -3,7 +3,7 @@
 A continuum based (degenerated) shell: the geometry follows the nodes and a director at every node, so a warped
 or doubly curved surface is not flattened as in the flat `quad4` of shells.py. The transverse shear strains are
 interpolated from the tying points A..D (mixed interpolation of tensorial components), the in-plane strains are
-displacement based. Plane stress in local Cartesian axes at every integration point, 5/6 on transverse shear,
+displacement based, with the four incompatible membrane modes of the flat quad4 added in MITC4. Plane stress in local Cartesian axes at every integration point, 5/6 on transverse shear,
 2 x 2 points in the surface and 2 through the thickness.
 
 Each node has the three translations and the three global rotations; the rotation about the director does not
@@ -88,7 +88,7 @@ class MITC4(Shell):
     def __init__(self, sys, row, k):
         super().__init__(sys, row, k)
         self.V = _directors(sys, self.sh, self.nodes, self.X)
-        self.enh = None                     # no incompatible modes: the resultants come from MITC4.resultants
+        self.enh = None                     # the flat element's own enhancement is not used (see _mitc_integrate)
         mat = self.mat
         E, nu = mat["elastic_modulus"], mat["poisson_ratio"]
         G = mat.get("shear_modulus") or E / (2 * (1 + nu))
@@ -161,13 +161,25 @@ class MITC4(Shell):
         K = np.zeros((nd, nd))
         ty = {t: self._tying(t) for t in (-GP, GP)}
         self.mpts = []
-        for (r, s), w in zip(self.sh.gp, self.sh.gw):    # the order of the flat element (its Kg pairs them with self.gp)
+        # MITC4: the four incompatible membrane modes of the flat quad4 (Taylor et al. 1976), condensed per element,
+        # so that in-plane bending does not lock (as SHELL181 with incompatible modes)
+        inc = self.nn == 4 and any(g.get("Gm") is not None for g in self.gp)
+        Kaa, Kau = np.zeros((4, 4)), np.zeros((4, nd))
+        for k, ((r, s), w) in enumerate(zip(self.sh.gp, self.sh.gw)):    # the order of the flat element (self.gp)
             layers = []
+            Gm = self.gp[k]["Gm"] if inc else None
             for t in (-GP, GP):
                 B, dj = self._B(r, s, t, ty[t])
                 K += w * dj * (B[:3].T @ self.Cm @ B[:3] + B[3:].T @ self.Cs @ B[3:])
-                layers.append((t, B))
-            self.mpts.append(layers)
+                if inc:
+                    Kaa += w * dj * Gm.T @ self.Cm @ Gm
+                    Kau += w * dj * Gm.T @ self.Cm @ B[:3]
+                layers.append((t, B, w * dj))
+            self.mpts.append((Gm, layers))
+        self.inc = None
+        if inc:
+            self.inc = (np.linalg.inv(Kaa), Kau)
+            K = K - Kau.T @ self.inc[0] @ Kau
         # drilling: the rotation about the director, as in the flat element
         kd = self.drill * self.area / self.nn
         for k in range(self.nn):
@@ -189,10 +201,20 @@ class MITC4(Shell):
         e0, k0 = self._eps0(factors)
         vals = []
         half = 0.5 * self.t
-        for layers in self.mpts:
+        alpha = None
+        if self.inc is not None:
+            fa = np.zeros(4)
+            if np.any(e0) or np.any(k0):
+                for Gm, layers in self.mpts:
+                    for t, B, dV in layers:
+                        fa += dV * Gm.T @ self.Cm @ (e0 + t * half * k0)
+            alpha = self.inc[0] @ (fa - self.inc[1] @ ug)
+        for Gm, layers in self.mpts:
             nm, mm, q = np.zeros(3), np.zeros(3), np.zeros(2)
-            for t, B in layers:
+            for t, B, _ in layers:
                 eps = B @ ug
+                if alpha is not None:
+                    eps[:3] += Gm @ alpha
                 z = t * half
                 sig = self.Cm @ (eps[:3] - e0 - z * k0)
                 nm += sig * half                 # 2-point Gauss through the thickness, weights 1, dz = t/2 dt
