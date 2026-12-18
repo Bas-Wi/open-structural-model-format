@@ -104,7 +104,7 @@ DETAIL = {
             "en hier zijn ze 150 en 60 mm hoog."],
          ["lijntaats-hertz", "lijntaats-vonmises"]),
         ("Kleven, schuiven en de aanslag", [
-            "Bij H = 0,1 V is H kleiner dan μV: het contact blijft kleven, de wrijving neemt heel H op en het bovendeel beweegt alleen elastisch. "
+            "Bij H = 0,1 V is H kleiner dan μV: het contact blijft kleven, de wrijving neemt heel H op en het bovendeel beweegt alleen elastisch. Toch slipt de rand van het contact: daar is de druk laag en de wrijvingsgrens snel bereikt. Cattaneo (1938) gaf de breedte van de zone die kleeft: c = b·√(1 − H/μV) = 0,71 b. De rekenkern geeft 0,68 b; de knopen liggen 0,8 mm uit elkaar, dus de rand van de zone is op een halve knoopafstand bekend. "
             "Bij H = 0,3 V is de wrijving op zijn grens μV = 0,2 V. Het bovendeel schuift tot de speling van 1 mm dicht is en de aanslag neemt "
             "de rest op: 0,1 V. Als H weer weg is, blijft het bovendeel staan waar het was: de wrijving houdt het vast. Dat is het gedrag dat een "
             "belastingsgeschiedenis nodig heeft; met een berekening per geval zou het bovendeel terugveren."],
@@ -168,8 +168,14 @@ DETAIL = {
             "H = 0,1 V is kleiner dan μV = 0,2 V, dus de taats schuift niet. Toch slipt een deel van het contact. Cattaneo (1938) en Mindlin "
             "(1949) lieten zien dat een rond contact onder een dwarskracht in het midden kleeft en aan de rand slipt: de druk is daar laag, dus "
             "de wrijvingsgrens is daar snel bereikt. Het kleefgebied is een cirkel met straal c = a·(1 − H/μV)^(1/3) = 0,79 a. De figuur laat "
-            "per contactknoop zien hoe dicht de wrijving bij de grens μ·N zit. Het net van 3 mm is grof voor deze zone; de vergelijking van c/a "
-            "is daarom geen strikte validatie."],
+            "per contactknoop zien hoe dicht de wrijving bij de grens μ·N zit. Volgens Mindlin kleeft het contact langs H van −19 tot +19 mm. In de "
+            "rekenkern kleeft het van −12 tot +21 mm: de zone is naar de voorkant opgeschoven. Daardoor is c/a = 0,68 in plaats van 0,79, en valt deze "
+            "vergelijking buiten de tolerantie van een halve knoopafstand. De druk blijft daarbij symmetrisch.",
+            "De oorzaak zit in de aannames van Mindlin: zijn oplossing geldt voor twee vlakke, oneindig grote lichamen, waar schuiven en indrukken "
+            "elkaar niet beïnvloeden. Hier ligt een bolle bol in een holle kom met een contactvlak dat niet klein is ten opzichte van de stralen "
+            "(a/R1 = 0,12). Bij de lijntaats, waar het contact heel klein is ten opzichte van de straal (a/R = 0,01), komt dezelfde rekenkern "
+            "binnen 3 % uit op Cattaneo. Een eerste versie van dit model hield de bovenkant van de bol tegen draaien; dan krijgt het contact ook een "
+            "moment (de bol werkt als een kolom die boven en onder vastzit) en verschuift de druk. In dit model mag de bovenkant draaien."],
          ["punttaats-slip"]),
         ("Wat dit voorbeeld niet laat zien", [
             "Een echte punttaats heeft vaak een glijlaag (PTFE of een kunststof) tussen bol en kom, met een andere wrijving en een eigen "
@@ -202,7 +208,7 @@ DETAIL = {
             "ook voorbij de grootste kracht doorgaat."]),
         ("Bezwijken", [
             "Breuk zelf (insnoering, scheurgroei) zit niet in de rekenkern. Het bezwijken is daarom gerekend als plastische instorting: beide "
-            "materialen zijn elastisch en ideaal plastisch, met de treksterkte als vloeigrens (bout R_m = 1040 MPa volgens ISO 898-1, plaat "
+            "materialen zijn elastisch en (bijna) ideaal plastisch, met de treksterkte als vloeigrens en een heel kleine versteviging van E/1000 die het rekenen stabiel houdt (die telt ongeveer 1 % op bij de grootste kracht) (bout R_m = 1040 MPa volgens ISO 898-1, plaat "
             "f_u = 470 MPa volgens EN 10025-2). De kracht waarbij de bout niet meer sterker wordt, is de bezwijkkracht. Zo zijn ook de "
             "handformules opgezet: de treksterkte van een bout is R_m op de spanningsdoorsnede A_s, en de draad scheurt uit als de afschuifspanning "
             "op de afschuifdoorsnede van de draad 0,6 R_m bereikt.",

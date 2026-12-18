@@ -141,8 +141,9 @@ def tapped_hole(steps=None, mu=0.1, n_core=9, n_tooth=6, n_plate_in=6, n_plate_o
     s = play()                                    # the bolt sits with its loaded flanks on those of the hole
     rc = root_radius() - 0.35e-3                  # the inner edge of the tooth layer of the bolt
     B = Builder("bolt-m24-tapped-hole", global_restraints={"xx": "fixed", "yy": "fixed", "zz": "fixed"})
-    bolt_m = B.material(E, NU, name="bolt 10.9 (flow stress R_m)", category="steel", f_y=RM_BOLT)
-    plate_m = B.material(E, NU, name="plate S355 (flow stress f_u)", category="steel", f_y=RM_PLATE)
+    # a hardening of E / 1000 keeps a fully plastic hex8 (incompatible modes) regular; it adds about 1 % at collapse
+    bolt_m = B.material(E, NU, name="bolt 10.9 (flow stress R_m)", category="steel", f_y=RM_BOLT, hardening=E / 1000)
+    plate_m = B.material(E, NU, name="plate S355 (flow stress f_u)", category="steel", f_y=RM_PLATE, hardening=E / 1000)
     bp, pp = B.solid_property(bolt_m), B.solid_property(plate_m)
     fb = lambda z: bolt_radius(z, s)
     zb = _corners(fb, 0.0, T_PLATE + FREE)
@@ -189,7 +190,7 @@ def tapped_hole(steps=None, mu=0.1, n_core=9, n_tooth=6, n_plate_in=6, n_plate_o
     B.contact(slave, master, friction=mu, name="bolt thread on plate thread", tolerance=0.05e-3)
     levels = steps or [0.04, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.4, 0.5, 0.65, 0.8]
     cases = [B.case(f"pull {u:.2f} mm", {lu: u}) for u in levels]
-    B.task("nonlinear_static", cases, material=True, load_steps=2, solver={"sequence": True})
+    B.task("nonlinear_static", cases, material=True, geometric=False, load_steps=2, solver={"sequence": True})
     run = Run(B)
     return run, B, dict(bolt=bolt, plate=plate, grip=grip, ring=ring, levels=levels, zb=zb, zh=zh, shift=s)
 

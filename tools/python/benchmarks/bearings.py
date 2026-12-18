@@ -128,7 +128,7 @@ def line_rocker():
     B.load("NodeLoad", lh, node=m, coordinate_system="global", values={"fx": V * t})
     cases = [B.case("V", {lv: 1.0}), B.case("V + 0.1 V horizontal", {lv: 1.0, lh: 0.1}),
              B.case("V + 0.3 V horizontal", {lv: 1.0, lh: 0.3}), B.case("V again", {lv: 1.0})]
-    B.task("nonlinear_static", cases, load_steps=2, solver={"sequence": True})
+    B.task("nonlinear_static", cases, geometric=False, material=False, load_steps=2, solver={"sequence": True})
     run = Run(B)
     name = "Line rocker R = 600 mm on a sole plate, 6250 kN/m, friction 0.2 (plane strain slice)"
     Fp = V
@@ -184,6 +184,15 @@ def line_rocker():
         else:
             out += [result(name, f"{tag}: friction / (mu V)", fric / (mu * fn), 1.0, "-", "Coulomb: the rocker slides", tol=1e-3),
                     result(name, f"{tag}: force on the stop / (H - mu V)", fstop / ((H - mu * V) * t), 1.0, "-", "equilibrium", tol=0.01)]
+    # partial slip at H = 0.1 V (Cattaneo 1938): the centre sticks over a half-width c = b sqrt(1 - H / mu V)
+    rows, cf = _contact_rows(run, 1)
+    xyz = np.array([run.xyz(r) for r in rows])
+    on = np.array([r not in stop_nodes for r in rows]) & (xyz[:, 1] < 0.5 * t) & (cf[:, 0] > 0)
+    ratio = np.hypot(cf[on, 1], cf[on, 2]) / (mu * cf[on, 0])
+    xs = xyz[on, 0][ratio < 0.999]
+    out.append(result(name, "H = 0.1 V, sticks: half-width of the sticking zone / b", (xs.max() - xs.min()) / 2 / b_ref, math.sqrt(1 - 0.1 / mu), "-",
+                      "Cattaneo (1938), line contact of equal materials: c / b = sqrt(1 - H / mu V) (Johnson, Contact Mechanics, 1985, §7.1)",
+                      note="The edge of the sticking zone is known to half a node spacing (0.4 mm on c = 4.5 mm): the tolerance is that resolution.", tol=0.10))
     u2, u3 = run.u(m, 2)[0], run.u(m, 3)[0]
     out += [result(name, "slid onto the stop: horizontal displacement of the top / gap", u2 / gap, 1.0, "-", "the gap of 1 mm closes (plus the elastic part)", tol=0.1),
             result(name, "V again: horizontal displacement left / displacement at H = 0.3 V", u3 / u2, 1.0, "-", "the slip is remembered; only the elastic part returns", tol=0.1),
@@ -215,7 +224,7 @@ def line_rocker_rolling():
     B.load("NodeLoad", lv, node=m, coordinate_system="global", values={"fz": -V * B.t})
     B.load("SupportDisplacementLoad", lr, node=m, values={"ry": theta})
     cases = [B.case("V", {lv: 1.0}), B.case("V and the rotation", {lv: 1.0, lr: 1.0})]
-    B.task("nonlinear_static", cases, geometric=True, load_steps=4, solver={"sequence": True, "geometric_theory": "large_displacement"})
+    B.task("nonlinear_static", cases, geometric=True, material=False, load_steps=4, solver={"sequence": True, "geometric_theory": "large_displacement"})
     run = Run(B)
     name = "Line rocker R = 600 mm, h = 150 mm, rolling: end rotation 0.01 rad under 6250 kN/m (plane strain slice)"
     src = "rolling without slip: the contact moves R theta, the top h theta; moment V (R - h) theta"
@@ -277,9 +286,9 @@ def _roller_bearing(name, u, fine, dx, steps):
     cases = [B.case("V", {lv: 1.0})] + ([B.case("V and the movement", {lv: 1.0, lu: 1.0})] if u else [])
     if u:
         # the rollers turn 0.033 rad: large displacements, so that a turned roller is not strained by the linear kinematics
-        B.task("nonlinear_static", cases, geometric=True, load_steps=steps, solver={"sequence": True, "geometric_theory": "large_displacement"})
+        B.task("nonlinear_static", cases, geometric=True, material=False, load_steps=steps, solver={"sequence": True, "geometric_theory": "large_displacement"})
     else:
-        B.task("nonlinear_static", cases, load_steps=steps, solver={"sequence": True})
+        B.task("nonlinear_static", cases, geometric=False, material=False, load_steps=steps, solver={"sequence": True})
     return B, rollers, m, V, r, s
 
 
@@ -395,7 +404,7 @@ def spherical_pivot():
     slave = [e for (j, i), e in ball.cells.items() if j == 0]
     master = [e for (j, i), e in cup.cells.items() if j == len(sl) - 2]
     B.contact(slave, master, friction=PIVOT["mu"], name="pivot in its cup", tolerance=0.0005)
-    B.task("nonlinear_static", [B.case("V", {lv: 1.0})], load_steps=1)
+    B.task("nonlinear_static", [B.case("V", {lv: 1.0})], geometric=False, material=False, load_steps=1)
     run = Run(B)
     name = "Spherical pivot: R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN (sector of 5 degrees)"
     a_ref, p_ref = _pivot_hertz()
@@ -440,15 +449,22 @@ def spherical_pivot_shear():
     for (i, j, k), nd in cup.N.items():
         if k == cup.nk:
             B.support(nd, ["x", "y", "z"])
-    m = _master(B, up, up.nk, y=0.0)
-    B.support(m, ["y", "xx", "yy", "zz"])
+    # the load point at the height of the contact and free to turn in the plane of H: then H puts no moment on the
+    # contact, as in Mindlin's problem (a top held against turning makes the ball a guided column with H h / 2 on
+    # the contact). A rotational spring of 10 kNm/rad keeps the first step regular; its moment is negligible.
+    m = B.node(0.0, 0.0, 0.0)
+    for (i, j, k), nd in up.N.items():
+        if k == up.nk:
+            B.coupling(m, nd)
+    B.support(m, ["y", "xx", "zz"])
+    B.element("ground_spring1", [m], B.ground_spring_property(yy={"behaviour": "linear", "k": 1.0e4}))
     slave = [e for (i, j, k), ids in up.cells.items() if k == 0 for e in ids]
     master = [e for (i, j, k), ids in cup.cells.items() if k == 0 for e in ids]
     B.contact(slave, master, friction=mu, name="pivot in its cup", tolerance=0.001)
     lv, lh = B.loadcase("V", category="permanent"), B.loadcase("H")
     B.load("NodeLoad", lv, node=m, coordinate_system="global", values={"fz": -V / 2})
     B.load("NodeLoad", lh, node=m, coordinate_system="global", values={"fx": H / 2})
-    B.task("nonlinear_static", [B.case("V", {lv: 1.0}), B.case("V and H", {lv: 1.0, lh: 1.0})], load_steps=1, solver={"sequence": True})
+    B.task("nonlinear_static", [B.case("V", {lv: 1.0}), B.case("V and H", {lv: 1.0, lh: 1.0})], geometric=False, material=False, load_steps=1, solver={"sequence": True})
     run = Run(B)
     name = "Spherical pivot: R1 = 200 mm in a cup R2 = 220 mm, V = 1000 kN, then H = 100 kN, friction 0.2 (half model)"
     a_ref, p_ref = _pivot_hertz()
@@ -465,14 +481,16 @@ def spherical_pivot_shear():
     ratio = np.zeros(len(cf))
     ratio[act] = np.hypot(cf[act, 1], cf[act, 2]) / (mu * cf[act, 0])
     stick = act & (ratio < 0.999)
-    c_fe = math.sqrt(2 * area[stick].sum() / math.pi)                                 # half model: half circles
-    a_fe = math.sqrt(2 * area[act].sum() / math.pi)
+    line = act & (np.abs(xyz[:, 1]) < 1e-9)                                           # the nodes on the line of H
+    xs = xyz[line & stick, 0]
+    c_fe = (xs.max() - xs.min()) / 2
+    a_fe = a_ref
     mindlin = (1 - H / (mu * V)) ** (1 / 3)
     out = [result(name, "V: vertical reaction under the cup / (V / 2)", Rz / (V / 2), 1.0, "-", "equilibrium: the load goes through the contact", tol=1e-4),
            result(name, "V and H: horizontal reaction under the cup / (H / 2)", -Rx / (H / 2), 1.0, "-", "equilibrium: H goes through the contact", tol=1e-4),
-           result(name, "V and H: radius of the sticking zone / radius of the contact (comparison)", c_fe / a_fe, mindlin, "-",
+           result(name, "V and H: half-width of the sticking zone along H / a", c_fe / a_fe, mindlin, "-",
                   "Cattaneo (1938), Mindlin (1949): c / a = (1 - H / mu V)^(1/3) for a Hertz contact of equal materials",
-                  note="A comparison: the nodes are 3 mm apart on a contact radius of 24 mm, the radii are taken from the tributary areas of the nodes that touch and that stick, and the surface of the cup is slightly inclined at the edge of the contact.", tol=0.10),
+                  note="A comparison outside its assumptions: Mindlin's solution is for two elastic half-spaces. Here a convex ball lies in a concave cup with a / R1 = 0.12, and the sticking zone is shifted towards the leading side (from -12 to +21 mm along H with this net of 3 mm), while the pressure stays symmetric. With the line rocker (a / R = 0.01) Cattaneo's solution agrees within 3 %. The tolerance is half a node spacing (1.5 mm on c = 19 mm).", tol=0.10),
            result(name, "all steps converged", _completed(run), 1.0, "-", "results.md §2 [P26]", tol=0)]
     spherical_pivot_shear.keep = dict(locals())  # the run and the model, for the figures
     return out
