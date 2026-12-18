@@ -19,5 +19,3 @@
 | [contact.example.json](contact.example.json) | Slab on a face of the abutment block with friction, a frictionless Contact between two Shells with a given stiffness, and a Shell edge against a Shell with finite sliding | [contact.schema.json](../schemas/contact.schema.json) |
 | [prestress.example.json](prestress.example.json) | Bonded Tendon with a draped path in the main girder, jacked at both ends | [prestress.schema.json](../schemas/prestress.schema.json) |
 | [traffic.example.json](traffic.example.json) | Carriageway of 7 m with two physical lanes, the LM1 tandem Vehicles and the LM2 axle, LM1 and LM2 Traffic Load Models, an `influence` Task on a grid and a `traffic` Task that uses it | [traffic.schema.json](../schemas/traffic.schema.json), [calculations.schema.json](../schemas/calculations.schema.json) |
-
-The folder [trial-imports](trial-imports/) holds packages from the trial importers (without their result files), validated on every pull request.
