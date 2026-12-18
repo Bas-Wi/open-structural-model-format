@@ -660,9 +660,14 @@ class System:
         """mats: iterable of (dofs, dense matrix). Returns a CSR matrix on all DOFs."""
         ii, jj, vv = [], [], []
         for dofs, K in mats:
-            n = len(dofs)
-            ii.append(np.repeat(dofs, n))
-            jj.append(np.tile(dofs, n))
+            dofs = np.asarray(dofs)
+            n = dofs.shape[-1]
+            if dofs.ndim == 2:                  # a batch: (m, n) DOFs and (m, n, n) matrices
+                ii.append(np.repeat(dofs, n, axis=1).ravel())
+                jj.append(np.tile(dofs, (1, n)).ravel())
+            else:
+                ii.append(np.repeat(dofs, n))
+                jj.append(np.tile(dofs, n))
             vv.append(np.asarray(K).ravel())
         if not ii:
             return sp.csr_matrix((self.ndof, self.ndof))

@@ -80,6 +80,19 @@ class Model:
             if id(b) in self.fib:
                 self.hist[id(b)] = self.fib[id(b)].new()
         self.trial = {}
+        # Solids evaluated together: same class, shape, Material law and elastic matrix
+        from .solids import Solid, SolidBatch
+        groups = {}
+        for c in sys.continua:
+            if type(c) is Solid:
+                pl = c.plastic if material else None
+                if not geometric and not pl:
+                    continue
+                law = None if not pl else (pl["f_y"], pl["hardening"], pl.get("finite"), repr(pl.get("fracture")),
+                                          None if "curve" not in pl else (pl["curve"][0].tobytes(), pl["curve"][1].tobytes()))
+                groups.setdefault((c.sh.name, bool(c.enh), law, c.D.tobytes()), []).append(c)
+        self.batches = [SolidBatch(cs) for cs in groups.values() if len(cs) > 1]
+        self.batched = {id(c) for b in self.batches for c in b.cs}
 
     def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
         """Internal forces (ndof) and tangent stiffness at the state (u, Rn) under the factored loads."""
@@ -119,7 +132,18 @@ class Model:
             np.add.at(f, b.dofs, fe)
             if tangent:
                 mats.append((b.dofs, Ke))
+        for bt in self.batches:
+            c0 = bt.cs[0]
+            pl = c0.plastic if self.material else None
+            fe, Ke, news = bt.state(ut[bt.nodes], factors, self.geometric, pl, [self.hist[id(c)] for c in bt.cs], tangent)
+            for c, new in zip(bt.cs, news):
+                self.trial[id(c)] = new
+            np.add.at(f, bt.dofs.ravel(), fe.ravel())
+            if tangent:
+                mats.append((bt.dofs, Ke))
         for c in sys.continua:
+            if id(c) in self.batched:
+                continue
             if c.kind == "solid":
                 pl = c.plastic if self.material else None
                 if not self.geometric and not pl and sol is None:
@@ -191,7 +215,7 @@ class Model:
             if sp.mu is not None:
                 sp.commit()
         for k, new in self.trial.items():
-            self.hist[k] = dict(ep=new["ep"], peeq=new["peeq"], a=new["a"])
+            self.hist[k] = {key: new[key] for key in ("ep", "peeq", "a", "dmg", "eta") if key in new}
 
 
 def _apply(u, Rn, du):
