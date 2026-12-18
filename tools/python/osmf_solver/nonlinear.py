@@ -404,6 +404,10 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                 break
             if mode == "load":
                 dlam_load /= 2
+                if limit and dlam_load < 1e-4:
+                    # the load no longer rises: a plastic mechanism (limit point) under load control
+                    sol.completion = "limit_point"
+                    break
             elif mode == "arc_length":
                 dl /= 2
             else:

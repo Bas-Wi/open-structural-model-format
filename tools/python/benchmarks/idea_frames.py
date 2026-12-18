@@ -25,9 +25,21 @@ def portal_eaves_welded():
     cm = 155e3
     r, R, c = solve(J, ref, -1.3 * cm, comp="fz", steps=20, keep="portal_eaves_welded")
     gov = governing(c)
-    note = f"stopped by {gov[0]} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
-    return [result("9.1 Eaves joint IPE330 / HEB260, welded", "design resistance M_Rd", R / 1e3, 155.0, "kN.m",
-                   SRC + "Tab. 9.1.3, component method (column web panel in shear)", note, tol=0.08),
+    stop = "a plastic mechanism (the load stops rising)" if c.attrs.get("completion") == "limit_point" else gov[0]
+    note = f"stopped by {stop} (weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
+    # EN 1993-1-8 6.2.6.1 for the shell model: the web between the flange mid-planes is the whole shear area
+    Hc, Bc, twc, tfc, rc = section("HEB260")
+    hb, bb, twb, tfb, rb = section("IPE330")
+    ds = hb - tfb
+    v_web = 235e6 * twc * (Hc - tfc) / math.sqrt(3)       # plastic shear of the web; the 0.9 of eq. (6.7) is left out
+    v_add = min(4 * 0.25 * Bc * tfc ** 2 * 235e6 / ds, (2 * 0.25 * Bc * tfc ** 2 + 2 * 0.25 * 2 * 0.160 * 0.010 ** 2) * 235e6 / ds)
+    m_shell = (v_web + v_add) * ds
+    return [result("9.1 Eaves joint IPE330 / HEB260, welded", "design resistance M_Rd, shell model panel", R / 1e3, m_shell / 1e3, "kN.m",
+                   "derived here: EN 1993-1-8 6.2.6.1 with the shear area of the shell model, t_w (h - t_f) = 2425 mm2, and without the factor 0.9 of eq. (6.7) (a design reduction for the interaction with normal stresses, which the shell model calculates itself); not a strict validation",
+                   note + "; the rolled section has A_vc = 3759 mm2 (root radii, flange parts), which the shells do not have", tol=0.08),
+            result("9.1 Eaves joint IPE330 / HEB260, welded", "design resistance M_Rd", R / 1e3, 155.0, "kN.m",
+                   SRC + "Tab. 9.1.3, component method (column web panel in shear)",
+                   "not reproduced: the panel of the shell model has 35 % less shear area than A_vc of the rolled section", tol=0.08),
             result("9.1 Eaves joint IPE330 / HEB260, welded", "against IDEA StatiCa CBFEM", R / 1e3, 154.0, "kN.m",
                    SRC + "9.1.6, IDEA StatiCa (another program, not a validation)", tol=0.08)]
 

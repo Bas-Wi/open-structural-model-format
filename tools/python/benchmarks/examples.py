@@ -324,6 +324,12 @@ def build(folder, names=None):
         story = [P(f"Voorbeeld {k}", ParagraphStyle_small()), P(ttl, title), Spacer(1, 2 * mm),
                  P("Wat erin zit", h1), P(what, body)]
         story += _detail(fn.__name__, figs)
+        from .example_texts import DETAIL
+        if figs and fn.__name__ not in DETAIL:
+            # no extended description: all figures in the order they were made
+            story.append(P("Uitkomsten in beeld", h1))
+            for path, cap in figs.values():
+                story.append(_figure(path, cap))
         if figs:
             story.append(P("De rekenpakketten", h1))
         for p in files[:3]:
