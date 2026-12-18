@@ -19,6 +19,7 @@ from .corot import Corot, expm, logm
 
 
 DEBUG = bool(os.environ.get("OSMF_DEBUG"))
+LINESEARCH = bool(os.environ.get("OSMF_LINESEARCH"))
 
 
 class NLSolution:
@@ -302,7 +303,12 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             # value of the end of the step from the first iteration on
             cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
             contact.update(sys, u, it)            # finite sliding: the pairing follows the deformation
-            fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
+            try:
+                fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
+            except (np.linalg.LinAlgError, FloatingPointError):
+                break                              # an element turned inside out: a shorter step
+            if not np.all(np.isfinite(fint)):
+                break
             r = P0 + lam * P1 - fint
             ref = max(np.linalg.norm(fint), np.linalg.norm(P0 + lam * P1), 1e-3 * model.fscale, 1e-30)
             rn = np.linalg.norm(T.T @ r)
@@ -337,7 +343,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             du = du1 + dlam * du2
             if not np.all(np.isfinite(du)):
                 break
-            if friction and mode == "load" and it > 1:
+            if (friction or (LINESEARCH and nonlin)) and mode == "load" and it > 1:
                 # contact with friction: shorten the step while the residual does not go down
                 alpha, best = 1.0, None
                 for _ in range(5):

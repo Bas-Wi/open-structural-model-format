@@ -375,7 +375,7 @@ class Solid:
         s = sig.copy()
         s[:, :3] -= p[:, None]
         q = np.sqrt(1.5 * ((s[:, :3] ** 2).sum(axis=1) + 2 * (s[:, 3:] ** 2).sum(axis=1)))
-        eta = np.where(q > 1e-9 * pl["f_y"], p / np.maximum(q, 1e-300), 0.0)
+        eta = np.clip(np.where(q > 1e-9 * pl["f_y"], p / np.maximum(q, 1e-300), 0.0), -10.0, 10.0)
         dmg = hist.get("dmg", np.zeros(len(peeq)))
         if "fracture" in pl:
             dp = peeq - hist["peeq"]
@@ -511,6 +511,8 @@ class SolidBatch:
         hflat = dict(ep=flat(H["ep"]), peeq=flat(H["peeq"]), dmg=flat(H["dmg"]))
         if geometric:
             F = np.eye(3) + np.swapaxes(dN @ U[:, None], -1, -2)
+            if (np.linalg.det(F) <= 0.0).any():
+                raise FloatingPointError("an element is turned inside out")
             cr = np.einsum("mgki,mgja->mgijak", F, dN)
             B = np.stack([cr[:, :, 0, 0], cr[:, :, 1, 1], cr[:, :, 2, 2], cr[:, :, 0, 1] + cr[:, :, 1, 0],
                           cr[:, :, 1, 2] + cr[:, :, 2, 1], cr[:, :, 0, 2] + cr[:, :, 2, 0]], axis=2).reshape(m, g, 6, 3 * nn)
