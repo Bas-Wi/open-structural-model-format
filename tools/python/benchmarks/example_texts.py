@@ -200,8 +200,8 @@ DETAIL = {
         ("Het model", [
             "Omdat alles rotatiesymmetrisch is, is het model een sector van 5° van volume-elementen (hex8, en wedge6 langs de as), net als de "
             "punttaats. In het vlak y = 0 houden opleggingen de sector vast; in de andere snede staan Ground Springs in de omtreksrichting. Het net "
-            "volgt de draad: elke knik van het profiel ligt op een knooplijn, een flank is in vijf stukken verdeeld, en de laag van de draad is "
-            "ongeveer 0,3 mm fijn.",
+            "volgt de draad: elke knik van het profiel ligt op een knooplijn, een flank is in drie stukken verdeeld, en de laag van de draad is "
+            "ongeveer 0,5 mm fijn.",
             "Tussen de draadflanken van bout en plaat zit vlakcontact met wrijving μ = 0,1. De bout ligt aan het begin met zijn dragende flanken "
             "tegen die van de plaat. De plaat steunt op een ring op zijn bovenkant (van r = 18 tot 48 mm), zoals onder een opgeklemd onderdeel. "
             "De bovenkant van de bout, 12 mm boven de plaat, wordt in stappen omhoog getrokken (verplaatsingssturing), zodat de berekening "

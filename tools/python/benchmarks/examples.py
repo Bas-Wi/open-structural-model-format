@@ -256,8 +256,12 @@ def build(folder, names=None):
             from . import figures
             for f in [fn] + EXTRA.get(fn.__name__, []):
                 if f.__name__ in figures.FIGURES:
-                    for path, cap in figures.FIGURES[f.__name__](f, dst):
-                        figs[Path(path).stem] = (path, cap)
+                    try:
+                        for path, cap in figures.FIGURES[f.__name__](f, dst):
+                            figs[Path(path).stem] = (path, cap)
+                    except Exception:                       # a figure must not cost the document
+                        import traceback
+                        traceback.print_exc()
         except ImportError:
             print("matplotlib is not installed: the example is written without figures", flush=True)
         for p in files:

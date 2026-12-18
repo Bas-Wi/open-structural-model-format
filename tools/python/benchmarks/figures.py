@@ -249,7 +249,7 @@ def _faces(run, y0=0.0, tol=1e-7, n=None, scale=0.0, quantity=None, comp=None):
         P = P[np.argsort(np.arctan2(P[:, 1] - c[1], P[:, 0] - c[0]))]
         polys.append(P)
         if q is not None:
-            vals.append(float(np.mean(np.asarray(q["values"][rowi[e["id"]]])[:, ci])))
+            vals.append(float(np.nanmean(np.asarray(q["values"][rowi[e["id"]]])[:, ci])))
     return polys, np.array(vals)
 
 
@@ -534,9 +534,10 @@ def spherical_pivot_shear(fn, folder):
     ax.plot(a * 1e3 * np.cos(th), a * 1e3 * np.sin(th), color=INK, lw=0.8)
     ax.plot(c * 1e3 * np.cos(th), c * 1e3 * np.sin(th), color=INK, lw=0.9, ls="--")
     ax.plot(k["c_fe"] * 1e3 * np.cos(th), k["c_fe"] * 1e3 * np.sin(th), color=ACC, lw=0.9, ls=":")
-    ax.annotate("", xy=(14, 32), xytext=(-14, 32), arrowprops=dict(arrowstyle="-|>", color=ACC, lw=1.4))
-    ax.text(0, 34, "H", color=ACC, ha="center", va="bottom")
+    ax.annotate("", xy=(12, -28.5), xytext=(-12, -28.5), arrowprops=dict(arrowstyle="-|>", color=ACC, lw=1.4))
+    ax.text(0, -27.8, "H", color=ACC, ha="center", va="bottom")
     ax.set_aspect("equal")
+    ax.set_ylim(-31, 27)
     cb = fig.colorbar(sc, ax=ax, shrink=0.8, pad=0.02)
     cb.set_label("wrijving / (μ · normaalkracht)")
     ax.set_xlabel("x (mm)")
@@ -577,11 +578,11 @@ def bolt_in_tapped_hole(fn, folder):
         ax.add_collection(PolyCollection(col_p, facecolors="#f2d0c4", edgecolors="#9c4a37", linewidths=0.1))
         ax.set_aspect("equal")
     a1.set_xlim(0, 50)
-    a1.set_ylim(-2, 55)
+    a1.set_ylim(-2, 63)
     a1.plot([bo.R_SUPPORT * 1e3, bo.R_OUT * 1e3], [40.6, 40.6], color=INK, lw=2.2)
     a1.text(33, 42, "steunring", fontsize=7, ha="center")
-    a1.annotate("", xy=(6, 58), xytext=(6, 52.5), arrowprops=dict(arrowstyle="-|>", color=ACC, lw=1.6), annotation_clip=False)
-    a1.text(8, 55, "trekken (verplaatsing)", fontsize=7, color=ACC)
+    a1.annotate("", xy=(6, 61), xytext=(6, 53), arrowprops=dict(arrowstyle="-|>", color=ACC, lw=1.6))
+    a1.text(8.5, 56, "trekken (verplaatsing)", fontsize=7, color=ACC)
     a1.text(4, 20, "bout\n10.9", fontsize=8, ha="center")
     a1.text(30, 20, "plaat S355, 40 mm", fontsize=8, ha="center")
     a1.set_xlabel("r (mm)")
@@ -631,26 +632,30 @@ def bolt_in_tapped_hole(fn, folder):
     a2.set_title("Bij de bovenkant van de plaat")
     fig.tight_layout()
     out.append((_save(fig, folder, "bout-plastische-rek"),
-                "De equivalente plastische rek aan het eind van de berekening. De bout vloeit over zijn hele doorsnede in de vrije draad net boven "
-                "de plaat en in de bovenste draadgangen: daar breekt een bout in een tapgat. De draad van de plaat vloeit alleen plaatselijk aan "
+                "De equivalente plastische rek aan het eind van de berekening. De bout vloeit over zijn hele doorsnede in de vrije draad tussen de "
+                "plaat en de inklemming, en in de bovenste draadgangen in de plaat: daar breekt een bout in een tapgat. De draad van de plaat vloeit alleen plaatselijk aan "
                 "de flanken."))
     # 4. load per thread, elastic
     rows, cf = (lambda q: (q["rows"], np.asarray(q["values"])))(run.case(0).quantities["contact_force"])
     z = np.array([run.xyz(r)[2] for r in rows])
     Fz = cf[:, 0]
-    th = np.floor(z / bo.P).astype(int)
-    n_th = int(bo.T_PLATE / bo.P) + 1
-    per = np.array([Fz[th == i].sum() for i in range(n_th)])
+    th = np.round(z / bo.P).astype(int)                      # the teeth of the plate are centred on z = k P
+    n_th = int(round(bo.T_PLATE / bo.P)) + 1
+    per = np.array([Fz[th == i].sum() for i in range(1, n_th)])   # the half tooth at z = 0 has no bolt tooth below it
     share = per[::-1] / per.sum() * 100
     fig, ax = plt.subplots(figsize=(6.4, 3.0))
-    ax.bar(np.arange(1, n_th + 1), share, color=ACC)
+    ax.bar(np.arange(1, n_th), share, color=ACC)
+    ax.set_xticks(np.arange(1, n_th))
     ax.set_xlabel("draadgang, geteld vanaf de bovenkant van de plaat")
     ax.set_ylabel("deel van de kracht (%)")
     ax.set_title(f"Verdeling over de draadgangen bij {F[0] / 1e3:.0f} kN (elastisch)")
     out.append((_save(fig, folder, "bout-draadgangen"),
                 "De contactkracht per draadgang (de som van de normaalkrachten op de flanken per spoed) bij een kleine, elastische belasting. "
                 "De eerste draadgangen bij de bovenkant van de plaat dragen het meest, omdat de bout daar het meest rekt en de plaat het meest "
-                "wordt ingedrukt; de diepere gangen dragen weinig. Bij bezwijken vloeit de bovenkant en verdeelt de kracht zich gelijkmatiger."))
+                "wordt ingedrukt; de diepere gangen dragen weinig. Bij bezwijken vloeit de bovenkant en verdeelt de kracht zich gelijkmatiger. "
+                "Met dit net raakt elke flank met twee knopen (de draagdiepte is maar 1,16 mm). De onderste gang (13) vindt bij het begin van de "
+                "berekening geen contactpaar en draagt niets; dat is nog uit te zoeken. Voor het bezwijken van de bout maakt het niet uit, want de "
+                "draad van de plaat heeft ruim marge."))
     return out
 
 

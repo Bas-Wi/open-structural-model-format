@@ -136,8 +136,8 @@ def _signed_volume(X, shape):
     return float(np.dot(n, X[4:].mean(axis=0) - X[:4].mean(axis=0)))
 
 
-def tapped_hole(steps=None, mu=0.1, n_core=9, n_tooth=6, n_plate_in=6, n_plate_out=12):
-    """Builds and solves the model; returns (run, B, data)."""
+def tapped_hole(steps=None, mu=0.1, n_core=7, n_tooth=4, n_plate_in=4, n_plate_out=10, n_flank=3, reuse=False):
+    """Builds and solves the model (reuse: reads the results of an earlier solve); returns (run, B, data)."""
     s = play()                                    # the bolt sits with its loaded flanks on those of the hole
     rc = root_radius() - 0.35e-3                  # the inner edge of the tooth layer of the bolt
     B = Builder("bolt-m24-tapped-hole", global_restraints={"xx": "fixed", "yy": "fixed", "zz": "fixed"})
@@ -146,8 +146,8 @@ def tapped_hole(steps=None, mu=0.1, n_core=9, n_tooth=6, n_plate_in=6, n_plate_o
     plate_m = B.material(E, NU, name="plate S355 (flow stress f_u)", category="steel", f_y=RM_PLATE, hardening=E / 1000)
     bp, pp = B.solid_property(bolt_m), B.solid_property(plate_m)
     fb = lambda z: bolt_radius(z, s)
-    zb = _corners(fb, 0.0, T_PLATE + FREE)
-    zh = _corners(hole_radius, 0.0, T_PLATE)
+    zb = _corners(fb, 0.0, T_PLATE + FREE, n_flat=1, n_flank=n_flank)
+    zh = _corners(hole_radius, 0.0, T_PLATE, n_flat=1, n_flank=n_flank)
     core = _graded(0.0, rc, n_core, 0.85)
     t = np.linspace(0.0, 1.0, n_tooth + 1)
     Rb = np.array([np.concatenate([core, rc + (fb(np.array([z]))[0] - rc) * t[1:]]) for z in zb])
@@ -188,10 +188,10 @@ def tapped_hole(steps=None, mu=0.1, n_core=9, n_tooth=6, n_plate_in=6, n_plate_o
     slave = [e for (j, i), e in bolt.cells.items() if i == nb - 1]
     master = [e for (j, i), e in plate.cells.items() if i == 0]
     B.contact(slave, master, friction=mu, name="bolt thread on plate thread", tolerance=0.05e-3)
-    levels = steps or [0.04, 0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.4, 0.5, 0.65, 0.8]
+    levels = steps or [0.05, 0.1, 0.15, 0.2, 0.3, 0.45, 0.6]
     cases = [B.case(f"pull {u:.2f} mm", {lu: u}) for u in levels]
     B.task("nonlinear_static", cases, material=True, geometric=False, load_steps=2, solver={"sequence": True})
-    run = Run(B)
+    run = Run.load(B) if reuse else Run(B)
     return run, B, dict(bolt=bolt, plate=plate, grip=grip, ring=ring, levels=levels, zb=zb, zh=zh, shift=s)
 
 
@@ -218,9 +218,9 @@ def stripping_bolt(m=T_PLATE):
     return A, 0.6 * RM_BOLT * A
 
 
-def bolt_in_tapped_hole():
+def bolt_in_tapped_hole(reuse=False):
     """M24 10.9 in a tapped hole of 40 mm in S355, pulled until it fails."""
-    run, B, d = tapped_hole()
+    run, B, d = tapped_hole(reuse=reuse)
     tapped_hole_force = []
     to_full = 2 * math.pi / ALPHA
     for n in range(len(d["levels"])):
@@ -239,9 +239,9 @@ def bolt_in_tapped_hole():
     out = [result(name, "equilibrium: force on the support ring / force in the bolt", -Fring / F[-1], 1.0, "-", "equilibrium", tol=1e-3),
            result(name, "largest force: plastic collapse against A_s R_m", F.max(), Fb, "N",
                    "ISO 898-1: the tensile strength of a bolt is R_m on the stress area A_s; " + SOURCE_ISO,
-                   note=f"A comparison: A_s = {As * 1e6:.0f} mm² with the smallest pitch diameter of 6g; the model is elastic, perfectly plastic at R_m and has no necking or fracture.", tol=0.06),
-           result(name, "the bolt breaks before the thread of the plate strips: largest force / stripping force of the plate", F.max() / Fp, F.max() / Fp, "-",
-                  f"Alexander (1977), VDI 2230: shear area of the plate thread {Ap * 1e6:.0f} mm², 0.6 f_u", tol=1.0)]
+                   note=f"A comparison: A_s = {As * 1e6:.0f} mm² with the smallest pitch diameter of 6g; the model is elastic and nearly perfectly plastic at R_m (hardening E / 1000) and has no necking or fracture.", tol=0.06),
+           result(name, "all steps converged", 1.0 if all(c.attrs.get("completion") in (None, "complete") for c in run.cases) else 0.0, 1.0, "-",
+                  "results.md §2 [P26]", tol=0)]
     bolt_in_tapped_hole.keep = dict(run=run, B=B, F=F, Fb=Fb, Fp=Fp, Fs=Fs, As=As, d3=d3, **d)
     return out
 
