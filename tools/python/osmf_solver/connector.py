@@ -11,12 +11,13 @@ weld  { "type": "weld", "f_w": f_u / (beta_w gamma_M2) in Pa, "throat": a, "leng
       transverse forces give sigma_perp = tau_perp = F / (a l sqrt 2) whatever their direction, the longitudinal
       force tau_par = F / (a l). Associated flow; the equivalent plastic strain is the plastic work over (f_w a l a).
 
-bolt  { "type": "bolt", "F_t_Rd", "F_v_Rd", "k_t", "k_v", "c1", "c2", optional "F_b_Rd", "B_p_Rd", "F_s_Rd",
-        "F_p_C" }
+bolt  { "type": "bolt", "F_t_Rd", "F_v_Rd", "k_t", "k_v", "c1", "c2", optional "F_v_lim", "F_b_Rd", "B_p_Rd",
+        "F_s_Rd", "F_p_C" }
       x is the bolt axis. Tension only (compression goes through the plates in contact): linear up to
       F_t,el = F_t,Rd / (c1 c2 - c1 + 1), then the slope c1 k_t up to F_t,Rd at c2 u_el (Fig. 3.5.1 of the
       IDEA StatiCa verification book, after ISO 898-1). Shear on the resultant of y and z: linear up to
-      2/3 F_v,Rd, then up to F_v,Rd at three times the elastic deformation (Wald et al. 2002). With F_s_Rd (a
+      2/3 F_v,lim, then up to F_v,lim at three times the elastic deformation (Wald et al. 2002); F_v,lim is F_v,Rd unless
+      given lower (bearing). With F_s_Rd (a
       preloaded bolt in a slip resistant connection) the shear is stiff up to the slip resistance
       F_s,Rd (F_p,C - 0.8 F_t) / F_p,C and the bolt slides at that force.
       The utilisation is the largest of F_t / F_t,Rd, F_t / B_p,Rd, F_v / F_b,Rd and F_v / F_v,Rd + F_t / (1.4 F_t,Rd)
@@ -112,6 +113,7 @@ class Bolt:
         self.c = c
         self.FtRd = float(c["F_t_Rd"])
         self.FvRd = float(c["F_v_Rd"])
+        self.Fvlim = float(c.get("F_v_lim", self.FvRd))            # plateau of the shear law (bearing, if lower)
         self.kt = float(c["k_t"])
         self.kv = float(c["k_v"])
         c1, c2 = float(c.get("c1", 0.03)), float(c.get("c2", 9.5))
@@ -141,14 +143,14 @@ class Bolt:
             if k * s <= lim:
                 return k * s, k, 0.0
             return lim + 1e-4 * k * (s - lim / k), 1e-4 * k, -0.8 * float(self.FsRd) / float(self.FpC) if self.FpC and lim > 0 else 0.0
-        Fel = 2.0 / 3.0 * self.FvRd
+        Fel = 2.0 / 3.0 * self.Fvlim
         de = Fel / self.kv
         if s <= de:
             return self.kv * s, self.kv, 0.0
-        ks = (self.FvRd - Fel) / (2 * de)
+        ks = (self.Fvlim - Fel) / (2 * de)
         if s <= 3 * de:
             return Fel + ks * (s - de), ks, 0.0
-        return self.FvRd + 1e-4 * self.kv * (s - 3 * de), 1e-4 * self.kv, 0.0
+        return self.Fvlim + 1e-4 * self.kv * (s - 3 * de), 1e-4 * self.kv, 0.0
 
     def state(self, d, tangent=True):
         Ft, kt = self._tension(d[0])

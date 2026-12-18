@@ -182,6 +182,9 @@ class Plate:
         nid = self.J.B.node(*self.X(u, v))
         self.node[key] = nid
         self.uv[nid] = (u, v)
+        if not hasattr(self, "_grid"):
+            self._grid = {}
+        self._grid.setdefault((round(u * 1e5), round(v * 1e5)), []).append(nid)
         return nid
 
     def X(self, u, v):
@@ -205,6 +208,15 @@ class Plate:
         p = np.asarray(xyz, float) - self.O
         uu, vv = p @ self.e1, p @ self.e2
         best, bn = tol, None
+        iu, iv = round(uu * 1e5), round(vv * 1e5)
+        near = [n for du in (-1, 0, 1) for dv in (-1, 0, 1) for n in self._grid.get((iu + du, iv + dv), [])]
+        for nid in near:
+            a, b = self.uv[nid]
+            dd = math.hypot(a - uu, b - vv)
+            if dd < best:
+                best, bn = dd, nid
+        if bn is not None or tol <= 1e-5:
+            return bn
         for nid, (a, b) in self.uv.items():
             dd = math.hypot(a - uu, b - vv)
             if dd < best:
@@ -289,7 +301,7 @@ class Joint:
         self.welds.append(dict(name=name, elements=rows, throat=throat, n=n_welds, length=float(trib.sum()), butt=butt, steel=steel))
         return rows
 
-    def bolt(self, plates, holes, data, name="bolt", preload=None, slip=None):
+    def bolt(self, plates, holes, data, name="bolt", preload=None, slip=None, ground_dir=None, ground_k=None, shear_rd=None, bearing=None):
         """A bolt through `plates` (in order from head to nut) at their holes (index in each plate's holes). The
         bolt is a chain of connector springs between nodes on the plate mid-surfaces on its axis; each node is
         joined rigidly to the plate nodes within the washer radius."""
@@ -308,16 +320,33 @@ class Joint:
             ends.append(nid)
         rows = []
         nseg = len(ends) - 1
+        if nseg == 0:
+            # a bolt to the ground (anchor, or half of a symmetric pair): tension along the plate normal pointing
+            # away from the ground side
+            p = plates[0]
+            ax = p.n * (ground_dir or 1.0)
+            y = np.cross(ax, [0, 0, 1.0]) if abs(ax[2]) < 0.9 else np.cross(ax, [1.0, 0, 0])
+            y /= np.linalg.norm(y)
+            conn = dict(type="bolt", F_t_Rd=data["F_t_Rd"], F_v_Rd=data["F_v_Rd"], F_v_lim=shear_rd or data["F_v_Rd"], k_t=data["k_t"] * (ground_k or 1.0), k_v=data["k_v"],
+                        c1=data["c1"], c2=data["c2"])
+            for key in ("F_b_Rd", "B_p_Rd"):
+                if key in data:
+                    conn[key] = data[key]
+            dofs = {d: {"behaviour": "free"} for d in ("x", "y", "z", "xx", "yy", "zz")}
+            rows.append(B.element("ground_spring1", [ends[0]], dofs=dofs, x_axis=list(ax), y_axis=list(y),
+                                  extensions={"osmf_solver": {"connector": conn}}))
         for k in range(nseg):
             xa, xb = self.xyz[ends[k]], self.xyz[ends[k + 1]]
             ax = (xb - xa) / np.linalg.norm(xb - xa)
             y = np.cross(ax, [0, 0, 1.0]) if abs(ax[2]) < 0.9 else np.cross(ax, [1.0, 0, 0])
             y /= np.linalg.norm(y)
-            conn = dict(type="bolt", F_t_Rd=data["F_t_Rd"], F_v_Rd=data["F_v_Rd"], k_t=data["k_t"] * nseg, k_v=data["k_v"],
+            conn = dict(type="bolt", F_t_Rd=data["F_t_Rd"], F_v_Rd=data["F_v_Rd"], F_v_lim=shear_rd or data["F_v_Rd"], k_t=data["k_t"] * nseg, k_v=data["k_v"],
                         c1=data["c1"], c2=data["c2"])
             for key in ("F_b_Rd", "B_p_Rd"):
                 if key in data:
                     conn[key] = data[key]
+            if bearing:
+                conn["F_b_Rd"] = bearing
             if slip:
                 conn.update(F_s_Rd=slip, F_p_C=preload)
             dofs = {d: {"behaviour": "free"} for d in ("x", "y", "z", "xx", "yy", "zz")}
@@ -342,7 +371,7 @@ class Joint:
         self.refs[name] = r
         return r
 
-    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), end_cut=0.0):
+    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=()):
         """An I or H section as three plates on the mid-lines of flanges and web, from `origin` (centre of the end
         section) along `axis`, web in the plane of axis and `up`. Returns (top flange, bottom flange, web).
         web_lines: values of the height coordinate (from the centre) that must be grid lines of the web;
@@ -357,10 +386,10 @@ class Joint:
         h = h or min(max(hh / 8, 0.010), 0.050)
         o = np.asarray(origin, float)
         top = self.plate(f"{name} top flange", o + upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
-                         vlines=[0.0, *flange_lines])
+                         vlines=[0.0, *flange_lines], ulines=axis_lines)
         bot = self.plate(f"{name} bottom flange", o - upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
-                         vlines=[0.0, *flange_lines])
-        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines))
+                         vlines=[0.0, *flange_lines], ulines=axis_lines)
+        web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines)
         # web to flanges: a rigid connection along the root (rolled section)
         for f, vv in ((top, hw / 2), (bot, -hw / 2)):
             for n in web.nodes_on(v=vv):
@@ -370,12 +399,41 @@ class Joint:
                 self._merge(n, fn)
         return top, bot, web
 
+    def box_member(self, name, bb, hh, t, origin, axis, up, length, h=None, steel=None, axis_lines=(), face_lines=(), side_lines=()):
+        """A rectangular hollow section (width bb across `up` x `side`, height hh along `up`, wall t) as four plates on
+        the mid-lines of its walls, without corner radii. Returns (top, bottom, left, right); top and bottom are
+        normal to `up`. face_lines: values across the top and bottom faces; side_lines: across the side walls."""
+        ax = np.asarray(axis, float) / np.linalg.norm(axis)
+        upv = np.asarray(up, float)
+        upv = upv - (upv @ ax) * ax
+        upv /= np.linalg.norm(upv)
+        side = np.cross(ax, upv)
+        h = h or min(max(max(bb, hh) / 16, 0.005), 0.050)
+        o = np.asarray(origin, float)
+        H, W = (hh - t) / 2, (bb - t) / 2
+        top = self.plate(f"{name} top", o + upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines)
+        bot = self.plate(f"{name} bottom", o - upv * H, ax, side, [0, length], [-W, W], t, h, steel, vlines=[0.0, *face_lines], ulines=axis_lines)
+        left = self.plate(f"{name} left", o - side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines)
+        right = self.plate(f"{name} right", o + side * W, ax, upv, [0, length], [-H, H], t, h, steel, vlines=[0.0, *side_lines], ulines=axis_lines)
+        for wall in (left, right):
+            for f, vv in ((top, H), (bot, -H)):
+                for n in wall.nodes_on(v=vv):
+                    fn = f.at(self.xyz[n])
+                    if fn is None:
+                        raise ValueError("walls of the hollow section do not meet")
+                    self._merge(n, fn)
+        return top, bot, left, right
+
     def _merge(self, a, b):
         """Joins two coincident nodes of different plates rigidly (a stiff spring in all six DOFs)."""
         self.B.element("spring2", [a, b], dofs={d: "fixed" for d in ("x", "y", "z", "xx", "yy", "zz")})
 
-    def task(self, cases, steps=20, limit=None, name="CBFEM", **kw):
+    def task(self, cases, steps=20, limit=None, name="CBFEM", control=None, **kw):
+        """A nonlinear Task to the CBFEM limit (5 % plastic strain, connector utilisation 1). control: (node, dof)
+        whose displacement is stored with the load factor at every step (the path)."""
         lim = {"plastic_strain": 0.05, "connector": 1.0, "tolerance": 0.02}
         lim.update(limit or {})
+        if control:
+            kw["path_following"] = {"method": "load", "node": control[0], "dof": control[1]}
         return self.B.task("nonlinear_static", cases, name=name, geometric=False, material=True, load_steps=steps,
                            solver={"limit": lim}, convergence={"tolerance": 1e-5}, **kw)
