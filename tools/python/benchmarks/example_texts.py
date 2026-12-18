@@ -292,17 +292,31 @@ DETAIL = {
             "insnoering op.",
             "Voor grote rekken gebruikt de rekenkern het F-bar-element (de volumeverandering van het midden van het element in elk "
             "integratiepunt). Zonder F-bar blokkeert een hex8 bij plastisch vloeien (het volume moet gelijk blijven): de staaf bereikt dan wel "
-            "dezelfde grootste kracht, maar snoert nauwelijks in; bij 4 mm is de kracht 100 kN in plaats van 85 kN."],
+            "dezelfde grootste kracht, maar snoert nauwelijks in; bij 4 mm is de kracht 100 kN in plaats van 85 kN. Met hex20 en "
+            "gereduceerde integratie (2 × 2 × 2 punten) op een net met de halve dichtheid is de grootste kracht 104,7 kN en bij 4 mm "
+            "83,8 kN: dezelfde insnoering, in minder dan de helft van de rekentijd."],
          ["staaf-kracht", "staaf-insnoering"]),
-        ("De bout: stand van zaken", [
-            "Het model van de bout uit de paper staat in <font face='Courier'>benchmarks/fracture.py</font> (bolt_rigid_nut): een sector van 5° "
-            "met de echte draad (gemeten diameters), de uitloop van de draad en een stuk schacht. De moer is star: de dragende flanken van de bout "
-            "steunen op een elastische ondergrond langs de normaal van de flank (E per mm, wrijvingsloos). Contact tussen de draden van bout en "
-            "moer met wrijving en grote rekken convergeert in deze rekenkern niet.",
-            "Met F-bar wordt de stijfheidsmatrix van de bout, zodra de vrije draad vloeit, bijna singulier (negatieve eigenwaarden rond de as en "
-            "de uitloop); de stappen worden dan zo klein (0,002 mm) dat een proef meer dan tien uur rekent. Zonder F-bar rekent hij vlot, maar "
-            "blokkeert de insnoering, zodat de bezwijkverplaatsing niet te vertrouwen is. De vergelijking met tabel 1 van de paper is daarom "
-            "nog niet gemaakt. De proeven 118 en 122 bezweken door uitscheuren van de draad; dat kan met een starre moer niet."]),
+        ("De bout", [
+            "Het model van de bout (bolt_hex20 in <font face='Courier'>benchmarks/fracture.py</font>) is een sector van 5° met de draad "
+            "zoals gemeten (buiten- en kerndiameter uit figuur 3 van de paper), de uitloop van de draad over twee spoed en 12 mm schacht. "
+            "De moer is star: de dragende flanken van de bout steunen op een elastische ondergrond langs de normaal van de flank (E per mm), "
+            "zonder wrijving. De rest van de schacht en de proefopstelling (60 kN/mm, paper §2.1) zijn bij de verplaatsing opgeteld.",
+            "Eerst is dit met hex8 en F-bar geprobeerd, zoals de staaf. In de bout werd de stijfheidsmatrix bijna singulier zodra de vrije "
+            "draad vloeide, en zonder F-bar blokkeert de hex8 en snoert hij niet in. Met kwadratische elementen, hex20 met 2 × 2 × 2 "
+            "integratiepunten (zoals de paper ook kwadratische elementen gebruikt), rekent de bout stabiel door tot ver na de insnoering.",
+            "De paper zegt dat de breuk bij Tension130 en Tension141 in de kern van de insnoering begint. Hier is daarom de schade-index in de "
+            "kern de maat voor het begin van de breuk. Aan het oppervlak van de draadbodem loopt de index eerder op: de vlakke bodem van "
+            "dit model sluit met een scherpe hoek op de flank aan, waar de echte (gerolde) draad een afronding heeft.",
+            "Tension130: grootste kracht 145,4 kN tegen 149,1 kN in de proef (−2,5 %) en 147,2 kN in de paper. De kern bereikt D = 1 bij "
+            "7,1 mm (Rice-Tracey) en 7,0 mm (Bao-Wierzbicki), tegen 8,5 en 8,3 mm in de paper en 8,6 mm in de proef: 16 % eerder, net buiten "
+            "de vooraf gekozen marge van 15 %. De breuk begint in de kern van de vrije draad, zoals in de paper. Een deel van het verschil zit in de "
+            "starre moer: in de paper vloeit de draad van de moer mee (sterkte 0,8 maal die van de bout), wat verplaatsing toevoegt.",
+            "Tension141 (28 mm vrije draad): grootste kracht 143,7 kN tegen 147,3 kN in de proef (−2,4 %) en 146,0 kN in de paper. De kern "
+            "bereikt D = 1 bij 8,4 mm (Rice-Tracey) en 8,1 mm (Bao-Wierzbicki), tegen 9,6 en 9,4 mm in de paper en 9,5 mm in de proef: "
+            "12 tot 14 % eerder, binnen de marge. Ook hier begint de breuk in de kern van de vrije draad. In beide proeven komt de "
+            "langere vrije draad terug als een grotere bezwijkverplaatsing, zoals in tabel 1.",
+            "De proeven 118 en 122 bezweken door uitscheuren van de draad; dat kan met een starre moer niet en is niet gerekend."],
+         ["bout-130-kracht-schade", "bout-130-schade", "bout-141-kracht-schade", "bout-141-schade"]),
         ("Wat dit voorbeeld niet laat zien", [
             "Elementen worden niet verwijderd: de berekening loopt door voorbij D = 1, en het begin van de breuk is het moment waarop D ergens 1 "
             "wordt. Na de insnoering hangt de schade-index af van de grootte van de elementen."]),
