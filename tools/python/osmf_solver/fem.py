@@ -314,8 +314,8 @@ class SpringEl:
         self.ground_shift = {}     # loadcase -> imposed ground displacement (local)
         # Coulomb friction (extension osmf_solver.friction = {mu}): x is the normal, y and z slide when their
         # force exceeds mu times the compression in x
-        ext = ((row.get("extensions") or {}).get("osmf_solver") or {}) if "dofs" in row else \
-            ((pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {})
+        ext = {} if "dofs" in row else dict((pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {})
+        ext.update((row.get("extensions") or {}).get("osmf_solver") or {})      # the element's own keys win
         fr = ext.get("friction")
         self.mu = float(fr["mu"]) if fr else None
         self.slip = np.zeros(2)

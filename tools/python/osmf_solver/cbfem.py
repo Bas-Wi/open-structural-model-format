@@ -300,9 +300,9 @@ class Joint:
                 self.xyz[w] = xb
                 B.coupling(nid, w, "rigid")
                 src = w
-            rot = {d: "fixed" for d in ("xx", "yy", "zz")}
+            rot = {d: {"behaviour": "fixed"} for d in ("xx", "yy", "zz")}
             if butt:
-                dofs = dict({d: "fixed" for d in ("x", "y", "z")}, **rot)
+                dofs = dict({d: {"behaviour": "fixed"} for d in ("x", "y", "z")}, **rot)
                 e = B.element("spring2", [src, bn], dofs=dofs, x_axis=list(ax), y_axis=list(y))
             else:
                 a = throat * n_welds
@@ -346,8 +346,9 @@ class Joint:
             for key in ("F_b_Rd", "B_p_Rd"):
                 if key in data:
                     conn[key] = data[key]
-            dofs = {d: {"behaviour": "free"} for d in ("x", "y", "z", "xx", "yy", "zz")}
-            rows.append(B.element("ground_spring1", [ends[0]], dofs=dofs, x_axis=list(ax), y_axis=list(y),
+            if getattr(self, "_free_ground", None) is None:
+                self._free_ground = B.ground_spring_property(**{d: {"behaviour": "free"} for d in ("x", "y", "z", "xx", "yy", "zz")})
+            rows.append(B.element("ground_spring1", [ends[0]], self._free_ground, x_axis=list(ax), y_axis=list(y),
                                   extensions={"osmf_solver": {"connector": conn}}))
         for k in range(nseg):
             xa, xb = self.xyz[ends[k]], self.xyz[ends[k + 1]]
@@ -443,7 +444,7 @@ class Joint:
 
     def _merge(self, a, b):
         """Joins two coincident nodes of different plates rigidly (a stiff spring in all six DOFs)."""
-        self.B.element("spring2", [a, b], dofs={d: "fixed" for d in ("x", "y", "z", "xx", "yy", "zz")})
+        self.B.element("spring2", [a, b], dofs={d: {"behaviour": "fixed"} for d in ("x", "y", "z", "xx", "yy", "zz")})
 
     def task(self, cases, steps=20, limit=None, name="CBFEM", control=None, **kw):
         """A nonlinear Task to the CBFEM limit (5 % plastic strain, connector utilisation 1). control: (node, dof)
