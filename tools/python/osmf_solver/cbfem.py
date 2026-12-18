@@ -117,8 +117,8 @@ class Plate:
             uk |= {cu - c, cu + c}
             vk |= {cv - c, cv + c}
         lo_u, hi_u, lo_v, hi_v = min(u), max(u), min(v), max(v)
-        uk = sorted(x for x in uk if lo_u - 1e-9 <= x <= hi_u + 1e-9)
-        vk = sorted(x for x in vk if lo_v - 1e-9 <= x <= hi_v + 1e-9)
+        uk = self._distinct(sorted(x for x in uk if lo_u - 1e-9 <= x <= hi_u + 1e-9))
+        vk = self._distinct(sorted(x for x in vk if lo_v - 1e-9 <= x <= hi_v + 1e-9))
         grade_u, grade_v = hu, hv
         self.gu, self.iu = self._subdivide(uk, h, grade_u)
         self.gv, self.iv = self._subdivide(vk, h, grade_v)
@@ -163,6 +163,15 @@ class Plate:
                 for q in range(n):
                     self.elements.append(B.element("quad4", [L1[q], L1[(q + 1) % n], L0[(q + 1) % n], L0[q]], prop))
             self.holes.append(dict(u=hu, v=hv, r=r, edge=layers[-1], layers=layers))
+
+    @staticmethod
+    def _distinct(keys, tol=1e-9):
+        """Sorted keys without the ones that differ from the one before by rounding only."""
+        out = []
+        for k in keys:
+            if not out or k - out[-1] > tol:
+                out.append(k)
+        return out
 
     @staticmethod
     def _subdivide(keys, h, hf=None):
@@ -376,11 +385,14 @@ class Joint:
         self.refs[name] = r
         return r
 
-    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=(), h_axis=None):
+    def i_member(self, name, sec, origin, axis, up, length, h=None, steel=None, web_lines=(), flange_lines=(), axis_lines=(), h_axis=None,
+                 top_holes=(), cell=None):
         """An I or H section as three plates on the mid-lines of flanges and web, from `origin` (centre of the end
         section) along `axis`, web in the plane of axis and `up`. Returns (top flange, bottom flange, web).
         web_lines: values of the height coordinate (from the centre) that must be grid lines of the web;
-        flange_lines: values across the flange. Along the axis the grid lines are 0 and length."""
+        flange_lines: values across the flange. Along the axis the grid lines are 0 and length. top_holes: bolt holes
+        (u, v, r) in the top flange, with square cells of half size `cell` (their grid lines must be in axis_lines and
+        flange_lines, so that web and flange meet)."""
         hh, b, tw, tf, r = section(sec) if isinstance(sec, str) else sec
         ax = np.asarray(axis, float) / np.linalg.norm(axis)
         upv = np.asarray(up, float)
@@ -391,7 +403,7 @@ class Joint:
         h = h or min(max(hh / 8, 0.010), 0.050)
         o = np.asarray(origin, float)
         top = self.plate(f"{name} top flange", o + upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
-                         vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis)
+                         vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis, holes=list(top_holes), cell=cell)
         bot = self.plate(f"{name} bottom flange", o - upv * hw / 2, ax, side, [0, length], [-b / 2, b / 2], tf, h, steel,
                          vlines=[0.0, *flange_lines], ulines=axis_lines, hu=h_axis)
         web = self.plate(f"{name} web", o, ax, upv, [0, length], [-hw / 2, hw / 2], tw, h, steel, vlines=list(web_lines), ulines=axis_lines, hu=h_axis)

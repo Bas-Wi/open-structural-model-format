@@ -104,6 +104,7 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
+| Shell Property | `incompatible_modes` | `false`: a flat `quad4` without its four incompatible membrane modes (default `true`). The CBFEM plates set it: with spreading plasticity the inner iteration of those modes can diverge, and the Newton iteration of the whole model then stalls |
 | Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
 | Solid Property | `solid_formulation` | `standard` (default) or `solid_shell` (the solid-shell `hex8`); see What it calculates |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
@@ -138,7 +139,9 @@ the Builder; `benchmarks/idea_*.py` are the examples of the book.
   100 %, by shortening the last step until the criterion is met within 2 %. The design resistance is the load factor
   at the stop times the applied load. The result `connector_check` gives utilisation, plastic strain and forces per connector.
 - Plastic flat shells of the same shape, thickness and material are evaluated in batches (`ShellBatch`); results are
-  the same as element by element.
+  the same as element by element. The plates are `quad4` without incompatible modes (`incompatible_modes: false`) and
+  the Task uses `line_search`. A symmetric tangent is factored with a minimum degree ordering in symmetric mode, two to
+  four times faster than the default on these models.
 
 ## How influence and traffic are calculated
 

@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from osmf_solver.cbfem import E_STEEL, Joint, section
+from osmf_solver.cbfem import E_STEEL, Joint, bolt, section
 
 from .common import result
 from .idea_welds import SRC, governing, solve, welded_beam_column
@@ -102,7 +102,10 @@ def eaves_stiffness_welded():
     phi, M = joint_rotation(r, parts, "IPE400", "HEB300", e, F * c.attrs["load_factor"], below)
     out.append(result("10.1 Eaves joint IPE400 / HEB300, welded", "secant stiffness S_j at 123 kNm", M / phi / 1e6, 74.3, "MN.m/rad",
                       SRC + "Tab. 10.1.1, component method (S_j,ini)",
-                      f"rotation {phi * 1e3:.2f} mrad at {M / 1e3:.0f} kNm; IDEA CBFEM 82.2 MNm/rad at 132 kNm", tol=0.20))
+                      f"rotation {phi * 1e3:.2f} mrad at {M / 1e3:.0f} kNm; IDEA CBFEM 82.2 MNm/rad at 132 kNm. Not reproduced. Part of it "
+                      "is the shell model: the web panel has the shear area t_w (h - t_f) = 3091 mm2 instead of A_vc = 4743 mm2 of "
+                      "the rolled section (no root radii), which alone lowers k1 from 4.7 to 3.0 and S_j from 74 to 58 MNm/rad; "
+                      "the rest is unexplained (the measure of the rotation is a candidate)", tol=0.20))
     return out
 
 
@@ -131,4 +134,98 @@ def eaves_capacity_welded():
     return out
 
 
-BENCHMARKS = [portal_eaves_welded, eaves_stiffness_welded, eaves_capacity_welded]
+
+def portal_eaves_bolted():
+    """9.2, benchmark (9.2.6): portal frame eaves joint, IPE330 with an extended end plate P15 (450 x 200 mm, bolt rows
+    50-103-75-75-75-73 mm from the top, gauge 50-100-50 mm, ten bolts M24 8.8) bolted to a HEB300 (S235); the outer
+    edge of the beam top flange 91 mm below the top of the plate; column stiffeners 15 mm opposite the beam flanges;
+    end plate stiffener (rib) 10 x 90 mm on the extension; flange welds 8 mm, web welds 5 mm. Load: a shear force at
+    1 m from the column face. CM 204 kNm (column web panel in shear), IDEA CBFEM 199 kNm.
+
+    Assumed where the book does not say: the column ends at the top of the end plate and is fixed 1 m below the beam
+    axis; the rib is a rectangle 90 mm long over the height of the extension."""
+    h, hc = 0.0125, 0.0125
+    tp, c = 0.015, 0.025
+    Hc, Bc, twc, tfc, rc = section("HEB300")
+    hb, bb, twb, tfb, rb = section("IPE330")
+    hwb, hwc = hb - tfb, Hc - tfc
+    ztop = hb / 2 + 0.091                         # top of the end plate (beam axis at z = 0)
+    zbot = ztop - 0.450
+    rows = [ztop - d for d in (0.050, 0.153, 0.228, 0.303, 0.378)]
+    gy = (-0.050, 0.050)
+    J = Joint("idea-9-2-portal-eaves-bolted")
+    data = bolt("M24", "8.8", plates=[tp, tfc], f_u_plate=360e6)
+    r = data["d0"] / 2
+    zf = (hwb / 2, -hwb / 2)                       # beam flange mid-planes
+    # end plate: in the plane y-z at x = Hc/2 + tp/2, u = y, v = z
+    xp = Hc / 2 + tp / 2
+    yl_keys = [-0.1, -bb / 2, 0.0, bb / 2, 0.1]
+    ep = J.plate("end plate", [xp, 0, 0], [0, 1, 0], [0, 0, 1], [-0.1, 0.1], [zbot, ztop], tp, h,
+                 ulines=yl_keys, vlines=[*zf], holes=[(y, z, r) for z in rows for y in gy], cell=c)
+    ygrid = [y for y in ep.gu if -bb / 2 - 1e-9 <= y <= bb / 2 + 1e-9]
+    zweb = [z for z in ep.gv if zf[1] - 1e-9 <= z <= zf[0] + 1e-9]
+    # beam: from the face of the end plate along x
+    L = 1.0 - tp
+    xb = 0.15
+    btop, bbot, bweb = J.i_member("beam", (hb, bb, twb, tfb, rb), [Hc / 2 + tp, 0, 0], [1, 0, 0], [0, 0, 1], L, h=h,
+                                  web_lines=zweb, flange_lines=ygrid, axis_lines=[xb, 0.090],
+                                  h_axis=lambda x: h if x <= xb else 3 * h)
+    J.weld(btop, btop.nodes_on(u=0.0), ep, 0.008, n_welds=2, name="top flange weld")
+    J.weld(bbot, bbot.nodes_on(u=0.0), ep, 0.008, n_welds=2, name="bottom flange weld")
+    J.weld(bweb, bweb.nodes_on(u=0.0, lo=zf[1] + h / 2, hi=zf[0] - h / 2), ep, 0.005, n_welds=2, name="web weld")
+    # rib on the extension: plane x-z at y = 0, from the end plate face 90 mm along the beam, from the top flange to
+    # the top of the plate; butt welded to both
+    zr = [z for z in ep.gv if z >= zf[0] - 1e-9]
+    rib = J.plate("end plate stiffener", [Hc / 2 + tp, 0, 0], [1, 0, 0], [0, 0, 1], [0.0, 0.090], [zf[0], ztop], 0.010, h,
+                  ulines=[u for u in btop.gu if u <= 0.090 + 1e-9], vlines=zr)
+    J.weld(rib, rib.nodes_on(u=0.0), ep, 0.0, butt=True, name="rib to end plate")
+    J.weld(rib, rib.nodes_on(v=zf[0], lo=h / 2), btop, 0.0, butt=True, name="rib to flange")
+    # column along z from -below to ztop, flanges at x = +-(Hc - tfc)/2; holes in the flange at +x
+    below = 1.0
+    Lc = below + ztop
+    hole_u = [below + z for z in rows]
+    lines = sorted({below + z for z in (*zf, zbot)} | {u + d for u in hole_u for d in (-c, c)})
+    zj = (zbot - 0.1, ztop)
+    ctop, cbot, cweb = J.i_member("column", (Hc, Bc, twc, tfc, rc), [0, 0, -below], [0, 0, 1], [1, 0, 0], Lc, h=hc,
+                                   axis_lines=lines + [below + zj[0]],
+                                   flange_lines=[-0.1, -0.075, -0.025, 0.025, 0.075, 0.1, -bb / 2, bb / 2],
+                                   h_axis=lambda u: hc if u - below >= zj[0] - 1e-9 else 4 * hc,
+                                   top_holes=[(u, y, r) for u in hole_u for y in gy], cell=c)
+    for zz in zf:
+        for sgn in (1, -1):
+            vl = sorted({abs(y) for y in ctop.gv if 0 <= sgn * y <= Bc / 2 + 1e-9})
+            st = J.plate(f"column stiffener z = {zz * 1e3:+.0f} side {sgn:+d}", [0, 0, zz], [1, 0, 0], [0, sgn, 0],
+                         [-hwc / 2, hwc / 2], [0.0, Bc / 2], 0.015, hc, ulines=list(cweb.gv), vlines=vl)
+            for n in st.nodes_on(v=0.0):
+                m = cweb.at(J.xyz[n])
+                if m is not None:
+                    J._merge(n, m)
+            for f, uu in ((ctop, hwc / 2), (cbot, -hwc / 2)):
+                for n in st.nodes_on(u=uu):
+                    m = f.at(J.xyz[n])
+                    if m is not None:
+                        J._merge(n, m)
+    for p in (ctop, cbot, cweb):
+        for n in p.nodes_on(u=0.0):
+            J.B.support(n, ["x", "y", "z", "xx", "yy", "zz"])
+    J.contact(ep, ctop, name="end plate on column flange")
+    k = 0
+    for z in rows:
+        for y in gy:
+            J.bolt([ep, ctop], [k, k], data, name=f"bolt z = {z * 1e3:+.0f} y = {y * 1e3:+.0f}")
+            k += 1
+    ref = J.reference("load", [Hc / 2 + tp + L, 0, 0], sorted(set(btop.nodes_on(u=L) + bbot.nodes_on(u=L) + bweb.nodes_on(u=L))))
+    cm = 204e3
+    R0, Rr, cs = solve(J, ref, -1.3 * cm, comp="fz", steps=20, keep="portal_eaves_bolted")
+    M = Rr * 1.0
+    gov = governing(cs)
+    cc = cs.quantities["connector_check"]
+    ub = float(np.max(cc["values"][:, 0]))
+    note = f"stopped by {'a bolt' if ub > 0.97 else gov[0]} (bolts {ub * 100:.0f} %, weld strain {gov[1] * 5:.1f} %, plate strain {gov[2] * 5:.2f} %)"
+    return [result("9.2 Eaves joint IPE330 / HEB300, bolted end plate", "design resistance M_Rd", M / 1e3, 204.0, "kN.m",
+                   SRC + "Tab. 9.2.2, component method (column web panel in shear)", note, tol=0.10),
+            result("9.2 Eaves joint IPE330 / HEB300, bolted end plate", "against IDEA StatiCa CBFEM", M / 1e3, 199.0, "kN.m",
+                   SRC + "9.2.6, IDEA StatiCa (another program, not a validation; bolts 88.9 %, welds 87.5 %)", tol=0.10)]
+
+
+BENCHMARKS = [portal_eaves_welded, portal_eaves_bolted, eaves_stiffness_welded, eaves_capacity_welded]
