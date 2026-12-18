@@ -103,10 +103,13 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Analysis Case | `traffic_state` | `{ case, quantity, element, position, component, extreme, factor }`: the governing placement of one traffic result as a load; see How influence and traffic are calculated |
 | Analysis Model | `contacts` | older form of `analysis_contacts`, still read: see Surface contact |
 | Task | `sequence` | `true`: the Cases of a `nonlinear_static` Task are a load history; each Case starts from the end of the one before |
+| Task | `step_growth_iterations` | Under load control a step that was cut is doubled again after a step that converged in at most this many iterations (default 6) |
+| Task | `min_step_fraction` | Under load control a Case stops as `not_converged` when a step has to be cut below this fraction of a load step (default: no limit, only eight cuts in a row) |
+| Task | `line_search` | `true`: every Newton correction is shortened (halved up to five times) while it does not lower the residual or while it turns an element inside out (default only with friction) |
 | Spring element or Spring Property | `friction` | `{ mu }`: Coulomb friction; `x` is the normal, `y` and `z` slide when their force exceeds `mu` times the compression in `x` |
 | Shell Property | `incompatible_modes` | `false`: a flat `quad4` without its four incompatible membrane modes (default `true`). The CBFEM plates set it: with spreading plasticity the inner iteration of those modes can diverge, and the Newton iteration of the whole model then stalls |
 | Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
-| Solid Property | `solid_formulation` | `standard` (default) or `solid_shell` (the solid-shell `hex8`); see What it calculates |
+| Solid Property | `solid_formulation` | `standard` (default), `solid_shell` (the solid-shell `hex8`; see What it calculates) or `reduced_integration` (`hex20` with 2 x 2 x 2 points instead of 3 x 3 x 3: no volumetric locking at large plastic strains) |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
 | Material | `hardening_curve` | `[[equivalent plastic strain, true stress (Pa)], …]`: isotropic hardening of Solids, linear between the points and with the last slope after them; replaces `hardening_modulus` |
 | Material | `finite_strain` | `true`: plasticity of Solids at large strains in a `large_displacement` Task (logarithmic strains, Miehe, Apel and Lambrecht 2002); see Ductile fracture |
@@ -292,7 +295,10 @@ an elastic and a plastic part, the return map is that of small strains (with `ha
 Newton), and the stress conjugate to the Hencky strain is pulled back to the second Piola-Kirchhoff stress through the
 derivative of the logarithm in the principal directions of C. For an isotropic material this is exact in uniaxial
 tension and close to multiplicative plasticity elsewhere. The tangent is found by forward differences per point.
-Written stresses are Cauchy stresses.
+Written stresses are Cauchy stresses. A hex8 with `finite_strain` in a geometrically nonlinear Task is an F-bar
+element (de Souza Neto et al. 1996, total Lagrangian form: the volume change of the element centre at every point)
+with an element tangent by forward differences, instead of the incompatible modes: those lose stability at large
+plastic strains and the iteration then cycles.
 
 With `fracture` every integration point sums the damage index D = sum(d peeq / eps_f(eta)), with eta the stress
 triaxiality (mean stress over von Mises stress) at the end of the step. Rice-Tracey: eps_f = alpha exp(beta eta)
@@ -303,6 +309,11 @@ is followed up to that moment. A Task does not stop there by itself.
 
 In a nonlinear Task the Solids of one shape, Material law and stiffness are evaluated together, vectorized over
 the elements.
+
+The bolt model of `benchmarks/fracture.py` (Yang, Veljkovic and Liu 2021; hex20 with reduced integration) has no nut: the nut
+is rigid and its teeth are an elastic foundation of E / 1 mm on the loaded flanks of the bolt (Ground Springs along
+the flank normal, by the flank area of each node, free to slide). Contact between the threads of bolt and nut with
+friction at large strains does not converge in this solver: the pairing changes while the flanks yield.
 
 ## Combinations and Envelopes
 
@@ -320,6 +331,11 @@ at the time of the previous stage, so it is loaded at the age `time` − previou
 long time, add a last stage with an empty Case and a late `time`.
 
 ## Known limits
+
+- The F-bar hex8 of `finite_strain` can become unstable in a notched part that yields over its whole section (the
+  threaded bolt of `benchmarks/fracture.py`): the tangent gets negative eigenvalues and the steps shrink to a few
+  micrometres. A round bar necks without trouble. Without F-bar the hex8 locks and hardly necks. The `hex20` with
+  `reduced_integration` (and `wedge15` at an axis) has neither problem and is used for the bolt.
 
 - Material nonlinearity for Solids, for Shells (von Mises in 9 layers, plane stress per layer) and for Beams (fibres, for the
   parametric Sections rectangle, i_section and rectangular_hollow; a plastic hinge needs short elements: L/8 gives a

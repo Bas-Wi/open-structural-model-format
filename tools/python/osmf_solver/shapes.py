@@ -80,6 +80,12 @@ SHAPES = {
                   + [(2, b, c) for b in (0, 1) for c in (0, 1)] + [(a, 2, c) for a in (0, 1) for c in (0, 1)]
                   + [(a, b, 2) for a in (0, 1) for b in (0, 1)],
                   faces=[(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]),
+    # hex20 with 2 x 2 x 2 points (reduced integration, Solid Property osmf_solver.solid_formulation "reduced_integration")
+    "hex20r": dict(nodes=_mid(HEX8, HEX_E), rule=lambda: _cube_rule(2, 3), corners=8,
+                   mono=list(itertools.product((0, 1), repeat=3))
+                   + [(2, b, c) for b in (0, 1) for c in (0, 1)] + [(a, 2, c) for a in (0, 1) for c in (0, 1)]
+                   + [(a, b, 2) for a in (0, 1) for b in (0, 1)],
+                   faces=[(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]),
     "wedge6": dict(nodes=WED6, mono=[(a, b, c) for (a, b) in [(0, 0), (1, 0), (0, 1)] for c in (0, 1)],
                    rule=lambda: _wedge_rule(2, 2), corners=6,
                    faces=[(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]),

@@ -92,7 +92,7 @@ class Model:
                 law = None if not pl else (pl["f_y"], pl["hardening"], pl.get("finite"), repr(pl.get("fracture")),
                                           None if "curve" not in pl else (pl["curve"][0].tobytes(), pl["curve"][1].tobytes()))
                 groups.setdefault((c.sh.name, bool(c.enh), law, c.D.tobytes()), []).append(c)
-        self.batches = [SolidBatch(cs) for cs in groups.values() if len(cs) > 1]
+        self.batches = [SolidBatch(cs) for cs in groups.values()]
         self.batched = {id(c) for b in self.batches for c in b.cs}
         # plastic Shells in a geometrically linear calculation: evaluated together
         from .shells import Shell, ShellBatch
@@ -255,8 +255,8 @@ def _apply(u, Rn, du):
     return u, Rn
 
 
-def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
-                    control=None, on_step=None, start=None, limit=None, line_search=False):
+def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30, grow_iter=6, line_search=False, min_step=None,
+                    control=None, on_step=None, start=None, limit=None):
     """Follows the equilibrium path from lambda = 0 to 1.
 
     path     None or a Path Following object {method, node, dof, target, max_steps}
@@ -338,7 +338,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             contact.update(sys, u, it)            # finite sliding: the pairing follows the deformation
             try:
                 fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
-            except (np.linalg.LinAlgError, FloatingPointError):
+            except (np.linalg.LinAlgError, FloatingPointError) as err:
+                if DEBUG:
+                    print(f"step {step} it {it}: {err}", flush=True)
                 break                              # an element turned inside out: a shorter step
             if not np.all(np.isfinite(fint)):
                 break
@@ -346,13 +348,20 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             ref = max(np.linalg.norm(fint), np.linalg.norm(P0 + lam * P1), 1e-3 * model.fscale, 1e-30)
             rn = np.linalg.norm(T.T @ r)
             if DEBUG:
-                print(f"step {step} it {it} lam {lam:.4f} residual {rn / ref:.3e}", flush=True)
+                where = ""
+                if os.environ.get("OSMF_DEBUG") == "2":
+                    rr = np.abs(T @ (T.T @ r)).reshape(-1, 6)[:, :3].max(axis=1)
+                    k = int(np.argmax(rr))
+                    where = f" largest at {np.round(np.asarray(sys.xyz)[k] * 1e3, 2).tolist()} mm ({rr[k]:.3e} N)"
+                print(f"step {step} it {it} lam {lam:.4f} residual {rn / ref:.3e}{where}", flush=True)
             if it > 1 and rn <= tol * ref and dnorm <= 1e-6 * max(np.linalg.norm(u[tmask]), 1e-30) + 1e-14:
                 converged = True
                 break
             try:
                 sv = solver(K)
-            except RuntimeError:
+            except RuntimeError as err:
+                if DEBUG:
+                    print(f"step {step} it {it}: {err}", flush=True)
                 break
             du1 = sv(r)
             du2 = up1 + sv(P1 - K @ up1)
@@ -378,16 +387,19 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             du = du1 + dlam * du2
             if not np.all(np.isfinite(du)):
                 break
-            if (friction or ((LINESEARCH or line_search) and nonlin)) and mode == "load" and it > 1:
+            if (friction or line_search or (LINESEARCH and nonlin)) and mode == "load" and it > 1:
                 # contact with friction: shorten the step while the residual does not go down
                 alpha, best = 1.0, None
                 for _ in range(5):
                     ut_, Rn_ = _apply(u, Rn, alpha * du)
-                    f_, _, _ = model.evaluate(ut_, Rn_, scaled(lam + dlam), tangent=False)
-                    rn_ = np.linalg.norm(T.T @ (P0 + (lam + dlam) * P1 - f_))
+                    try:
+                        f_, _, _ = model.evaluate(ut_, Rn_, scaled(lam + dlam), tangent=False)
+                        rn_ = np.linalg.norm(T.T @ (P0 + (lam + dlam) * P1 - f_))
+                    except (np.linalg.LinAlgError, FloatingPointError):
+                        rn_ = np.inf
                     if best is None or rn_ < best[0]:
                         best = (rn_, alpha)
-                    if rn_ < rn:
+                    if rn_ < rn or (line_search == "inversion" and np.isfinite(rn_)):
                         break
                     alpha *= 0.5
                 du = best[1] * du
@@ -409,6 +421,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                 if limit and dlam_load < 1e-4:
                     # the load no longer rises: a plastic mechanism (limit point) under load control
                     sol.completion = "limit_point"
+                    break
+                if min_step is not None and dlam_load < min_step / steps:
+                    sol.completion = "not_converged"         # the step became smaller than the smallest allowed
                     break
             elif mode == "arc_length":
                 dl /= 2
@@ -466,7 +481,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         if getattr(sol, "stopped", None):
             sol.completion = "incomplete"
             break
-        if mode == "load" and dlam_load < 1.0 / steps and it <= 6:
+        if mode == "load" and dlam_load < 1.0 / steps and it <= grow_iter:
             if not (limit and r_prev > 0.9):
                 dlam_load = min(2 * dlam_load, 1.0 / steps)
             elif r_prev - r_old < 0.25 * (1.0 - limit.get("tolerance", 0.02) / 2 - r_prev):

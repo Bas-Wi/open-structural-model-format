@@ -20,7 +20,7 @@ from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate
 
 from osmf_solver.package import read_package
 
-from . import bearings, bolts, idea_bases, idea_bolts, idea_buckling, idea_frames, idea_hollow, idea_welds, cables, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
+from . import bearings, bolts, idea_bases, idea_bolts, idea_buckling, idea_frames, idea_hollow, idea_welds, cables, fracture, concrete, contact, dynamics, nonlinear, rivets, shells, surface, solids, staged, submodel, traffic, truss_bridge
 from .common import WRITTEN
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
@@ -146,6 +146,12 @@ EXAMPLES = [
     (shells.solid_shell_hemisphere, "Solid-shell: dezelfde halve bol met één laag hex8-elementen",
      "Elke knoop van de schaal wordt twee knopen, op de binnen- en de buitenkant; daartussen één hex8 dik. Knopen 1-4 liggen op de ene kant, 5-8 op de andere. De volume-eigenschap kiest het element met osmf_solver.solid_formulation: solid_shell. Lasten en opleggingen staan op beide knopen van een vezel.",
      "Het gemiddelde van ux in de twee belaste knopen moet 0,0924 zijn; solid_stress op de knopen geeft de spanningen aan de binnen- en buitenkant."),
+    (rivets.riveted_flange, "Geklonken flenzen: krachtsverdeling over de rijen en de piekspanning bij het eerste gat",
+     "Twee lineair statische modellen per flens. Het eerste is het platenmodel dat de paper aanbeveelt: de ply en de strips als membranen (quad8) boven elkaar op hetzelfde net, de klinknagels als spring2 tussen twee knopen op dezelfde plek, met de stijfheid van Maljaars e.a. (2024) in x en y. De strip zit aan het einde vast, de ply wordt aan het andere einde getrokken. Het tweede model (pin_loaded_flange) is alleen de ply met de eerste rij gaten, als membraan met een O-net om elk gat; in elk gat zit een elastische pen die via veren met gedrag compression_only tegen de rand van het gat drukt, zonder wrijving of klemkracht.",
+     "spring_force: de kracht per klinknagel; de som per rij gedeeld door de getrokken kracht is het aandeel van de rij. shell_force rond het gat van de eerste rij: de grootste hoofdspanning aan de rand gedeeld door de spanning in de netto doorsnede is K_t,pin."),
+    (fracture.necking_bar, "Taaie breuk: insnoerende staaf en bout M16 8.8 in trek",
+     "Niet-lineaire taken met material en geometric (large_displacement) en de Material-uitbreidingen hardening_curve (ware spanning tegen plastische rek), finite_strain (grote rekken) en fracture (schade-index). Staaf en bout zijn sectoren van 5° van volume-elementen, met verplaatsingssturing (SupportDisplacementLoad) in een reeks gevallen met sequence. De schade-index wordt per integratiepunt opgeteld en als solid_damage weggeschreven; elementen worden niet verwijderd.",
+     "node_reaction op het getrokken einde maal 72 is de kracht. Staaf: het maximum gelijk aan treksterkte maal doorsnede. Bout: de grootste kracht en de verplaatsing waarbij de schade-index 1 wordt, tegen tabel 1 van Yang, Veljkovic en Liu (2021)."),
     (idea_welds.lap_joint, 'Overlapverbinding met flankende en kopse hoeklassen (IDEA 4.1)',
      'De platen zijn quad4-schalen met von Mises-plasticiteit in 9 lagen (verstevigingsmodulus E/10000). Elke las is een rij veren met osmf_solver.connector type weld: elastisch-plastisch met de richtingsmethode van EN 1993-1-8; de las bezwijkt bij 5 % plastische rek. De taak is niet-lineair met laststuring tot 1,3 keer de verwachte weerstand en osmf_solver.limit: de berekening stopt waar de eerste plaat of las 5 % rek haalt. De ontwerpweerstand is de lastfactor bij die stop maal de last.',
      'De lastfactor van het geval staat in de attributen van het geval (load_factor); connector_check geeft per las en bout de benutting, de plastische rek en de krachten, shell_plastic_strain de rek in de platen.'),
@@ -309,13 +315,17 @@ ROWS = []
 
 # examples that also run related benchmarks (their checks, packages and figures go in the same document)
 EXTRA = {"line_rocker": [bearings.line_rocker_rolling], "roller_bearing": [bearings.roller_bearing_rolling],
-         "spherical_pivot": [bearings.spherical_pivot_shear]}
+         "spherical_pivot": [bearings.spherical_pivot_shear], "riveted_flange": [rivets.pin_loaded_flange],
+         "necking_bar": [fracture.finite_strain_bar, fracture.necking_bar_hex20, fracture.bolt_tension_130,
+                         fracture.bolt_tension_141]}
 
 
 def _figure(path, caption):
     from PIL import Image as PILImage
     w, h = PILImage.open(path).size
     width = 174 * mm
+    if width * h / w > 190 * mm:                              # a tall figure: limited by its height
+        width = 190 * mm * w / h
     return KeepTogether([Image(str(path), width=width, height=width * h / w), Spacer(1, 1.5 * mm), P(caption, small), Spacer(1, 4 * mm)])
 
 

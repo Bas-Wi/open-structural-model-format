@@ -490,7 +490,10 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
                                                         control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
-                                                        limit=_limit_dofs(ext.get("limit"), am), line_search=bool(ext.get("line_search")))
+                                                        limit=_limit_dofs(ext.get("limit"), am),
+                                                        grow_iter=int(ext.get("step_growth_iterations", 6)),
+                                                        line_search=ext.get("line_search", False),
+                                                        min_step=ext.get("min_step_fraction"))
                         if getattr(sol, "stopped", None):
                             msgs.append(f"Case {case.get('name', cid)}: stopped at the limit ({sol.stopped}) at load factor {sol.load_factor:.4g}")
                         if sequence and sol.completion == "complete":

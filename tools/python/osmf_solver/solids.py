@@ -169,7 +169,10 @@ class Solid:
     def __init__(self, sys, row, k):
         pkg, am = sys.pkg, sys.am
         self.row, self.index = row, k
-        self.sh = sh = shape(row["shape"])
+        form = ((sys.pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {}).get("solid_formulation", "standard")
+        if form == "reduced_integration" and row["shape"] != "hex20":
+            sys.warn(f"solid_formulation reduced_integration applies to hex20 only; {row['shape']} is integrated fully")
+        self.sh = sh = shape("hex20r" if form == "reduced_integration" and row["shape"] == "hex20" else row["shape"])
         self.nodes = [am.node_index[u] for u in row["nodes"]]
         self.X = X = sys.xyz[self.nodes]
         prop = pkg.obj(row["property"])
@@ -472,6 +475,9 @@ class Solid:
         }
 
 
+FBAR_SHAPES = ("hex8", "wedge6")     # linear shapes that lock at large plastic strains: F-bar
+
+
 class SolidBatch:
     """Solids of one shape, one Material law and one elastic matrix, evaluated together (the same arithmetic as
     Solid.nl_state, vectorized over the elements)."""
@@ -486,6 +492,61 @@ class SolidBatch:
         self.dofs = np.stack([c.dofs for c in cs])
         self.nodes = np.stack([c.nodes for c in cs])
         self._e0 = {}
+        sh = cs[0].sh
+        xc = (sh.gw[:, None] * sh.gp).sum(axis=0) / sh.gw.sum()
+        d0 = sh.dN(xc[None])[0]                                      # (3, nn)
+        self.dN0 = np.stack([np.linalg.solve(d0 @ c.X, d0) for c in cs])
+
+    def _fbar(self, U, H, pl, D):
+        """F-bar (de Souza Neto et al. 1996) in the total Lagrangian form: the volume change of the element centre
+        at every point, Hencky plasticity on F-bar, and the forces with the Kirchhoff stress pulled back by F."""
+        dN, detw = self.dN, self.detw
+        m, g, _, nn = dN.shape
+        F = np.eye(3) + np.swapaxes(dN @ U[:, None], -1, -2)
+        F0 = np.eye(3) + np.swapaxes(self.dN0 @ U, -1, -2)
+        J, J0 = np.linalg.det(F), np.linalg.det(F0)
+        if (J <= 0).any() or (J0 <= 0).any():
+            bad = np.nonzero((J <= 0).any(axis=1) | (J0 <= 0))[0]
+            raise FloatingPointError(f"{len(bad)} element(s) turned inside out, the first at "
+                                     f"{np.round(self.cs[bad[0]].X.mean(axis=0) * 1e3, 2).tolist()} mm")
+        Fb = (J0[:, None] / J)[..., None, None] ** (1.0 / 3.0) * F
+        Cb = np.swapaxes(Fb, -1, -2) @ Fb
+        Eb = np.stack([0.5 * (Cb[..., 0, 0] - 1), 0.5 * (Cb[..., 1, 1] - 1), 0.5 * (Cb[..., 2, 2] - 1), Cb[..., 0, 1], Cb[..., 1, 2], Cb[..., 0, 2]], axis=-1)
+        Sb, T, ep, peeq = log_plastic(Eb.reshape(m * g, 6), H["ep"], H["peeq"], D, pl)
+        tau = Fb @ _sym(Sb.reshape(m, g, 6)) @ np.swapaxes(Fb, -1, -2)
+        Fi = np.linalg.inv(F)
+        St = _voigt(Fi @ tau @ np.swapaxes(Fi, -1, -2))
+        cr = np.einsum("mgki,mgja->mgijak", F, dN)
+        B = np.stack([cr[:, :, 0, 0], cr[:, :, 1, 1], cr[:, :, 2, 2], cr[:, :, 0, 1] + cr[:, :, 1, 0],
+                      cr[:, :, 1, 2] + cr[:, :, 2, 1], cr[:, :, 0, 2] + cr[:, :, 2, 0]], axis=2).reshape(m, g, 6, 3 * nn)
+        f = (np.swapaxes(B, -1, -2) @ (St * detw[..., None])[..., None])[..., 0].sum(axis=1)
+        return f, dict(F=F, S=St, e=Eb, ep=ep, peeq=peeq, T=T)
+
+    def state_fbar(self, U, pl, hists, tangent):
+        c0 = self.cs[0]
+        m, g = self.detw.shape
+        nn = U.shape[1]
+        Hs = {k: np.stack([h[k] for h in hists]) for k in ("ep", "peeq", "dmg")}
+        H = dict(ep=Hs["ep"].reshape(m * g, 6), peeq=Hs["peeq"].reshape(m * g), dmg=Hs["dmg"].reshape(m * g))
+        f, st = self._fbar(U, H, pl, c0.D)
+        eta, dmg = c0._damage(st["T"], st["peeq"], H, pl)
+        news = [dict(ep=st["ep"].reshape(m, g, 6)[k], peeq=st["peeq"].reshape(m, g)[k], a=np.zeros(9), S=st["S"][k], F=st["F"][k],
+                     e=st["e"][k], eta=eta.reshape(m, g)[k], dmg=dmg.reshape(m, g)[k]) for k in range(m)]
+        if not tangent:
+            return f, None, news
+        size = np.abs(c0.X - c0.X.mean(axis=0)).max()
+        h = 1e-7 * max(size, 1e-6)
+        K = np.zeros((m, 3 * nn, 3 * nn))
+        for a in range(nn):
+            for i in range(3):
+                Up = U.copy()
+                Up[:, a, i] += h
+                fp, _ = self._fbar(Up, H, pl, c0.D)
+                K[:, :, 3 * a + i] = (fp - f) / h
+        return f, K, news
+
+    def _e0_any(self, factors):
+        return [self.e0(factors).any()]
 
     def e0(self, factors):
         m, g = self.detw.shape
@@ -504,6 +565,8 @@ class SolidBatch:
     def state(self, U, factors, geometric, pl, hists, tangent=True):
         """U: (m, nn, 3).  Returns f (m, 3 nn), K (m, 3 nn, 3 nn) or None, and the trial histories."""
         c0 = self.cs[0]
+        if pl and pl.get("finite") and geometric and c0.sh.name in FBAR_SHAPES and not any(self._e0_any(factors)):
+            return self.state_fbar(U, pl, hists, tangent)
         dN, detw = self.dN, self.detw
         m, g, _, nn = dN.shape
         H = {k: np.stack([h[k] for h in hists]) for k in ("ep", "peeq", "a", "dmg")}
