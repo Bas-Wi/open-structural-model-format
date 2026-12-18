@@ -443,13 +443,14 @@ an earlier one, the entry states what it replaces.
 
 | # | Decision | Status |
 |---|----------|--------|
-| K17 | The Structural Model has `contacts`. A Contact is an element (number in the element sequence, `group`, `inactive`) with two Contact Surfaces, `slave` and `master`, `friction` (Coulomb, default 0), optional `stiffness` (N/m³) and `tolerance` (m), and `sliding` (`small`; `finite` reserved). A Contact Surface has `members` (Shells and Solids), for Shells an optional `side` (`top`, `bottom`), for one Solid optional `faces` (Face numbers) and an optional `region`: a Loop of Nodes that bounds the part that takes part, which is how a face of the geometry is stored. The elements of the Analysis Model find a Contact through their `source`; the Analysis Model file may hold `analysis_contacts` (Analysis Contact with `elements` and `source`), also without Structural Model. Result quantity `contact_force` (`fn ft1 ft2 pressure opening`, location `node` on the slave surface). Self contact, contact of Beams and of edges are outside the format. Decided by the owner, 17 December 2026. | Agreed |
+| K17 | The Structural Model has `contacts`. A Contact is an element (number in the element sequence, `group`, `inactive`) with two Contact Surfaces, `slave` and `master`, `friction` (Coulomb, default 0), optional `stiffness` (N/m³) and `tolerance` (m), and `sliding` (`small`; `finite` reserved). A Contact Surface has `members` (Shells and Solids), for Shells an optional `side` (`top`, `bottom`), for one Solid optional `faces` (Face numbers) and an optional `region`: a Loop of Nodes that bounds the part that takes part, which is how a face of the geometry is stored. The elements of the Analysis Model find a Contact through their `source`; the Analysis Model file may hold `analysis_contacts` (Analysis Contact with `elements` and `source`), also without Structural Model. Result quantity `contact_force` (`fn ft1 ft2 pressure opening`, location `node` on the slave surface). Self contact, contact of Beams and of edges are outside the format. *Extended by K18.* Decided by the owner, 17 December 2026. | Agreed |
+| K18 | Contact also covers lines, self contact and finite sliding. `members` of a Contact Surface may be Beams, and `edges` names Shell edges (`{shell, edge}`, as for a Constraint); a line has `offset` (distance from the axis or edge to the contact line) and `width` (width of the contact strip). A line can touch a surface or another line (crossing: one point; along each other: along the length). `slave` and `master` may be the same surface: self contact. `sliding` `finite` is defined: the pairing follows the deformation. An Analysis Contact Surface has `elements` (shell, solid and beam elements) and `nodes` (a line of analysis nodes), with `offset` and `width`. *Extends K17, which left these outside the format.* Decided by the owner, 17 December 2026. | Agreed |
 
 ---
 
 ## Proposed, December 2026
 
-Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md). Not part of the specification files or the schemas.
+Presented with the reference solver; text in [`proposals/2026-12-solver.md`](proposals/2026-12-solver.md) and, for B30–B32, AM17, AM18 and P30, [`proposals/2026-12-elements.md`](proposals/2026-12-elements.md). Not part of the specification files or the schemas.
 
 | # | Decision | Status |
 |---|---|---|
@@ -461,6 +462,16 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | R37 | An Analysis Task may have a `submodel`: boundary nodes of its (local) Analysis Model driven by the displacements of a Case on another (global) Analysis Model, found by position in Solids, Shells or Beams within a tolerance. | Proposed |
 | K16 | A Spring may have `friction` `{ mu }`: Coulomb friction between the normal `x` and the tangents `y`, `z`, with the slip remembered between load steps. | Proposed |
 | R38 | A `nonlinear_static` Analysis Type may have `sequence`: the Cases of the Task are steps of one load history, each starting from the end of the one before. | Proposed |
+| R39 | A `submodel` may drive some cuts by the section forces of the driving Beams instead of displacements (`force_nodes`, with a factor), and may load the local model with the end forces of driving Beams that end in the cut-out part but are not in it (`loads`). | Proposed |
+| TR10 | An Analysis Case of a `linear_static` Task may have `traffic_state`: the governing placement of one result (quantity, element, position, component, extreme) of a `traffic` Case, applied as an ordinary load. | Proposed |
+| B30 | A Beam Property may have `warping`: Vlasov torsion about the shear centre with G·i_t and E·i_w and a seventh DOF `w` (rate of twist) at both Beam ends. | Proposed |
+| B31 | The warping DOF belongs to the Beam end; Beams with `warping` share it at a Node only when their axes are collinear within 1e-3 rad. `releases` get `w`; a Simple Support may fix `w` of given Beam ends (`beam_ends`). | Proposed |
+| AM17 | A Simple Support may have `beam_ends`: `{ beam, end, w: "fixed" }` to restrain warping. | Proposed |
+| P30 | Results `beam_warping` (`b`, `mt_sv`, `mt_w` at Beam positions) and `beam_end_warping` (rad/m). | Proposed |
+| AM18 | Analysis Model shape `beam3`: three-node quadratic Beam (I, J, middle), axis the parabola through its nodes, local axes carried along the tangent. | Proposed |
+| B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
+| M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
+| P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
 
 ## Proposed, December 2026: verification sheets
 

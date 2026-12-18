@@ -16,12 +16,12 @@ import numpy as np
 from reportlab.graphics.shapes import Circle, Drawing, Line
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer
 
 from osmf_solver.package import read_package
 
-from . import cables, concrete, contact, dynamics, nonlinear, rivets, sheets, shells, surface, solids, staged, submodel, traffic
-from .common import OUT
+from . import bearings, bolts, cables, fracture, concrete, contact, dynamics, nonlinear, rivets, sheets, shells, surface, solids, staged, submodel, traffic, truss_bridge
+from .common import WRITTEN
 from .report import ACC, FONT, GRID, INK, P, TEXT, bench_table, body, bullet, h1, h2, small, table, title
 
 # (function, title, how it works, what to look at)
@@ -110,6 +110,51 @@ EXAMPLES = [
     (sheets.steel_beams_sheet, "Rekenblad gestuurd door het model: twee staalliggers",
      "Twee liggers IPE 300 in S235 met een permanente en een veranderlijke lijnlast. Het pakket heeft twee Design Checks met de uitbreiding osmf_sheets: elk noemt een rekenblad (een tekstbestand in extensions/osmf_sheets/), een lijst met de twee staven en de invoer (een combinatie of een geval). Het rekenblad leest de afmetingen uit de doorsnede, de vloeigrens uit het materiaal en de krachten en verplaatsingen uit de resultaten, en rekent per staaf en per invoer de toetsen van NEN-EN 1993-1-1 uit. De invoer met de grootste benutting is maatgevend. Na osmf-solve schrijft <font face='Courier'>osmf-sheet check resultaten/sheets-steel-beams.smf</font> per Design Check een pdf: een overzicht en per staaf het volledige blad, met formule, ingevulde waarden en uitkomst, zoals een handberekening. De twee pdf's en de rekenbladen staan ook in deze map.",
      "De ligger van 6 m voldoet (benutting 0,79 op buiging), die van 8 m niet (1,40). Het moment en de dwarskracht uit het model zijn qL²/8 en qL/2 met q = 1,35 g + 1,5 q; de weerstanden zijn die van de profieltabel."),
+    (surface.sliding_block, "Grote verschuiving: een blok over een strook geschoven",
+     "Het blok ligt op een vrij opgelegde strook en wordt 0,45 m verschoven, negen elementlengtes. Het Analysis Contact heeft sliding: finite, zodat de koppeling tussen blokknopen en strookvlakken met het blok meegaat. De verschuiving is een opgelegde verplaatsing van de knopen midden boven op het blok.",
+     "De resultante van contact_force ligt onder het midden van het verschoven blok (x = 0,75 m) en de doorbuiging van de strook volgt de liggertheorie voor de last op de nieuwe plaats."),
+    (surface.self_contact, "Zelfcontact: een gevouwen strook die op zichzelf sluit",
+     "Eén strook met twee benen en een lijf. Het contact noemt dezelfde elementen als slave en als master. Het bovenste been wordt belast en komt na 4 mm op het onderste te liggen.",
+     "De contactkracht en de doorbuiging van beide benen volgens de liggertheorie."),
+    (surface.beam_on_plate_members, "Contact van een staaf op een plaat",
+     "Een Beam en een Shell in het constructiemodel met een Contact ertussen. Bij de Beam staan offset (de halve hoogte: de afstand van de as tot de onderkant) en width (de breedte van de contactstrook).",
+     "De contactkracht aan het uiteinde en de doorbuiging van staaf en plaat volgens de liggertheorie."),
+    (surface.crossing_beams, "Contact van twee kruisende staven",
+     "Twee vrij opgelegde staven kruisen elkaar met 2 mm ruimte; de assen liggen een staafhoogte plus de ruimte uit elkaar en beide vlakken hebben offset een halve hoogte. De bovenste wordt in het midden belast.",
+     "Eén contactpunt op de kruising; de contactkracht en de doorbuigingen volgens de liggertheorie."),
+    (surface.edge_on_plate_members, "Contact van een plaatrand op een plaat",
+     "Een strook op zijn kant boven een plaat. Het Contact noemt rand 1 van de Shell (edges) als slave en de plaat als master.",
+     "De contactkracht en de doorbuigingen volgens de liggertheorie, met afschuifvervorming van de strook."),
+    (traffic.traffic_state, "De maatgevende verkeersstand als belastingsgeval",
+     "Na een taak traffic staat per uitkomst de maatgevende plaatsing vast. Een Analysis Case in een lineair statische taak met de uitbreiding osmf_solver.traffic_state (geval, grootheid, element, plaats, uiterste) zet die plaatsing als gewone belasting op het model, zodat de hele constructie in die stand te zien is.",
+     "De uitkomst van het geval is precies het maximum uit de omhullende; de som van de reacties is de verkeerslast die met de hand is opgeteld."),
+    (bearings.line_rocker, "Lijntaats onder verticale en horizontale last",
+     "Een plak van volume-elementen (vlakke rek): een cilindrisch bovendeel op een vlakke plaat met vlakcontact, wrijving en een aanslag. Een niet-lineaire taak met sequence rekent de gevallen na elkaar: eerst V, dan H erbij in twee stappen, dan H weer weg. Elk geval bevat de totale belasting op dat moment.",
+     "contact_force: de druk over de contactbreedte volgt Hertz; solid_stress op de as volgt McEwen. Bij H = 0,1 V blijft het contact kleven, bij 0,3 V schuift het tot de aanslag en blijft na ontlasten een verschuiving over."),
+    (bearings.roller_bearing, "Stalen roloplegging met twee afgeplatte rollen",
+     "Twee afgeplatte rollen tussen twee platen, vier contacten. De bovenplaat is star gekoppeld aan een masterknoop waarop de last staat, zodat de last als een stijf bovendeel inleidt.",
+     "Per contact de contactbreedte en de piekdruk volgens Hertz voor een cilinder op een vlak; elke rol draagt de halve last."),
+    (bearings.spherical_pivot, "Punttaats: bolvormig deel in een kom",
+     "Een half model van volume-elementen met een symmetrievlak: een bol met R = 200 mm in een kom met R = 220 mm. Eerst de verticale last, daarna de horizontale last erbij, met wrijving.",
+     "De straal van het contactvlak en de piekdruk volgens Hertz voor bijna passende bollen, en de reacties."),
+    (bolts.bolt_in_tapped_hole, "Bout M24 10.9 in een tapgat, getrokken tot bezwijken",
+     "Een sector van 5° van volume-elementen: de bout en de plaat met de draad als groeven (zonder spoed), contact met wrijving op de draadflanken, plasticiteit in beide materialen. Een niet-lineaire taak met sequence trekt de bovenkant van de bout in stappen omhoog (SupportDisplacementLoad); de plaat steunt op een ring op zijn bovenkant.",
+     "node_reaction op de bovenkant van de bout maal 360/5 is de kracht in de bout; die loopt op tot een plateau: de plastische instorting. solid_plastic_strain laat zien waar de bout bezwijkt."),
+    (truss_bridge.truss_bridge_project, "Vakwerkbrug met twee knopen als plaatmodel",
+     "Eén pakket met drie Analysis Models: de brug als staven en twee knopen als membranen (tri6). De taken van de knopen zijn submodellen: de linker snede volgt de verplaatsingen van de brug, de andere sneden krijgen de snedekrachten (force_nodes), en de dwarsdrager en het windverband zijn belastingen op de knoop (loads). Voor verkeer drijft de maatgevende verkeersstand (traffic_state) het submodel aan.",
+     "De reacties, de dwarskracht in een veld onder een puntlast, de verkeerskracht in de eerste diagonaal, en in de knopen de normaalkracht in de staafstroken gelijk aan de staafkracht uit het staafmodel."),
+    (shells.pinched_hemisphere, "Gekromde schaalelementen: halve bol met puntlasten (MITC4, MITC9)",
+     "Een kwart halve bol met een gat van 18°, belast door twee radiale puntlasten. De schaaleigenschap kiest het element met de uitbreiding osmf_solver.shell_formulation: mitc4 bij quad4, mitc9 bij quad9. Zonder die sleutel rekent het vlakke element.",
+     "De verplaatsing onder de last (node_displacement, ux in de belaste knoop) moet 0,0924 zijn."),
+    (shells.solid_shell_hemisphere, "Solid-shell: dezelfde halve bol met één laag hex8-elementen",
+     "Elke knoop van de schaal wordt twee knopen, op de binnen- en de buitenkant; daartussen één hex8 dik. Knopen 1-4 liggen op de ene kant, 5-8 op de andere. De volume-eigenschap kiest het element met osmf_solver.solid_formulation: solid_shell. Lasten en opleggingen staan op beide knopen van een vezel.",
+     "Het gemiddelde van ux in de twee belaste knopen moet 0,0924 zijn; solid_stress op de knopen geeft de spanningen aan de binnen- en buitenkant."),
+    (rivets.riveted_flange, "Geklonken flenzen: krachtsverdeling over de rijen en de piekspanning bij het eerste gat",
+     "Twee lineair statische modellen per flens. Het eerste is het platenmodel dat de paper aanbeveelt: de ply en de strips als membranen (quad8) boven elkaar op hetzelfde net, de klinknagels als spring2 tussen twee knopen op dezelfde plek, met de stijfheid van Maljaars e.a. (2024) in x en y. De strip zit aan het einde vast, de ply wordt aan het andere einde getrokken. Het tweede model (pin_loaded_flange) is alleen de ply met de eerste rij gaten, als membraan met een O-net om elk gat; in elk gat zit een elastische pen die via veren met gedrag compression_only tegen de rand van het gat drukt, zonder wrijving of klemkracht.",
+     "spring_force: de kracht per klinknagel; de som per rij gedeeld door de getrokken kracht is het aandeel van de rij. shell_force rond het gat van de eerste rij: de grootste hoofdspanning aan de rand gedeeld door de spanning in de netto doorsnede is K_t,pin."),
+    (fracture.necking_bar, "Taaie breuk: insnoerende staaf en bout M16 8.8 in trek",
+     "Niet-lineaire taken met material en geometric (large_displacement) en de Material-uitbreidingen hardening_curve (ware spanning tegen plastische rek), finite_strain (grote rekken) en fracture (schade-index). Staaf en bout zijn sectoren van 5° van volume-elementen, met verplaatsingssturing (SupportDisplacementLoad) in een reeks gevallen met sequence. De schade-index wordt per integratiepunt opgeteld en als solid_damage weggeschreven; elementen worden niet verwijderd.",
+     "node_reaction op het getrokken einde maal 72 is de kracht. Staaf: het maximum gelijk aan treksterkte maal doorsnede. Bout: de grootste kracht en de verplaatsing waarbij de schade-index 1 wordt, tegen tabel 1 van Yang, Veljkovic en Liu (2021)."),
 ]
 
 
@@ -173,7 +218,38 @@ def contents(pkg):
     return rows, tasks
 
 
-def build(folder):
+# examples that also run related benchmarks (their checks, packages and figures go in the same document)
+EXTRA = {"line_rocker": [bearings.line_rocker_rolling], "roller_bearing": [bearings.roller_bearing_rolling],
+         "spherical_pivot": [bearings.spherical_pivot_shear], "riveted_flange": [rivets.pin_loaded_flange],
+         "necking_bar": [fracture.finite_strain_bar, fracture.necking_bar_hex20, fracture.bolt_tension_130,
+                         fracture.bolt_tension_141]}
+
+
+def _figure(path, caption):
+    from PIL import Image as PILImage
+    w, h = PILImage.open(path).size
+    width = 174 * mm
+    if width * h / w > 190 * mm:                              # a tall figure: limited by its height
+        width = 190 * mm * w / h
+    return KeepTogether([Image(str(path), width=width, height=width * h / w), Spacer(1, 1.5 * mm), P(caption, small), Spacer(1, 4 * mm)])
+
+
+def _detail(name, figs):
+    """The extended description of an example: sections from example_texts.DETAIL with the figures they name."""
+    from .example_texts import DETAIL
+    story = []
+    for item in DETAIL.get(name, []):
+        head, paras, names = item[0], item[1], (item[2] if len(item) > 2 else [])
+        story.append(P(head, h1))
+        for t in paras:
+            story.append(P(t, body))
+        for n in names:
+            if n in figs:
+                story.append(_figure(*figs[n]))
+    return story
+
+
+def build(folder, names=None):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     index = ["# Voorbeeldenbibliotheek", "", "Elk voorbeeld is een map met een of meer OSMF-pakketten (.smf) en een pdf met de opzet, de werking en de verwachte uitkomsten.",
@@ -181,21 +257,41 @@ def build(folder):
              "| Nr | Voorbeeld | Pakketten | Controles |", "|---|---|---|---|"]
     bad = 0
     for k, (fn, ttl, how, look) in enumerate(EXAMPLES, start=1):
+        if names and fn.__name__ not in names:
+            continue
         t0 = time.time()
-        before = {p: p.stat().st_mtime_ns for p in OUT.glob("*.smf")}
+        start = len(WRITTEN)
         rows = fn()
-        files = sorted(p for p in OUT.glob("*.smf") if before.get(p) != p.stat().st_mtime_ns)
+        for extra in EXTRA.get(fn.__name__, []):
+            rows = rows + extra()
+        files = sorted(set(WRITTEN[start:]))
         slug = f"{k:02d}-{fn.__name__.replace('_', '-')}"
         dst = folder / slug
         if dst.exists():
             shutil.rmtree(dst)
         dst.mkdir()
+        figs = {}
+        try:
+            from . import figures
+            for f in [fn] + EXTRA.get(fn.__name__, []):
+                if f.__name__ in figures.FIGURES:
+                    try:
+                        for path, cap in figures.FIGURES[f.__name__](f, dst):
+                            figs[Path(path).stem] = (path, cap)
+                    except Exception:                       # a figure must not cost the document
+                        import traceback
+                        traceback.print_exc()
+        except ImportError:
+            print("matplotlib is not installed: the example is written without figures", flush=True)
         for p in files + list(getattr(fn, "files", [])):
             shutil.copy(p, dst / p.name)
         bad += sum(not r["ok"] for r in rows)
         what = TEXT.get(fn.__name__, ("", ttl, ""))[2]
         story = [P(f"Voorbeeld {k}", ParagraphStyle_small()), P(ttl, title), Spacer(1, 2 * mm),
                  P("Wat erin zit", h1), P(what, body)]
+        story += _detail(fn.__name__, figs)
+        if figs:
+            story.append(P("De rekenpakketten", h1))
         for p in files[:3]:
             pkg = read_package(p)
             pic = picture(pkg)
@@ -222,7 +318,8 @@ def build(folder):
         doc.build(story)
         index.append(f"| {k} | [{ttl}]({slug}/{slug}.pdf) | {len(files)} | {len(rows)}{'' if all(r['ok'] for r in rows) else ' (niet alle binnen tolerantie)'} |")
         print(f"{slug}: {len(files)} packages, {len(rows)} checks, {time.time() - t0:.0f} s", flush=True)
-    (folder / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
+    if not names:
+        (folder / "README.md").write_text("\n".join(index) + "\n", encoding="utf-8")
     return bad
 
 
@@ -232,4 +329,4 @@ def ParagraphStyle_small():
 
 
 if __name__ == "__main__":
-    sys.exit(1 if build(sys.argv[1] if len(sys.argv) > 1 else "examples-library") else 0)
+    sys.exit(1 if build(sys.argv[1] if len(sys.argv) > 1 else "examples-library", sys.argv[2:] or None) else 0)

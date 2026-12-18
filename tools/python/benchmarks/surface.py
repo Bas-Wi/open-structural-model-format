@@ -216,8 +216,8 @@ def hertz_surface(nc=32, nb=21):
     scatter = np.abs(p[use] / (math.sqrt(kk[1]) * np.sqrt(np.clip(1 - x[use] ** 2 * (-kk[0] / kk[1]), 1e-9, None))) - 1).max()
     hertz_surface.scatter = scatter
     return [result(name, "contact force / applied force", fj.sum() / t, 0.5 * F, "N/m", "equilibrium", tol=1e-6),
-            result(name, "largest contact pressure (ellipse through the nodal pressures)", math.sqrt(kk[1]), p_ref, "Pa", src, tol=0.03),
-            result(name, "contact half-width", 3 * math.pi * xbar / 4, a_ref, "m", src, tol=0.03),
+            result(name, "largest contact pressure (ellipse through the nodal pressures)", math.sqrt(kk[1]), p_ref, "Pa", src, tol=0.02),
+            result(name, "contact half-width", 3 * math.pi * xbar / 4, a_ref, "m", src, tol=0.02),
             result(name, "iterations converged", 1.0 if r.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
 
 
@@ -276,4 +276,248 @@ def leaf_springs_members():
     return leaf_springs(members=True)
 
 
-BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs, leaf_springs_members, contact_region]
+def _beam_patch(L, EI, W, a, c, x):
+    """Deflection at x of a simply supported beam under W spread evenly over the length c around a (beam theory)."""
+    def point(P, a, x):
+        b = L - a
+        if x > a:
+            a, b, x = b, a, L - x
+        return P * b * x * (L * L - b * b - x * x) / (6 * L * EI)
+    n = 200
+    return sum(point(W / n, a - c / 2 + (k + 0.5) * c / n, x) for k in range(n))
+
+
+def sliding_block(mu=0.0):
+    """A block is slid 0.45 m along a simply supported strip, nine element lengths: with finite sliding the contact
+    goes along with the block."""
+    L, b, t, W, c, h = 2.0, 0.2, 0.02, 500.0, 0.1, 0.05
+    x0, slide = 0.30, 0.45
+    Em = 2.0e11
+    EI = Em * b * t ** 3 / 12
+    B = Builder("surface-sliding-block" + ("-friction" if mu else ""), global_restraints={})
+    mat = B.material(Em, 0.0, name="Steel")
+    ns, strip = _plate(B, B.shell_property(mat, t), 0, L, 0, b, 40, 2, 0.0)
+    for j, nd in enumerate(ns[0]):
+        B.support(nd, ["x", "y", "z"])
+    for nd in ns[-1]:
+        B.support(nd, ["y", "z"])
+    g = Grid(B, np.linspace(x0 - c / 2, x0 + c / 2, 3), np.linspace(0, b, 3), np.linspace(t / 2, t / 2 + h, 2)).fill("hex8", B.solid_property(mat))
+    block = [e for ids in g.cells.values() for e in ids]
+    lc = B.loadcase("weight and slide")
+    wgt = lambda i: 0.25 if i in (0, 2) else 0.5
+    for (i, j, k), nd in g.N.items():
+        # pushed along at the middle of its top, so that it is free to follow the slope of the strip
+        push = i == 1 and k == 1
+        B.support(nd, (["x"] if push else []) + ["y", "xx", "yy", "zz"])
+        if push:
+            B.load("SupportDisplacementLoad", lc, node=nd, values={"ux": slide})
+        if k == 1:
+            B.load("NodeLoad", lc, node=nd, coordinate_system="global", values={"fz": -W * wgt(i) * wgt(j)})
+    B.contact(block, strip, friction=mu, name="block on strip", sliding="finite")
+    if mu:
+        # with friction the slide is a history: 18 steps of half an element length
+        B.task("nonlinear_static", [B.case("slide", {lc: 1.0})], geometric=False, material=False, load_steps=18)
+    else:
+        B.task("linear_static", [B.case("slide", {lc: 1.0})])
+    run = Run(B)
+    q = run.case().quantities["contact_force"]
+    cf = np.asarray(q["values"])
+    xs = np.array([run.xyz(n)[0] + run.u(n)[0] for n in q["rows"]])
+    a = x0 + slide
+    name = "Finite sliding: a block slid nine element lengths along a simply supported strip" + (f", friction {mu}" if mu else "")
+    src = "beam theory: W spread over the length of the block at its new place"
+    mid, at = ns[20][1], ns[15][1]
+    out = [result(name, "sum of the normal forces", cf[:, 0].sum(), W, "N", "equilibrium" + (" (the strip slopes a little under the block, so the friction carries a small part)" if mu else ""), tol=1e-3 if mu else 1e-4),
+           result(name, "place of the resultant of the contact pressure", (cf[:, 0] * xs).sum() / cf[:, 0].sum(), a + mu * h, "m",
+                  "moment equilibrium of the block: its middle after sliding" + (", moved by mu times its height (pushed at the top, friction at the bottom)" if mu else ""), tol=0.002),
+           result(name, "iterations converged", 1.0 if run.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0)]
+    if mu:
+        out.append(result(name, "sum of the friction forces", float(np.hypot(cf[:, 1].sum(), cf[:, 2].sum())), mu * cf[:, 0].sum(), "N", "Coulomb: the block slides, mu times the normal force", tol=1e-6))
+    else:
+        out += [result(name, "deflection of the strip under the block", -run.u(at)[2], _beam_patch(L, EI, W, a, c, 0.75), "m", src, tol=0.01),
+                result(name, "deflection of the strip at midspan", -run.u(mid)[2], _beam_patch(L, EI, W, a, c, 1.0), "m", src, tol=0.01)]
+    return out
+
+
+def sliding_block_friction():
+    """The same with friction: the block slides, so the friction is mu times the weight."""
+    return sliding_block(mu=0.2)
+
+
+def _shell_member(B, name, corners, prop, elements):
+    """A Shell of the Structural Model with the given corners; the elements name it as their source."""
+    nodes = [B._obj("nodes", "Node", position=[float(v) for v in c]) for c in corners]
+    shell = B._obj("shells", "Shell", name=name, group="G1", outline={"nodes": nodes}, shell_property=prop)
+    for e in B.elements:
+        if e["id"] in set(elements):
+            e["source"] = shell
+    return shell
+
+
+def _number_above(B):
+    """Generated nodes and elements number above those of the Structural Model [O16]."""
+    B.nodes["number"] = [n + 100 for n in B.nodes["number"]]
+    for e in B.elements:
+        e["number"] += 100
+
+
+def self_contact():
+    """One folded strip: two legs joined by a web at the root. The contact is the surface against itself."""
+    L, b, t1, t2, gap, P = 1.0, 0.2, 0.02, 0.015, 0.004, 400.0
+    Em = 2.0e11
+    c1, c2 = L ** 3 / (3 * Em * b * t1 ** 3 / 12), L ** 3 / (3 * Em * b * t2 ** 3 / 12)
+    R = (P * c1 - gap) / (c1 + c2)
+    B = Builder("surface-self-contact")
+    mat = B.material(Em, 0.0, name="Steel")
+    z2 = -(t1 + t2) / 2 - gap
+    p1, p2 = B.shell_property(mat, t1), B.shell_property(mat, t2)
+    n1, e1 = _plate(B, p1, 0, L, 0, b, 10, 2, 0.0)
+    n2, e2 = _plate(B, p2, 0, L, 0, b, 7, 2, z2)
+    web = [B.element("quad4", [n2[0][j], n2[0][j + 1], n1[0][j + 1], n1[0][j]], p1) for j in range(2)]
+    for n in (n1, n2):
+        for nd in n[0]:
+            B.support(nd, ["x", "y", "z", "xx", "yy", "zz"])
+    lc = B.loadcase("P")
+    for j, nd in enumerate(n1[-1]):
+        B.load("NodeLoad", lc, node=nd, coordinate_system="global", values={"fz": -P * (0.25 if j in (0, 2) else 0.5)})
+    strip = e1 + web + e2
+    B.contact(strip, strip, name="folded strip on itself")
+    B.task("linear_static", [B.case("P", {lc: 1.0})])
+    run = Run(B)
+    c = _contact(run)
+    name = "Self contact: a folded strip whose legs close on each other"
+    src = "beam theory: contact at the tip, R = (P L^3 / 3 E I1 - gap) / (L^3 / 3 E I1 + L^3 / 3 E I2)"
+    return [result(name, "contact force (all nodes, both legs)", c[:, 0].sum(), R, "N", src, tol=0.02),
+            result(name, "tip deflection of the upper leg", -run.u(n1[-1][1])[2], (P - R) * c1, "m", src, tol=0.02),
+            result(name, "tip deflection of the lower leg", -run.u(n2[-1][1])[2], R * c2, "m", src, tol=0.02)]
+
+
+def beam_on_plate(members=False):
+    """A cantilever Beam above a cantilever plate: the Beam is the line of a contact surface."""
+    L, b, t1, t2, gap, P = 1.0, 0.2, 0.02, 0.015, 0.004, 400.0
+    Em = 2.0e11
+    I1 = b * t1 ** 3 / 12
+    c1, c2 = L ** 3 / (3 * Em * I1), L ** 3 / (3 * Em * b * t2 ** 3 / 12)
+    R = (P * c1 - gap) / (c1 + c2)
+    B = Builder("surface-beam-on-plate" + ("-members" if members else ""))
+    mat = B.material(Em, 0.0, name="Steel")
+    z2 = -(t1 + t2) / 2 - gap
+    n2, e2 = _plate(B, B.shell_property(mat, t2), 0, L, 0, b, 7, 2, z2)
+    prop = B.beam_property(mat, B.section(area=b * t1, i_y=I1, i_z=t1 * b ** 3 / 12, i_t=b * t1 ** 3 / 3, shear_area_y=1.0e3, shear_area_z=1.0e3))
+    nb = [B.node(x, b / 2, 0.0) for x in np.linspace(0, L, 11)]
+    beam = [B.element("beam2", [nb[k], nb[k + 1]], prop) for k in range(10)]
+    for nd in [nb[0]] + list(n2[0]):
+        B.support(nd, ["x", "y", "z", "xx", "yy", "zz"])
+    lc = B.loadcase("P")
+    B.load("NodeLoad", lc, node=nb[-1], coordinate_system="global", values={"fz": -P})
+    # the contact line of the Beam is its underside: half its depth from the axis; it is as wide as the Beam
+    if members:
+        plate = _shell_member(B, "plate", [(0, 0, z2), (L, 0, z2), (L, b, z2), (0, b, z2)], B.structural["shell_properties"][0]["id"], e2)
+        ends = [B._obj("nodes", "Node", position=[x, b / 2, 0.0]) for x in (0.0, L)]
+        member = B._obj("beams", "Beam", name="beam", group="G1", node_i=ends[0], node_j=ends[1], beam_property=prop)
+        next(o for o in B.structural["beams"] if o["id"] == member)["number"] = 2      # elements share one number sequence [O3]
+        for e in B.elements:
+            if e["id"] in set(beam):
+                e["source"] = member
+        _number_above(B)
+        B.member_contact({"members": [member], "offset": t1 / 2, "width": b}, [plate], name="beam on plate")
+    else:
+        B.contact({"elements": beam, "offset": t1 / 2, "width": b}, e2, name="beam on plate")
+    B.task("linear_static", [B.case("P", {lc: 1.0})])
+    run = Run(B)
+    c = _contact(run)
+    name = "Contact of a Beam on a Shell: a cantilever beam with a gap of 4 mm above a cantilever plate" + (", between the Beam and the Shell of the Structural Model" if members else "")
+    src = "beam theory: contact at the tip, R = (P L^3 / 3 E I1 - gap) / (L^3 / 3 E I1 + L^3 / 3 E I2)"
+    return [result(name, "contact force", c[:, 0].sum(), R, "N", src, tol=0.02),
+            result(name, "tip deflection of the beam", -run.u(nb[-1])[2], (P - R) * c1, "m", src, tol=0.02),
+            result(name, "tip deflection of the plate", -run.u(n2[-1][1])[2], R * c2, "m", src, tol=0.02),
+            result(name, "nodes in contact", float((c[:, 0] > 0).sum()), 1.0, "-", "the tip only", tol=0)]
+
+
+def crossing_beams():
+    """Two simply supported Beams that cross at midspan with a gap: the upper one is loaded and comes to rest on the lower one."""
+    L1, L2, d, gap, P = 2.0, 1.5, 0.05, 0.002, 2000.0
+    Em = 2.0e11
+    I = d ** 4 / 12
+    c1, c2 = L1 ** 3 / (48 * Em * I), L2 ** 3 / (48 * Em * I)
+    R = (P * c1 - gap) / (c1 + c2)
+    B = Builder("surface-crossing-beams")
+    mat = B.material(Em, 0.0, name="Steel")
+    prop = B.beam_property(mat, B.section(area=d * d, i_y=I, i_z=I, i_t=2 * I, shear_area_y=1.0e3, shear_area_z=1.0e3))
+    na = [B.node(x, 0.0, 0.0) for x in np.linspace(-L1 / 2, L1 / 2, 9)]
+    nc = [B.node(0.0, y, -d - gap) for y in np.linspace(-L2 / 2, L2 / 2, 7)]
+    ea = [B.element("beam2", [na[k], na[k + 1]], prop) for k in range(8)]
+    ec = [B.element("beam2", [nc[k], nc[k + 1]], prop) for k in range(6)]
+    B.support(na[0], ["x", "y", "z", "xx"])
+    B.support(na[-1], ["y", "z"])
+    B.support(nc[0], ["x", "y", "z", "yy"])
+    B.support(nc[-1], ["x", "z"])
+    lc = B.loadcase("P")
+    B.load("NodeLoad", lc, node=na[4], coordinate_system="global", values={"fz": -P})
+    B.contact({"elements": ea, "offset": d / 2}, {"elements": ec, "offset": d / 2}, name="beam on beam")
+    B.task("linear_static", [B.case("P", {lc: 1.0})])
+    run = Run(B)
+    c = _contact(run)
+    name = "Contact of two crossing Beams with a gap of 2 mm"
+    src = "beam theory: R = (P L1^3 / 48 E I - gap) / (L1^3 / 48 E I + L2^3 / 48 E I)"
+    return [result(name, "contact force", c[:, 0].sum(), R, "N", src, tol=0.005),
+            result(name, "deflection of the upper beam at midspan", -run.u(na[4])[2], (P - R) * c1, "m", src, tol=0.005),
+            result(name, "deflection of the lower beam at midspan", -run.u(nc[3])[2], R * c2, "m", src, tol=0.005),
+            result(name, "contact points", float(len(c)), 1.0, "-", "the crossing", tol=0)]
+
+
+def edge_on_plate(members=False):
+    """A strip on its edge (bending in its own plane) above a cantilever plate: the lower edge of the strip is the contact line."""
+    L, hh, tw, b, t2, gap, P = 1.0, 0.05, 0.01, 0.2, 0.015, 0.002, 400.0
+    Em = 2.0e11
+    I1 = tw * hh ** 3 / 12
+    c1 = L ** 3 / (3 * Em * I1) + L / (5 / 6 * tw * hh * Em / 2)        # with the shear deformation of the deep strip
+    c2 = L ** 3 / (3 * Em * b * t2 ** 3 / 12)
+    R = (P * c1 - gap) / (c1 + c2)
+    B = Builder("surface-edge-on-plate" + ("-members" if members else ""))
+    mat = B.material(Em, 0.0, name="Steel")
+    n2, e2 = _plate(B, B.shell_property(mat, t2), 0, L, 0, b, 7, 2, -hh / 2 - gap - t2 / 2)
+    pw = B.shell_property(mat, tw)
+    nx, nz = 40, 4
+    strip = []
+    nw = [[B.node(x, b / 2, z) for z in np.linspace(-hh / 2, hh / 2, nz + 1)] for x in np.linspace(0, L, nx + 1)]
+    for i in range(nx):
+        for k in range(nz):
+            strip.append(B.element("quad4", [nw[i][k], nw[i + 1][k], nw[i + 1][k + 1], nw[i][k + 1]], pw))
+    for nd in list(nw[0]) + list(n2[0]):
+        B.support(nd, ["x", "y", "z", "xx", "yy", "zz"])
+    for row in nw:
+        for nd in row:
+            B.support(nd, ["y", "xx", "zz"])                              # the strip stays in its plane
+    lc = B.loadcase("P")
+    for k, nd in enumerate(nw[-1]):
+        B.load("NodeLoad", lc, node=nd, coordinate_system="global", values={"fz": -P * (0.5 if k in (0, nz) else 1.0) / nz})
+    if members:
+        zp = -hh / 2 - gap - t2 / 2
+        plate = _shell_member(B, "plate", [(0, 0, zp), (L, 0, zp), (L, b, zp), (0, b, zp)], B.structural["shell_properties"][0]["id"], e2)
+        web = _shell_member(B, "strip on its edge", [(0, b / 2, -hh / 2), (L, b / 2, -hh / 2), (L, b / 2, hh / 2), (0, b / 2, hh / 2)], pw, strip)
+        _number_above(B)
+        B.member_contact({"edges": [{"shell": web, "edge": 1}]}, [plate], name="edge on plate")
+    else:
+        B.contact({"nodes": [row[0] for row in nw]}, e2, name="edge on plate")
+    B.task("linear_static", [B.case("P", {lc: 1.0})])
+    run = Run(B)
+    c = _contact(run)
+    name = "Contact of a Shell edge on a Shell: a strip on its edge with a gap of 2 mm above a cantilever plate" + (", edge 1 of the Shell of the Structural Model" if members else "")
+    src = "beam theory with shear deformation of the strip: contact at the tip, R = (P c1 - gap) / (c1 + c2)"
+    return [result(name, "contact force", c[:, 0].sum(), R, "N", src, tol=0.02),
+            result(name, "tip deflection of the strip", -run.u(nw[-1][0])[2], (P - R) * c1, "m", src, tol=0.02),
+            result(name, "tip deflection of the plate", -run.u(n2[-1][1])[2], R * c2, "m", src, tol=0.02)]
+
+
+def beam_on_plate_members():
+    """The same, with the contact between the Beam and the Shell of the Structural Model."""
+    return beam_on_plate(members=True)
+
+
+def edge_on_plate_members():
+    """The same, with the contact on edge 1 of the Shell of the Structural Model."""
+    return edge_on_plate(members=True)
+
+
+BENCHMARKS = [hertz_surface, solid_on_solid, shell_on_solid, solid_on_shell, shell_on_shell, leaf_springs, leaf_springs_members, contact_region, sliding_block, sliding_block_friction, self_contact, beam_on_plate, beam_on_plate_members, crossing_beams, edge_on_plate, edge_on_plate_members]

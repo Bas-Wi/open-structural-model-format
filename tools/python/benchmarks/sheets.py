@@ -19,7 +19,7 @@ from osmf_generate.beams import generate_package
 from osmf_import.ifc import write_package
 from osmf_solver.cli import solve_file
 
-from .common import OUT, result
+from .common import OUT, WRITTEN, result
 
 LIB = Path(__file__).resolve().parent.parent / "osmf_sheets" / "library"
 IPE300 = dict(h=0.300, b=0.150, t_w=0.0071, t_f=0.0107, r=0.015)
@@ -89,6 +89,7 @@ def build(folder):
                      name="Staalliggers UGT")
     final = folder / "sheets-steel-beams.smf"
     add_design_check(step, final, LIB / "staalligger-sls.osheet", objs, [{"combination": U(71)}], name="Staalliggers BGT")
+    WRITTEN.append(final)                     # for the example library
     solved, _, _ = solve_file(final, folder / "solved", quiet=True)
     return folder / "solved" / final.name, beams
 

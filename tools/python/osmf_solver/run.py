@@ -222,7 +222,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         if cab:
             q["cable_geometry"] = dict(rows=[c[0] for c in cab], values=np.array([c[1:] for c in cab]), location_type="element_centroid", coordinate_system="element_deformed",
                                        components="sag length", units="m m")
-    cont = getattr(sys, "contacts", [])
+    cont = [s for s in getattr(sys, "contacts", []) if s.paired]
     if cont:
         # per slave node of a surface contact: normal force (compression positive), friction, pressure and opening
         v = np.zeros((len(cont), 5))
@@ -373,13 +373,25 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 for cid in t.get("cases", []):
                     case = cases[cid]
                     drv = done[sub["driving"][cid]]
-                    gsys = System(pkg, pkg.analysis_models[drv.attrs["analysis_model"]], warn=lambda m: None)
+                    gsys = getattr(drv, "sys", None) or System(pkg, pkg.analysis_models[drv.attrs["analysis_model"]], warn=lambda m: None)
                     field = submodel.Field(gsys, drv.u, sub.get("tolerance", 0.05))
                     am2, values = submodel.prepare(am, field, sub["nodes"], w)
                     sys = System(tpkg, am2, offsets=off, warn=w)
                     factors = {l["loadcase"]: l["factor"] for l in case["loads"]}
                     factors["submodel-boundary"] = 1.0
                     submodel.apply(sys, values, "submodel-boundary")
+                    if sub.get("loads") or sub.get("force_nodes"):
+                        gf = getattr(drv, "factors", None)
+                        if gf is None:
+                            gf = {l["loadcase"]: l["factor"] for l in cases[drv.case_id]["loads"]}
+                        items = submodel.cut_loads(gsys, drv.u, gf, am2, sub.get("force_nodes", []), sub.get("tolerance", 0.05), w,
+                                                    float(sub.get("force_factor", 1.0))) if sub.get("force_nodes") else []
+                        for ld in sub.get("loads", []):
+                            F, M, X = submodel.beam_end_load(gsys, drv.u, gf, ld["beam"], ld["node"])
+                            f = float(ld.get("factor", 1.0))
+                            items.append(([am2.node_index[n] for n in ld["nodes"]], f * F, f * M, X))
+                        submodel.apply_loads(sys, items, "submodel-loads")
+                        factors["submodel-loads"] = 1.0
                     sol = analysis.solve_static(sys, factors)
                     cr = CaseResult(cid, dict(label=case.get("name", ""), task=t["id"], analysis_model=am.id, analysis_type=kind))
                     cr.u = sol.u
@@ -406,6 +418,14 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
             if kind not in ("linear_static", "nonlinear_static", "linear_buckling", "modal", "response_spectrum"):
                 log.append((t, [f"Analysis Type {kind!r} is not supported; Task skipped"]))
                 continue
+            states = {cid: ((cases[cid].get("extensions") or {}).get("osmf_solver") or {}).get("traffic_state") for cid in t.get("cases", [])}
+            states = {cid: st for cid, st in states.items() if st}
+            if states and kind != "linear_static":
+                log.append((t, ["traffic_state is read for linear_static Cases only; Task skipped"]))
+                continue
+            if any(st["case"] not in done for st in states.values()):
+                again.append(t)
+                continue
             sys = System(tpkg, am, offsets=off, warn=w)
             consistent = ((t.get("extensions") or {}).get("osmf_solver") or {}).get("mass_formulation", "consistent") != "lumped"
             res = []
@@ -414,6 +434,15 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                 case = cases[cid]
                 factors = {l["loadcase"]: l["factor"] for l in case["loads"]}
                 cr = CaseResult(cid, dict(label=case.get("name", ""), task=t["id"], analysis_model=am.id, analysis_type=kind))
+                if cid in states:
+                    from .traffic import governing_load
+                    st = states[cid]
+                    lc = "traffic-state-" + cid
+                    conf = governing_load(tpkg, sys, done[st["case"]], st, lc, w)
+                    factors[lc] = float(st.get("factor", 1.0))
+                    cr.placement = conf                            # in memory only, for drawing
+                    msgs.append(f"Case {case.get('name', cid)}: the governing placement of the traffic Case ({len(conf['lanes'])} lanes, "
+                                f"{len(conf['vehicles'])} vehicles) is added to its loads (traffic_state)")
                 if kind in ("linear_static", "nonlinear_static"):
                     geo = kind == "nonlinear_static" and at.get("geometric", False)
                     for b in sys.beams:
@@ -435,7 +464,10 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         conv = at.get("convergence") or {}
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
-                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None)
+                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
+                                                        grow_iter=int(ext.get("step_growth_iterations", 6)),
+                                                        line_search=ext.get("line_search", False),
+                                                        min_step=ext.get("min_step_fraction"))
                         if sequence and sol.completion == "complete":
                             prev_sol = sol
                         if sol.path:
@@ -444,6 +476,8 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         sol = analysis.solve_static(sys, factors, geometric=geo)
                     cr.u = sol.u
                     cr.quantities = extract(sys, sol, pos_of(cid))
+                    if kind == "linear_static":
+                        cr.sys, cr.factors = sys, dict(factors)        # in memory, for a submodel driven by this Case
                     if kind == "nonlinear_static":
                         cr.attrs.update(completion=sol.completion, load_factor=float(sol.load_factor))
                         if getattr(sol, "max_load_factor", None) is not None and stepped:

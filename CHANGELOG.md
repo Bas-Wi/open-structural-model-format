@@ -31,6 +31,11 @@ Combinations and Envelopes).
   `contact_force`. New document `specification/contact.md` and schema
   `contact.schema.json`.
 
+- Contact [K18]: a Contact Surface may hold Beams (`members`) and Shell
+  edges (`edges`) as lines, with `offset` and `width`; `slave` and `master`
+  may be the same surface (self contact); `sliding` `finite` is defined. An
+  Analysis Contact Surface has `nodes` for a line of analysis nodes.
+
 - Influence and traffic (#36): Analysis Types `influence` (unit load on a Load
   Plane at points, along a line or on a grid; results with a load-point axis)
   and `traffic` (most unfavourable placement of a Traffic Load Model, stored as
@@ -91,8 +96,14 @@ Combinations and Envelopes).
   stages and `initial_case` [K15] (#44).
 
 ### Tools
-### Tools
 
+- `osmf-import-tekla` reads a model shared from Tekla Structures (`.tekla`, a TrimBIM model) into a Geometry
+  Model (one Geometry Object per part, bolt group, weld, rebar and pour, with the GUID as `source_id`) and a
+  Structural Model (flat plates as Shells, bars as Beams with their cross-section as a geometry Section), each
+  element with `geometry_source` [GM1–GM3]. The layout of the file is not published; it was worked out from one
+  model, and every import compares the volume per part with the VOLUME of Tekla. See `docs/importer-guide.md` §9.
+- Validator: `source_id` of a Geometry Object is not taken for a reference when it has the form of a UUID, as a
+  Tekla GUID has [GM2].
 - Validator: checks deltas on analysis objects (target type, `property`
   of the right kind, one Analysis Model per State, no mixing with Structural
   Model deltas) [T11]; warns when a Combination or Envelope combines Cases of

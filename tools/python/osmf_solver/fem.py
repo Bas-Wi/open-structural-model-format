@@ -381,7 +381,7 @@ class System:
         self.n = am.n_nodes
         self.ndof = 6 * self.n
         self.beams, self.springs, self.continua = [], [], []
-        from . import continuum, shells, solids  # noqa: F401 (registers the shapes)
+        from . import continuum, mitc, shells, solids, solidshell  # noqa: F401 (registers the shapes)
         for k, row in enumerate(am.elements):
             if active is not None and not active(row):
                 continue
@@ -660,9 +660,14 @@ class System:
         """mats: iterable of (dofs, dense matrix). Returns a CSR matrix on all DOFs."""
         ii, jj, vv = [], [], []
         for dofs, K in mats:
-            n = len(dofs)
-            ii.append(np.repeat(dofs, n))
-            jj.append(np.tile(dofs, n))
+            dofs = np.asarray(dofs)
+            n = dofs.shape[-1]
+            if dofs.ndim == 2:                  # a batch: (m, n) DOFs and (m, n, n) matrices
+                ii.append(np.repeat(dofs, n, axis=1).ravel())
+                jj.append(np.tile(dofs, (1, n)).ravel())
+            else:
+                ii.append(np.repeat(dofs, n))
+                jj.append(np.tile(dofs, n))
             vv.append(np.asarray(K).ravel())
         if not ii:
             return sp.csr_matrix((self.ndof, self.ndof))
@@ -698,10 +703,13 @@ class System:
         return P
 
     def prescribed_vector(self, factors):
+        """Prescribed displacements of supported DOFs; a coupled DOF whose source is prescribed follows it."""
         up = np.zeros(self.ndof)
         for lc, f in factors.items():
             for d, v in self.prescribed.get(lc, {}).items():
                 up[d] += f * v
+        if getattr(self, "slaves", None) and up.any():
+            up = self.T_all @ up
         return up
 
     def element_mass(self):

@@ -19,6 +19,7 @@ from .corot import Corot, expm, logm
 
 
 DEBUG = bool(os.environ.get("OSMF_DEBUG"))
+LINESEARCH = bool(os.environ.get("OSMF_LINESEARCH"))
 
 
 class NLSolution:
@@ -80,6 +81,19 @@ class Model:
             if id(b) in self.fib:
                 self.hist[id(b)] = self.fib[id(b)].new()
         self.trial = {}
+        # Solids evaluated together: same class, shape, Material law and elastic matrix
+        from .solids import Solid, SolidBatch
+        groups = {}
+        for c in sys.continua:
+            if type(c) is Solid:
+                pl = c.plastic if material else None
+                if not geometric and not pl:
+                    continue
+                law = None if not pl else (pl["f_y"], pl["hardening"], pl.get("finite"), repr(pl.get("fracture")),
+                                          None if "curve" not in pl else (pl["curve"][0].tobytes(), pl["curve"][1].tobytes()))
+                groups.setdefault((c.sh.name, bool(c.enh), law, c.D.tobytes()), []).append(c)
+        self.batches = [SolidBatch(cs) for cs in groups.values()]
+        self.batched = {id(c) for b in self.batches for c in b.cs}
 
     def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
         """Internal forces (ndof) and tangent stiffness at the state (u, Rn) under the factored loads."""
@@ -119,7 +133,18 @@ class Model:
             np.add.at(f, b.dofs, fe)
             if tangent:
                 mats.append((b.dofs, Ke))
+        for bt in self.batches:
+            c0 = bt.cs[0]
+            pl = c0.plastic if self.material else None
+            fe, Ke, news = bt.state(ut[bt.nodes], factors, self.geometric, pl, [self.hist[id(c)] for c in bt.cs], tangent)
+            for c, new in zip(bt.cs, news):
+                self.trial[id(c)] = new
+            np.add.at(f, bt.dofs.ravel(), fe.ravel())
+            if tangent:
+                mats.append((bt.dofs, Ke))
         for c in sys.continua:
+            if id(c) in self.batched:
+                continue
             if c.kind == "solid":
                 pl = c.plastic if self.material else None
                 if not self.geometric and not pl and sol is None:
@@ -191,7 +216,7 @@ class Model:
             if sp.mu is not None:
                 sp.commit()
         for k, new in self.trial.items():
-            self.hist[k] = dict(ep=new["ep"], peeq=new["peeq"], a=new["a"])
+            self.hist[k] = {key: new[key] for key in ("ep", "peeq", "a", "dmg", "eta") if key in new}
 
 
 def _apply(u, Rn, du):
@@ -209,7 +234,7 @@ def _apply(u, Rn, du):
     return u, Rn
 
 
-def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
+def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30, grow_iter=6, line_search=False, min_step=None,
                     control=None, on_step=None, start=None):
     """Follows the equilibrium path from lambda = 0 to 1.
 
@@ -224,9 +249,11 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     sys.K_linear()          # sets k_fixed
     sol = NLSolution(sys, factors)
     f0 = dict(start.factors) if start is not None else {}
+    from . import contact
     if start is None:
         for sp in sys.springs:
             sp.slip = np.zeros(2)
+        contact.reset(sys)
     has_cable = any(b.cable for b in sys.beams)
     friction = any(sp.mu is not None for sp in sys.springs)
     for b in sys.beams:
@@ -275,18 +302,33 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             # a slack cable without weight has no stiffness: under load control its weight and loads are at the
             # value of the end of the step from the first iteration on
             cf = scaled(min(lam0 + dlam_load, 1.0)) if has_cable and mode == "load" and it == 1 else None
-            fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
+            contact.update(sys, u, it)            # finite sliding: the pairing follows the deformation
+            try:
+                fint, K, nonlin = model.evaluate(u, Rn, scaled(lam), cable_factors=cf)
+            except (np.linalg.LinAlgError, FloatingPointError) as err:
+                if DEBUG:
+                    print(f"step {step} it {it}: {err}", flush=True)
+                break                              # an element turned inside out: a shorter step
+            if not np.all(np.isfinite(fint)):
+                break
             r = P0 + lam * P1 - fint
             ref = max(np.linalg.norm(fint), np.linalg.norm(P0 + lam * P1), 1e-3 * model.fscale, 1e-30)
             rn = np.linalg.norm(T.T @ r)
             if DEBUG:
-                print(f"step {step} it {it} lam {lam:.4f} residual {rn / ref:.3e}", flush=True)
+                where = ""
+                if os.environ.get("OSMF_DEBUG") == "2":
+                    rr = np.abs(T @ (T.T @ r)).reshape(-1, 6)[:, :3].max(axis=1)
+                    k = int(np.argmax(rr))
+                    where = f" largest at {np.round(np.asarray(sys.xyz)[k] * 1e3, 2).tolist()} mm ({rr[k]:.3e} N)"
+                print(f"step {step} it {it} lam {lam:.4f} residual {rn / ref:.3e}{where}", flush=True)
             if it > 1 and rn <= tol * ref and dnorm <= 1e-6 * max(np.linalg.norm(u[tmask]), 1e-30) + 1e-14:
                 converged = True
                 break
             try:
                 sv = solver(K)
-            except RuntimeError:
+            except RuntimeError as err:
+                if DEBUG:
+                    print(f"step {step} it {it}: {err}", flush=True)
                 break
             du1 = sv(r)
             du2 = up1 + sv(P1 - K @ up1)
@@ -310,16 +352,19 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             du = du1 + dlam * du2
             if not np.all(np.isfinite(du)):
                 break
-            if friction and mode == "load" and it > 1:
+            if (friction or line_search or (LINESEARCH and nonlin)) and mode == "load" and it > 1:
                 # contact with friction: shorten the step while the residual does not go down
                 alpha, best = 1.0, None
                 for _ in range(5):
                     ut_, Rn_ = _apply(u, Rn, alpha * du)
-                    f_, _, _ = model.evaluate(ut_, Rn_, scaled(lam + dlam), tangent=False)
-                    rn_ = np.linalg.norm(T.T @ (P0 + (lam + dlam) * P1 - f_))
+                    try:
+                        f_, _, _ = model.evaluate(ut_, Rn_, scaled(lam + dlam), tangent=False)
+                        rn_ = np.linalg.norm(T.T @ (P0 + (lam + dlam) * P1 - f_))
+                    except (np.linalg.LinAlgError, FloatingPointError):
+                        rn_ = np.inf
                     if best is None or rn_ < best[0]:
                         best = (rn_, alpha)
-                    if rn_ < rn:
+                    if rn_ < rn or (line_search == "inversion" and np.isfinite(rn_)):
                         break
                     alpha *= 0.5
                 du = best[1] * du
@@ -338,6 +383,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                 break
             if mode == "load":
                 dlam_load /= 2
+                if min_step is not None and dlam_load < min_step / steps:
+                    sol.completion = "not_converged"         # the step became smaller than the smallest allowed
+                    break
             elif mode == "arc_length":
                 dl /= 2
             else:
@@ -356,6 +404,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         if abs(lam - 1.0) < 1e-9:
             lam = 1.0
         model.commit()
+        contact.committed(sys, u)
         du_prev = Du
         lam_max = max(lam_max, lam)
         sol.u, sol.Rn, sol.load_factor, sol.max_load_factor, sol.steps = u, Rn, lam, lam_max, step
@@ -366,7 +415,7 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             on_step(sol)
         if lam >= 1.0 - 1e-12:
             break
-        if mode == "load" and dlam_load < 1.0 / steps and it <= 6:
+        if mode == "load" and dlam_load < 1.0 / steps and it <= grow_iter:
             dlam_load = min(2 * dlam_load, 1.0 / steps)
         if mode == "arc_length":
             dl *= min(max(np.sqrt(5.0 / max(it - 1, 1)), 0.5), 1.5) if (path or {}).get("adaptive", True) else 1.0

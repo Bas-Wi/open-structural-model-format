@@ -194,3 +194,38 @@ Equivalent horizontal forces are ordinary Loads, not Imperfections.
   displacements. Where members with different offsets meet, the program
   output itself is often slightly out of balance; report it rather than
   correct it.
+
+## 9. Tekla Structures (`.tekla`)
+
+`osmf-import-tekla model.tekla model.smf` (`pip install brotli`) reads a model
+shared from Tekla Structures. The file is a zip with `model.trb.br`, a
+TrimBIM model. Trimble publishes no description of it; the layout was worked
+out from one model of Tekla Structures 2023, and a file with another layout
+is refused. Check every import with the log `model.import-log.json` that is
+written next to the package.
+
+| In the file | In the package |
+|---|---|
+| The file | Geometry Import with `format` `tekla` and the checksum of the file; the file is listed as `external` in the manifest |
+| Part, bolt group, weld, rebar, pour | Geometry Object: GUID as `source_id`, kind as `class`, a checksum of properties, placement and solid |
+| Flat part, thin compared with its width | Shell on the mid-plane, outline of the largest face, Shell Property per material and thickness |
+| Other part with a constant cross-section | Beam through the centroid of the cross-section; the cut at mid-length is a geometry Section |
+| PROFILE, PART_POS, CLASS_ATTR, GUID | `extensions.tekla` of the element |
+
+Only parts whose MATERIAL_TYPE is asked for become elements (`--materials`,
+default `STEEL`). Points closer than `--merge` (default 1 mm) share a Node.
+
+What an importer of a physical model has to say and this one does:
+
+- It makes no connections. Plates and bars end at each other's faces; welds,
+  bolts and rivets join them. They are in the Geometry Model, not in the
+  Structural Model. Rivets modelled as parts (profiles such as `D22`,
+  `CAP35`) are recognised by their profile and stay Geometry Objects.
+- Bent plates, plates without a constant thickness and bars whose volume
+  differs more than 5 % from area times length are skipped and counted.
+- The solids have no holes and no root radii. The area of a rolled profile is
+  therefore 2 to 3 % less than that of the profile; the profile name is kept
+  so that a Section from a library can replace the outline.
+- The log compares area times length of every element with the VOLUME of
+  Tekla (the gross volume) and gives the totals.
+

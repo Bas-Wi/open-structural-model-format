@@ -17,9 +17,14 @@ def patch_test():
     """Uniaxial tension on a distorted block: every shape must give the exact uniform stress."""
     out = []
     E, nu, p = 2.0e11, 0.3, 1.0e8
-    for sh in SHAPES:
-        B = Builder(f"solid-patch-{sh}")
-        prop = B.solid_property(B.material(E, nu))
+    for label in SHAPES + ("hex20-reduced",):
+        sh = label.split("-")[0]
+        B = Builder(f"solid-patch-{label}")
+        if label == "hex20-reduced":                 # 2 x 2 x 2 points (osmf_solver.solid_formulation)
+            prop = B.solid_property(B.material(E, nu), extensions={"osmf_solver": {"solid_formulation": "reduced_integration"}})
+            B.uses_extension = True
+        else:
+            prop = B.solid_property(B.material(E, nu))
         quad = sh in ("tet10", "hex20", "wedge15")
 
         def fmap(a, b, c):   # affine + trilinear distortion of the interior only
@@ -43,9 +48,9 @@ def patch_test():
         sx = sx[np.isfinite(sx)]
         other = np.abs(q[..., 1:6][np.isfinite(q[..., 1:6])]).max()
         tip = g.node(g.ni, g.nj, g.nk)
-        out.append(result(f"Patch test {sh}", "sx (largest deviation)", sx[np.argmax(abs(sx - p))], p, "Pa", "exact: uniform stress", tol=1e-8))
-        out.append(result(f"Patch test {sh}", "other stresses / sx", other / p + 1.0, 1.0, "-", "exact: zero", tol=1e-8))
-        out.append(result(f"Patch test {sh}", "ux at the loaded face", r.u(tip)[0], p / E * 2.0, "m", "exact: p L / E", tol=1e-8))
+        out.append(result(f"Patch test {label}", "sx (largest deviation)", sx[np.argmax(abs(sx - p))], p, "Pa", "exact: uniform stress", tol=1e-8))
+        out.append(result(f"Patch test {label}", "other stresses / sx", other / p + 1.0, 1.0, "-", "exact: zero", tol=1e-8))
+        out.append(result(f"Patch test {label}", "ux at the loaded face", r.u(tip)[0], p / E * 2.0, "m", "exact: p L / E", tol=1e-8))
     return out
 
 

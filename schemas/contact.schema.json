@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/contact.schema.json",
   "title": "OSMF Contact",
-  "description": "Contacts between Shells and Solids in structural/model.json [K17]; see specification/contact.md.",
+  "description": "Contacts between Shells, Solids, Beams and Shell edges in structural/model.json [K17, K18]; see specification/contact.md.",
   "type": "object",
   "properties": {
     "contacts": {
@@ -42,12 +42,51 @@
         },
         "region": {
           "$ref": "shells-solids.schema.json#/$defs/Loop"
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "shell": {
+                "$ref": "core.schema.json#/$defs/Uuid"
+              },
+              "edge": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "shell",
+              "edge"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "offset": {
+          "type": "number",
+          "minimum": 0,
+          "default": 0
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
-      "required": [
-        "members"
-      ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "members"
+          ]
+        },
+        {
+          "required": [
+            "edges"
+          ]
+        }
+      ]
     },
     "Contact": {
       "allOf": [

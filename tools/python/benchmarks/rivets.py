@@ -336,7 +336,6 @@ def riveted_joint_solid_2():
     return _solid_joint(key="detail 2 web")[0]
 
 
-BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web, riveted_joint_solid, riveted_joint_solid_2]
 
 
 # ---------------------------------------------------------------- solid model with clamping and friction
@@ -394,15 +393,18 @@ def _grid_quads(xs, ys):
     return [[(xs[i], ys[j]), (xs[i + 1], ys[j]), (xs[i + 1], ys[j + 1]), (xs[i], ys[j + 1])] for i in range(len(xs) - 1) for j in range(len(ys) - 1)]
 
 
-def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False, key="detail 1 web"):
+def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False, key="detail 1 web", d=None, pin=False):
     """One column of the web splice of detail 1: half the width of a rivet pitch, half the ply thickness, one strap.
 
     Bodies touch through node-to-node springs with Coulomb friction; the rivets are cooled by dT to clamp the plates.
     """
-    d = DETAILS[key]
+    d = d or DETAILS[key]
     r, w, tp, ts = d["r"] * 1e-3, d["w"] * 1e-3, d["tp"] * 1e-3, d["ts"] * 1e-3
-    rows, cx, x_strap, x_ply = list(d["x"]), 0.040, 0.170, 0.300
-    hh, mu_plate, mu_rivet = 0.6 * 2 * r * 0.5, 0.05, 0.3
+    rows, cx = list(d["x"]), 0.040
+    x_strap = max(0.170, rows[-1] + cx)
+    x_ply = x_strap + max(0.130, 2 * w)                         # 0.170 and 0.300 for the webs
+    hh = 0.6 * 2 * r * 0.5
+    mu_plate, mu_rivet = (0.0, 0.0) if pin else (0.05, 0.3)
     B = Builder(name, global_restraints={k: "fixed" for k in ("xx", "yy", "zz")})
     mat = B.material(E, NU, alpha=1.2e-5, name="Steel")
     prop = B.solid_property(mat)
@@ -429,7 +431,7 @@ def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False, key=
         rv.extrude(_quads(P, 0, kh), zh)
         rivets.append(rv)
     fill = []
-    for x0, x1 in ((0.0, rows[0] - cx), (rows[0] + cx, rows[1] - cx), (rows[1] + cx, x_strap)):
+    for x0, x1 in zip([0.0] + [x + cx for x in rows], [x - cx for x in rows] + [x_strap]):
         if x1 - x0 > 1e-6:
             fill += _grid_quads([x0, x1], ys)
     ply.extrude(fill, zp)
@@ -497,8 +499,8 @@ def _joint(name, dT, pull=True, m=6, nr=6, sigma=200.0e6, clamp_only=False, key=
             wy = (ys[min(j + 1, m)] - ys[max(j - 1, 0)]) / 2
             wz = (zp[min(k + 1, 2)] - zp[max(k - 1, 0)]) / 2
             B.load("NodeLoad", load, node=ply.node(x_ply, y, z), coordinate_system="global", values={"fx": sigma * wy * wz})
-    cases = [B.case("clamped", {cool: 1.0})]
-    if not clamp_only:
+    cases = [B.case("pull", {load: 1.0})] if pin else [B.case("clamped", {cool: 1.0})]
+    if not clamp_only and not pin:
         cases += [B.case("maximum load", {cool: 1.0, load: 1.0}), B.case("minimum load, R = 0.4", {cool: 1.0, load: 0.4}),
                   B.case("minimum load, R = 0", {cool: 1.0})]
     B.task("nonlinear_static", cases, load_steps=2, solver={"sequence": True})
@@ -554,3 +556,304 @@ def _solid_joint(m=6, nr=6, key="detail 1 web"):
                       PAPER + ": close to or in the net section", tol=0.20))
     out.append(result(name, "all steps converged", 1.0 if done else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0))
     return out, dict(run=run, M=M, hot=hot, smax=smax, smin=s0)
+
+
+# ---------------------------------------------------------------- the flanges of details 1 and 2
+
+# Geometry read from figures 10a and 12a of the paper [mm].  x runs from the joint midplane (the end of the ply),
+# y across the flange.  Detail 1: y = 0 is a plane of symmetry (half rivets on it), the edge y = 590 is free, the
+# web stands at y = 371..381.  Detail 2: the edge y = 0 is free, y = 250 is the plane of the web (symmetry).
+FLANGES = {
+    "detail 1 flange": dict(
+        r=13.0, w=72.5, p=100.0, tp=12.0, ts=12.35, rows=3, f1=(0.35, 0.33), kt=(4.99, 5.68), clamp=106.0e6,
+        width=590.0, bottom="symmetry", top="free", length=880.0, first=250.0, governing=250.0,
+        rivets=[(x, y) for x in (50.0, 150.0) for y in (0.0, 100.0, 200.0, 300.0, 440.0, 540.0)]
+        + [(250.0, y) for y in (50.0, 150.0, 250.0, 440.0, 540.0)],
+        # strap thickness (both sides together) per region: outer strap 12 over the whole width, inner strap 12
+        # below the web inside the outline of figure 10a, inner strap 14 above the web
+        strap=lambda x, y: 0.0 if x > 300.0 else 12.0 + (12.0 if y < min(359.0, 359.0 - (x - 128.0) * 76.0 / 172.0 if x > 128.0 else 359.0)
+                                                        else 14.0 if y > 381.0 else 0.0),
+        hoop={0.0: (1000.0e6, 968.0e6), 0.4: (630.0e6, 593.0e6)}),
+    "detail 2 flange": dict(
+        r=13.0, w=125.0, p=90.0, tp=20.0, ts=20.0, rows=6, f1=(0.13, 0.11), kt=(11.89, 11.79), clamp=125.0e6,
+        width=250.0, bottom="free", top="symmetry", length=1500.0, first=500.0, governing=55.0,
+        rivets=[(x, 205.0) for x in (50.0, 140.0, 230.0, 320.0, 410.0)] + [(x, 110.0) for x in (50.0, 230.0, 410.0)]
+        + [(x, 55.0) for x in (140.0, 320.0, 500.0)],
+        # one strap of 20 on each side, 244 wide, cut off along the line from (430, 244) to (550, 54)
+        strap=lambda x, y: 40.0 if (x <= 550.0 and y <= 244.0 and (x <= 430.0 or y <= 244.0 - (x - 430.0) * 190.0 / 120.0)) else 0.0,
+        hoop={0.0: (986.0e6, 840.0e6), 0.4: (591.0e6, 515.0e6)}),
+    "detail 2 flange (thin)": dict(
+        r=13.0, w=125.0, p=90.0, tp=6.5, ts=6.5, rows=6, f1=(0.16, 0.14), kt=None, clamp=78.0e6,
+        width=250.0, bottom="free", top="symmetry", length=1500.0, first=500.0, governing=55.0,
+        rivets=None, strap=None, hoop={0.0: (922.0e6, 821.0e6), 0.4: (542.0e6, 503.0e6)}),
+}
+FLANGES["detail 2 flange (thin)"]["rivets"] = FLANGES["detail 2 flange"]["rivets"]
+FLANGES["detail 2 flange (thin)"]["strap"] = lambda x, y: FLANGES["detail 2 flange"]["strap"](x, y) * 13.0 / 40.0
+
+
+def _lines(lo, hi, windows, h, h_far=None):
+    """Grid lines on lo..hi [m]: 2m uniform intervals on each window (c0, c1, m), about h in between, growing to
+    h_far towards an end that is far from every window."""
+    out = [lo]
+    edges = sorted(windows) + [(hi, hi, 0)]
+    x = lo
+    for k, (a, b, m) in enumerate(edges):
+        gap = a - x
+        if gap > 1e-9:
+            far = h_far if h_far and gap > 6 * h else None
+            if far and (k == 0 or k == len(edges) - 1):
+                n = max(2, int(math.ceil(gap / (0.5 * (h + far)))))
+                g = _graded(n, far / h)
+                pts = (x + gap * (1 - g[::-1])) if k == 0 else (x + gap * g)
+            else:
+                pts = np.linspace(x, a, max(1, int(math.ceil(gap / h))) + 1)
+            out += list(pts[1:])
+        if m:
+            out += list(np.linspace(a, b, 2 * m + 1)[1:])
+        x = b
+    return np.array(out)
+
+
+class _Membrane:
+    """quad8 membranes on a rectilinear grid, with holes in square windows meshed as O-grids; nodes merged by position."""
+
+    def __init__(self, B, mat):
+        self.B, self.mat, self.N, self.props, self.elements = B, mat, {}, {}, []
+
+    def node(self, x, y):
+        key = (round(x * 1e7), round(y * 1e7))
+        if key not in self.N:
+            self.N[key] = self.B.node(x, y, 0.0)
+        return self.N[key]
+
+    def prop(self, t):
+        if t not in self.props:
+            self.props[t] = self.B.shell_property(self.mat, t)
+        return self.props[t]
+
+    def quad(self, P, t):
+        """P(a, b) for a, b in 0..2: the lattice of one element."""
+        pos = [(0, 0), (2, 0), (2, 2), (0, 2), (1, 0), (2, 1), (1, 2), (0, 1)]
+        self.elements.append(self.B.element("quad8", [self.node(*P(*q)) for q in pos], self.prop(t)))
+
+    def grid(self, xs, ys, thick, skip=()):
+        for i in range(len(xs) - 1):
+            for j in range(len(ys) - 1):
+                xc, yc = 0.5 * (xs[i] + xs[i + 1]), 0.5 * (ys[j] + ys[j + 1])
+                if any(a0 < xc < a1 and b0 < yc < b1 for a0, a1, b0, b1 in skip):
+                    continue
+                t = thick(xc, yc)
+                if t > 0:
+                    x0, x1, y0, y1 = xs[i], xs[i + 1], ys[j], ys[j + 1]
+                    self.quad(lambda a, b: (x0 + (x1 - x0) * a / 2, y0 + (y1 - y0) * b / 2), t)
+
+    def hole(self, xc, yc, r, c, m, nr, t, half=None):
+        """O-grid around a hole of radius r in the square xc +- c, yc +- c with 2m elements per side.
+        half = "upper" meshes only y >= yc (the hole on a plane of symmetry).  Returns the angles of the edge nodes."""
+        n = 16 * m                                            # lattice intervals around
+        b0, b1 = (0, n // 2) if half == "upper" else (0, n)
+        th = 2 * np.pi * np.arange(n + 1) / n
+
+        def outer(b):
+            p = (b % n) / (2 * m) if b < n else 8.0
+            if p <= 1:
+                return xc + c, yc + c * p
+            if p <= 3:
+                return xc + c - c * (p - 1), yc + c
+            if p <= 5:
+                return xc - c, yc + c - c * (p - 3)
+            if p <= 7:
+                return xc - c + c * (p - 5), yc - c
+            return xc + c, yc - c + c * (p - 7)
+        s = _lattice(_graded(nr, 6.0 * c / (4.0 * r)))
+
+        def ring(a, b):
+            xo, yo = outer(b)
+            xi, yi = xc + r * math.cos(th[b]), yc + r * math.sin(th[b])
+            if a == 0:
+                return xi, yi
+            if b % 2:
+                (x0, y0), (x1, y1) = outer(b - 1), outer(b + 1)
+                c0 = (xc + r * math.cos(th[b - 1]), yc + r * math.sin(th[b - 1]))
+                c1 = (xc + r * math.cos(th[b + 1]), yc + r * math.sin(th[b + 1]))
+                pa = (c0[0] + s[a] * (x0 - c0[0]), c0[1] + s[a] * (y0 - c0[1]))
+                pb = (c1[0] + s[a] * (x1 - c1[0]), c1[1] + s[a] * (y1 - c1[1]))
+                mid = (0.5 * (pa[0] + pb[0]), 0.5 * (pa[1] + pb[1]))
+                circ = (xi + s[a] * (xo - xi), yi + s[a] * (yo - yi))
+                f = 1.0 - s[a]
+                return f * circ[0] + (1 - f) * mid[0], f * circ[1] + (1 - f) * mid[1]
+            return xi + s[a] * (xo - xi), yi + s[a] * (yo - yi)
+        for i in range(nr):
+            for j in range(b0 // 2, b1 // 2):
+                self.quad(lambda a, b, i=i, j=j: ring(2 * i + a, 2 * j + b), t)
+        return th[b0:b1 + 1]
+
+
+def _principal_at(run, nodes, t):
+    """Largest in-plane principal stress at the given nodes, averaged over the elements around each."""
+    q = run.case().quantities["shell_force"]
+    names = q["components"].split()
+    ix, iy, ixy = names.index("nx"), names.index("ny"), names.index("nxy")
+    want, val = set(nodes), {}
+    for row, eid in enumerate(q["rows"]):
+        for local, n in enumerate(run.am.elements[run.am.element_index[eid]]["nodes"]):
+            if n in want:
+                v = q["values"][row][local]
+                c, d = 0.5 * (v[ix] + v[iy]), math.hypot(0.5 * (v[ix] - v[iy]), v[ixy])
+                val.setdefault(n, []).append((c + d) / t)
+    return np.array([np.mean(val[n]) for n in nodes])
+
+
+def _pin_flange(key, m=8, nr=12, sigma=100.0e6):
+    """The ply of a flange with only its first row of rivets, as pins without friction or clamping (as table 5)."""
+    d = FLANGES[key]
+    mm = 1e-3
+    r, t, W, xr = d["r"] * mm, d["tp"] * mm, d["width"] * mm, d["first"] * mm
+    holes = [y * mm for x, y in d["rivets"] if x == d["first"]]
+    c = 0.045
+    B = Builder("rivet-pin-" + key.replace(" ", "-"), global_restraints={k: "fixed" for k in ("z", "xx", "yy", "zz")})
+    mat = B.material(E, NU, name="Steel")
+    M = _Membrane(B, mat)
+    h = c / m
+    xs = _lines(0.0, xr + 4 * W, [(xr - c, xr + c, m)], h, h_far=8 * h)
+    ys = _lines(0.0, W, [(y - c, y + c, m) for y in holes if y - c > 1e-9], h)
+    M.grid(xs, ys, lambda x, y: t, skip=[(xr - c, xr + c, y - c, y + c) for y in holes])
+    edges, springs = {}, []
+    for y in holes:
+        on_sym = abs(y) < 1e-9
+        th = M.hole(xr, y, r, c, m, nr, t, half="upper" if on_sym else None)
+        edges[y] = (th, [M.node(xr + r * math.cos(a), y + r * math.sin(a)) for a in th])
+        P = _Membrane(B, mat)
+        rad = _lattice(r * (0.3 + 0.7 * _graded(4, 0.4)))
+        nb = len(th) - 1
+        for i in range(4):
+            for j in range(nb // 2):
+                P.quad(lambda a, b, i=i, j=j: (xr + rad[2 * i + a] * math.cos(th[2 * j + b]), y + rad[2 * i + a] * math.sin(th[2 * j + b])), t)
+        for (kx, ky), n in P.N.items():
+            px, py = kx * 1e-7 - xr, ky * 1e-7 - y
+            if abs(math.hypot(px, py) - 0.3 * r) < 1e-6:
+                B.support(n, ["x", "y"])
+            elif on_sym and abs(py) < 1e-9:
+                B.support(n, ["y"])
+        k = 200.0 * E * t
+        for b, a in enumerate(th):
+            cs, sn = math.cos(a), math.sin(a)
+            wgt = (2.0 if b % 2 == 0 else 4.0) if not (on_sym and b in (0, nb)) else 1.0
+            springs.append(B.element("spring2", [P.node(xr + r * cs, y + r * sn), edges[y][1][b]], x_axis=[cs, sn, 0.0], y_axis=[-sn, cs, 0.0],
+                                     dofs={"x": {"behaviour": "compression_only", "k": k * wgt / 6.0}}))
+    for (kx, ky), n in M.N.items():
+        if (ky == 0 and d["bottom"] == "symmetry") or (ky == round(W * 1e7) and d["top"] == "symmetry"):
+            B.support(n, ["y"])
+    lc = B.loadcase("pull")
+    for j in range(0, len(ys) - 1):
+        f = sigma * t * (ys[j + 1] - ys[j])
+        y0, y1 = ys[j], ys[j + 1]
+        for yy, wgt in ((y0, 1.0), (0.5 * (y0 + y1), 4.0), (y1, 1.0)):
+            B.load("NodeLoad", lc, node=M.node(xs[-1], yy), coordinate_system="global", values={"fx": f * wgt / 6.0})
+    B.task("linear_static", [B.case("pull", {lc: 1.0})])
+    run = Run(B)
+    s1 = {y: _principal_at(run, nodes, t) for y, (th, nodes) in edges.items()}
+    return run, s1, edges, springs
+
+
+def pin_loaded_flange():
+    """Stress concentration at the first row of the flanges, the rivets as pins (table 5 of the paper)."""
+    out = []
+    sigma = 100.0e6
+    pin_loaded_flange.keep = dict(runs={}, sigma=sigma)   # the runs, for the figures of the example
+    for key in ("detail 1 flange", "detail 2 flange"):
+        d = FLANGES[key]
+        run, s1, edges, springs = _pin_flange(key, sigma=sigma)
+        pin_loaded_flange.keep["runs"][key] = (run, s1, edges)
+        name = f"Pin-loaded holes, first rivet row of the flange: {key}"
+        q = run.case().quantities["spring_force"]
+        f = np.array([-q["values"][q["rows"].index(sid)][0] for sid in springs])
+        th = np.concatenate([edges[y][0] for y in edges])
+        W, t = d["width"] * 1e-3, d["tp"] * 1e-3
+        out.append(result(name, "force on the pins / applied force", -(f * np.cos(th)).sum(), sigma * W * t, "N", "equilibrium", tol=1e-6))
+        y = d["governing"] * 1e-3
+        w, r = d["w"] * 1e-3, d["r"] * 1e-3
+        net = sigma * w / (w - r)
+        out.append(result(name, f"K_t,pin at the hole y = {d['governing']:g} mm on the net section (w of table 3) against the solid model of the paper",
+                          s1[y].max() / net, d["kt"][0], "-", PAPER + ", table 5 (solids with the straps, first row only)", tol=0.12))
+        out.append(result(name, "iterations converged", 1.0 if run.case().attrs.get("completion") == "complete" else 0.0, 1.0, "-", "results.md §2 [P26]", tol=0))
+    return out
+
+
+def _breaks(lo, hi, fixed, h):
+    """Grid lines on lo..hi through every value of `fixed`, about h apart."""
+    v = sorted(set([lo, hi] + [f for f in fixed if lo <= f <= hi]))
+    out = [v[0]]
+    for a, b in zip(v[:-1], v[1:]):
+        out += list(np.linspace(a, b, max(1, int(round((b - a) / h))) + 1)[1:])
+    return np.array(out)
+
+
+def _flange_springs(key, h=10.0, sigma=200.0e6):
+    """Ply and straps of a flange as membranes, the rivets as springs between them (no holes)."""
+    d = FLANGES[key]
+    mm = 1e-3
+    kp, ks, kr = stiffness(**d)
+    B = Builder("rivet-flange-" + key.replace(" ", "-").replace("(", "").replace(")", ""),
+                global_restraints={k: "fixed" for k in ("z", "xx", "yy", "zz")})
+    mat = B.material(E, NU, name="Steel")
+    ply, strap = _Membrane(B, mat), _Membrane(B, mat)
+    W, L, tp = d["width"], d["length"], d["tp"]
+    rx = sorted(set(x for x, y in d["rivets"]))
+    ry = sorted(set(y for x, y in d["rivets"]))
+    edges_x = [128.0, 300.0, 430.0, 550.0]
+    edges_y = [54.0, 244.0, 283.0, 359.0, 371.0, 381.0]
+    xs_near = _breaks(0.0, 600.0, rx + edges_x, h)
+    far = 600.0 + (L - 600.0) * _graded(12, 8.0)
+    xs = np.concatenate([xs_near, far[1:]]) * mm
+    ys = _breaks(0.0, W, ry + edges_y, h) * mm
+    ply.grid(xs, ys, lambda x, y: tp * mm)
+    strap.grid(xs, ys, lambda x, y: d["strap"](x / mm, y / mm) * mm)
+    for M in (ply, strap):
+        for (kx, ky), n in M.N.items():
+            sup = []
+            if (ky == 0 and d["bottom"] == "symmetry") or (ky == round(W * mm * 1e7) and d["top"] == "symmetry"):
+                sup.append("y")
+            if M is strap and kx == 0:
+                sup.append("x")
+            if sup:
+                B.support(n, sup)
+    rows = {}
+    for x, y in d["rivets"]:
+        f = 0.5 if (y == 0.0 and d["bottom"] == "symmetry") else 1.0
+        k = 2 * kr * f
+        rows.setdefault(x, []).append(B.element("spring2", [strap.node(x * mm, y * mm), ply.node(x * mm, y * mm)], x_axis=[1, 0, 0], y_axis=[0, 1, 0],
+                                                dofs={"x": {"behaviour": "linear", "k": k}, "y": {"behaviour": "linear", "k": k}}))
+    lc = B.loadcase("pull")
+    for j in range(len(ys) - 1):
+        f = sigma * tp * mm * (ys[j + 1] - ys[j])
+        for yy, wgt in ((ys[j], 1.0), (0.5 * (ys[j] + ys[j + 1]), 4.0), (ys[j + 1], 1.0)):
+            B.load("NodeLoad", lc, node=ply.node(xs[-1], yy), coordinate_system="global", values={"fx": f * wgt / 6.0})
+    B.task("linear_static", [B.case("pull", {lc: 1.0})])
+    run = Run(B)
+    q = run.case().quantities["spring_force"]
+    F = sigma * tp * mm * W * mm
+    force = {x: np.array([abs(q["values"][q["rows"].index(s)][0]) for s in ids]) for x, ids in rows.items()}
+    return run, force, F
+
+
+def riveted_flange():
+    """The flanges of details 1 and 2 as plates with the rivets as springs: the load share of the first row (table 4)."""
+    out = []
+    riveted_flange.keep = dict(res={})                    # the results, for the figures of the example
+    for key, d in FLANGES.items():
+        run, force, F = _flange_springs(key)
+        riveted_flange.keep["res"][key] = (run, force, F)
+        name = f"Riveted flange as plates with rivets as springs ({key})"
+        total = sum(v.sum() for v in force.values())
+        first = force[d["first"]].sum() / F
+        out.append(result(name, "force in all rivets / applied force", total / F, 1.0, "-", "equilibrium", tol=1e-6))
+        out.append(result(name, "load fraction of the first row against the solid model of the paper", first, d["f1"][0], "-",
+                          PAPER + ", table 4 (FE with friction and clamping)", tol=0.10))
+        out.append(result(name, "the same, one-sided: not below the solid model (min(value/target, 1))", min(first / d["f1"][0], 1.0), 1.0, "-",
+                          PAPER + ": the plate model with springs is recommended as the safe estimate of the load fraction", tol=1e-9))
+    return out
+
+
+BENCHMARKS = [rivet_rows, hole_in_strip, pin_loaded_hole, riveted_web, riveted_joint_solid, riveted_joint_solid_2,
+              pin_loaded_flange, riveted_flange]
