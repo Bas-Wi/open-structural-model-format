@@ -23,10 +23,15 @@ def _data(k):
     c = run.case()
     am = run.am
     X = np.asarray(am.xyz, float)
-    U = c.u.reshape(-1, 6)[:, :3]
-    q = c.quantities
-    ps = q["shell_plastic_strain"]
-    eps = {eid: float(np.max(v)) for eid, v in zip(ps["rows"], ps["values"])}
+    if c.u is None and c.subs:                   # a buckling case: the first mode, scaled to 1
+        attrs, q, phi = c.subs[0]
+        U = np.asarray(phi, float).reshape(-1, 6)[:, :3]
+        U = U / max(float(np.abs(U).max()), 1e-30)
+    else:
+        U = c.u.reshape(-1, 6)[:, :3]
+        q = c.quantities
+    ps = q.get("shell_plastic_strain")
+    eps = {eid: float(np.max(v)) for eid, v in zip(ps["rows"], ps["values"])} if ps else {}
     els = {e["id"]: e for e in am.elements}
     conn = {}
     if "connector_check" in q:
@@ -208,12 +213,17 @@ def generic(fn, folder):
     for i, k in enumerate(ks):
         tag = f"-{i + 1}" if len(ks) > 1 else ""
         lab = k.get("label", "")
+        if k.get("mode"):                       # the first buckling mode of a linear_buckling task
+            out.append(view3d(k, folder, f"knikvorm{tag}", f"Eerste knikvorm {lab}".strip(), view=k.get("view", spec.get("view", (22, -58))),
+                              caption=k.get("caption", "De eerste knikvorm uit de knikanalyse (linear_buckling), geschaald.")))
+            continue
         out.append(view3d(k, folder, f"verbinding{tag}", f"{lab} bij de ontwerpweerstand".strip(), view=k.get("view", spec.get("view", (22, -58))),
                           caption=k.get("caption", "")))
         if any(not w.get("butt") for w in k["J"].welds):
             out.append(weld_plot(k, folder, f"lassen{tag}", f"Lassen {lab}".strip()))
         if k["J"].bolts:
             out.append(bolt_plot(k, folder, f"bouten{tag}", f"Bouten {lab}".strip()))
+    ks = [k for k in ks if not k.get("mode")]
     if ks:
         out.append(path_plot(ks, folder, "last-verplaatsing", "Belasting tegen verplaatsing van het belaste einde",
                              refs=spec.get("refs", ()), labels=[k.get("label", "") for k in ks] if len(ks) > 1 else None))
