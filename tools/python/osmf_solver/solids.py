@@ -169,7 +169,10 @@ class Solid:
     def __init__(self, sys, row, k):
         pkg, am = sys.pkg, sys.am
         self.row, self.index = row, k
-        self.sh = sh = shape(row["shape"])
+        form = ((sys.pkg.obj(row["property"]).get("extensions") or {}).get("osmf_solver") or {}).get("solid_formulation", "standard")
+        if form == "reduced_integration" and row["shape"] != "hex20":
+            sys.warn(f"solid_formulation reduced_integration applies to hex20 only; {row['shape']} is integrated fully")
+        self.sh = sh = shape("hex20r" if form == "reduced_integration" and row["shape"] == "hex20" else row["shape"])
         self.nodes = [am.node_index[u] for u in row["nodes"]]
         self.X = X = sys.xyz[self.nodes]
         prop = pkg.obj(row["property"])
@@ -472,6 +475,9 @@ class Solid:
         }
 
 
+FBAR_SHAPES = ("hex8", "wedge6")     # linear shapes that lock at large plastic strains: F-bar
+
+
 class SolidBatch:
     """Solids of one shape, one Material law and one elastic matrix, evaluated together (the same arithmetic as
     Solid.nl_state, vectorized over the elements)."""
@@ -559,7 +565,7 @@ class SolidBatch:
     def state(self, U, factors, geometric, pl, hists, tangent=True):
         """U: (m, nn, 3).  Returns f (m, 3 nn), K (m, 3 nn, 3 nn) or None, and the trial histories."""
         c0 = self.cs[0]
-        if pl and pl.get("finite") and geometric and not any(self._e0_any(factors)):
+        if pl and pl.get("finite") and geometric and c0.sh.name in FBAR_SHAPES and not any(self._e0_any(factors)):
             return self.state_fbar(U, pl, hists, tangent)
         dN, detw = self.dN, self.detw
         m, g, _, nn = dN.shape

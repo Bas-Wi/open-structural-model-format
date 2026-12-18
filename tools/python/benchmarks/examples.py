@@ -218,7 +218,8 @@ def contents(pkg):
 # examples that also run related benchmarks (their checks, packages and figures go in the same document)
 EXTRA = {"line_rocker": [bearings.line_rocker_rolling], "roller_bearing": [bearings.roller_bearing_rolling],
          "spherical_pivot": [bearings.spherical_pivot_shear], "riveted_flange": [rivets.pin_loaded_flange],
-         "necking_bar": [fracture.finite_strain_bar]}
+         "necking_bar": [fracture.finite_strain_bar, fracture.necking_bar_hex20, fracture.bolt_tension_130,
+                         fracture.bolt_tension_141]}
 
 
 def _figure(path, caption):

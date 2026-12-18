@@ -466,7 +466,8 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
                                                         control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
                                                         grow_iter=int(ext.get("step_growth_iterations", 6)),
-                                                        line_search=ext.get("line_search", False))
+                                                        line_search=ext.get("line_search", False),
+                                                        min_step=ext.get("min_step_fraction"))
                         if sequence and sol.completion == "complete":
                             prev_sol = sol
                         if sol.path:

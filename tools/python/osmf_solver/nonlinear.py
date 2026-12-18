@@ -234,7 +234,7 @@ def _apply(u, Rn, du):
     return u, Rn
 
 
-def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30, grow_iter=6, line_search=False,
+def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30, grow_iter=6, line_search=False, min_step=None,
                     control=None, on_step=None, start=None):
     """Follows the equilibrium path from lambda = 0 to 1.
 
@@ -383,6 +383,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                 break
             if mode == "load":
                 dlam_load /= 2
+                if min_step is not None and dlam_load < min_step / steps:
+                    sol.completion = "not_converged"         # the step became smaller than the smallest allowed
+                    break
             elif mode == "arc_length":
                 dl /= 2
             else:

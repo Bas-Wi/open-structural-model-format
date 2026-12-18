@@ -826,7 +826,7 @@ def bolt_tension_130(fn, folder):
     a2.set_ylabel("schade-index D")
     a2.legend(fontsize=7, loc="upper left")
     fig.tight_layout()
-    out.append((_save(fig, folder, "bout-kracht-schade"),
+    out.append((_save(fig, folder, f"bout-{k['grip']}-kracht-schade"),
                 f"Proef Tension{k['grip']}: boven de kracht, onder de grootste schade-index in de bout, tegen de verplaatsing zoals de proef die "
                 "meet. Breuk begint waar D = 1 wordt. De stippellijnen zijn de bezwijkverplaatsing van de proef en van het eindige-elementenmodel "
                 "van de paper met beide criteria."))
@@ -842,10 +842,10 @@ def bolt_tension_130(fn, folder):
         ax.set_xlabel("r (mm)")
         ax.set_ylabel("z (mm)")
         ax.set_title("Schade bij het begin van de breuk")
-        out.append((_save(fig, folder, "bout-schade"),
+        out.append((_save(fig, folder, f"bout-{k['grip']}-schade"),
                     "De schade-index (Rice-Tracey) op het moment dat hij ergens 1 wordt, op de vervormde bout (ware schaal). De moer is star en "
                     "zit onder de streeplijn; daarboven de vrije draad, de uitloop en een stuk schacht. De breuk begint waar de bout insnoert."))
     return out
 
 
-FIGURES.update({"necking_bar": necking_bar, "bolt_tension_130": bolt_tension_130})
+FIGURES.update({"necking_bar": necking_bar, "bolt_tension_130": bolt_tension_130, "bolt_tension_141": bolt_tension_130})
