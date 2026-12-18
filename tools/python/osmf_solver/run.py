@@ -172,7 +172,7 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for s in sys.springs:
             if s.ground:
                 shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
-                fl, _ = (s.friction_state if s.mu is not None else s.state)(s.deformation(u, shift), sys.k_fixed)
+                fl = s.force(s.deformation(u, shift), sys.k_fixed)
                 r[s.nodes[0]] -= s.Bm.T @ fl
                 has[s.nodes[0]] = True
         idx = np.flatnonzero(has)
@@ -239,8 +239,22 @@ def extract(sys: System, sol, positions=DEFAULT_POSITIONS, u=None, static=True):
         for k, s in enumerate(own):
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6)) if s.ground_shift else None
             d[k] = s.deformation(u, shift)
-            f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
+            if s.conn is not None:
+                f[k], _ = s.connector_state(d[k], sys.k_fixed, tangent=False)
+            else:
+                f[k], _ = (s.friction_state if s.mu is not None else s.state)(d[k], sys.k_fixed)
         rows = [s.row["id"] for s in own]
+        con = [k for k, s in enumerate(own) if s.conn is not None]
+        if con:
+            # CBFEM welds and bolts: utilisation (1 = resistance or strain limit), plastic strain, axial and shear force
+            v = np.zeros((len(con), 4))
+            for r, k in enumerate(con):
+                c = own[k].conn
+                fc = f[k, :3]
+                v[r, :2] = c.check(fc)
+                v[r, 2], v[r, 3] = fc[0], float(np.hypot(fc[1], fc[2]))
+            q["connector_check"] = dict(rows=[rows[k] for k in con], values=v, coordinate_system="element_local", location_type="element_centroid",
+                                        components="utilisation plastic_strain fx fv", units="- - N N")
         q["spring_force"] = dict(rows=rows, values=f, coordinate_system="element_local", location_type="element_centroid",
                                  components="fx fy fz mx my mz", units="N N N N.m N.m N.m")
         q["spring_deformation"] = dict(rows=rows, values=d, coordinate_system="element_local", location_type="element_centroid",
@@ -464,7 +478,10 @@ def run_package(pkg: Package, positions=DEFAULT_POSITIONS, warn=print, only_task
                         conv = at.get("convergence") or {}
                         sol = nonlinear.solve_nonlinear(sys, factors, geometric=bool(geo), material=bool(at.get("material")),
                                                         steps=at.get("load_steps", 1), path=dict(pf, **{k: v for k, v in ext.items() if k == "adaptive"}) if pf else None,
-                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None)
+                                                        control=control, tol=conv.get("tolerance", 1e-8), start=prev_sol if sequence else None,
+                                                        limit=ext.get("limit"))
+                        if getattr(sol, "stopped", None):
+                            msgs.append(f"Case {case.get('name', cid)}: stopped at the limit ({sol.stopped}) at load factor {sol.load_factor:.4g}")
                         if sequence and sol.completion == "complete":
                             prev_sol = sol
                         if sol.path:

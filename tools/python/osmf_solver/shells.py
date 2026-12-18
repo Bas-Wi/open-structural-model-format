@@ -555,3 +555,143 @@ def _shell_nl_results(self, new, dl):
 Shell.nl_new = _shell_nl_new
 Shell.nl_local = _shell_nl_local
 Shell.nl_results = _shell_nl_results
+
+
+def _plane_stress_return_batch(e, ep, peeq, E, nu, fy, H):
+    """_plane_stress_return vectorized over points: e, ep (P, 3), peeq (P). Returns s, ep, peeq and the tangent
+    (P, 3, 3) (the elastic matrix where the point stays elastic)."""
+    G = E / (2 * (1 + nu))
+    k1 = E / (1 - nu)
+    r2 = math.sqrt(2)
+    ee = e - ep
+    t1 = k1 * (ee[:, 0] + ee[:, 1]) / r2
+    t2 = 2 * G * (ee[:, 0] - ee[:, 1]) / r2
+    t3 = G * ee[:, 2]
+    f2 = t1 * t1 / 3 + t2 * t2 + 2 * t3 * t3
+    yld = 0.5 * f2 > (fy + H * peeq) ** 2 / 3 * (1 + 1e-12)
+    C = E / (1 - nu * nu) * np.array([[1, nu, 0], [nu, 1, 0], [0, 0, (1 - nu) / 2]])
+    s = np.stack([(t1 + t2) / r2, (t1 - t2) / r2, t3], axis=1)
+    Ct = np.broadcast_to(C, (len(e), 3, 3)).copy()
+    epn, pqn = ep.copy(), peeq.copy()
+    if not yld.any():
+        return s, epn, pqn, Ct
+    T1, T2, T3, P0 = t1[yld], t2[yld], t3[yld], peeq[yld]
+    dg = np.zeros(len(T1))
+    tol = 1e-11 * np.maximum(fy, np.sqrt(1.5 * f2[yld]))
+
+    def state(dg):
+        d1, d2 = 1 + dg * k1 / 3, 1 + 2 * G * dg
+        a, b, c = T1 / d1, T2 / d2, T3 / d2
+        F2 = a * a / 3 + b * b + 2 * c * c
+        dF2 = 2 * a / 3 * (-T1 * k1 / 3 / d1 ** 2) + 2 * b * (-T2 * 2 * G / d2 ** 2) + 4 * c * (-T3 * 2 * G / d2 ** 2)
+        return a, b, c, F2, dF2
+    for _ in range(50):
+        a, b, c, F2, dF2 = state(dg)
+        q = np.sqrt(1.5 * F2)
+        res = q * (1 - 2.0 / 3.0 * H * dg) - fy - H * P0
+        act = np.abs(res) > tol
+        if not act.any():
+            break
+        dq = 1.5 * dF2 / (2 * np.maximum(q, 1e-300))
+        dres = dq * (1 - 2.0 / 3.0 * H * dg) - 2.0 / 3.0 * H * q
+        new = dg - res / dres
+        new = np.where(new < 0, dg / 2, new)
+        dg = np.where(act, new, dg)
+    a, b, c, F2, _ = state(dg)
+    sy = np.stack([(a + b) / r2, (a - b) / r2, c], axis=1)
+    Ps = np.stack([(2 * sy[:, 0] - sy[:, 1]) / 3, (2 * sy[:, 1] - sy[:, 0]) / 3, 2 * sy[:, 2]], axis=1)
+    Cinv = np.array([[1, -nu, 0], [-nu, 1, 0], [0, 0, 2 * (1 + nu)]]) / E
+    Xi = np.linalg.inv(Cinv[None] + dg[:, None, None] * _PMAT[None])
+    n = np.einsum("pij,pj->pi", Xi, Ps)
+    beta = (2.0 / 3.0) * H * F2 / (1 - (2.0 / 3.0) * H * dg)
+    Ct[yld] = Xi - n[:, :, None] * n[:, None, :] / (np.einsum("pi,pi->p", Ps, n) + beta)[:, None, None]
+    s[yld] = sy
+    epn[yld] = ep[yld] + dg[:, None] * Ps
+    pqn[yld] = P0 + dg * np.sqrt(2.0 / 3.0 * F2)
+    return s, epn, pqn, Ct
+
+
+class ShellBatch:
+    """Plastic Shells of one shape, Material law and thickness in a geometrically linear calculation, evaluated
+    together (the arithmetic of _shell_nl_local, vectorized over the elements)."""
+
+    def __init__(self, cs):
+        self.cs = cs
+        c0 = cs[0]
+        for c in cs:
+            if not hasattr(c, "K_rest"):
+                K0 = c.Kl + (c.Kau.T @ c.Kaa_inv @ c.Kau if c.enh else 0.0)
+                Kmb = sum(g["dA"] * (g["Bm"].T @ c.A @ g["Bm"] + g["Bb"].T @ c.D @ g["Bb"]) for g in c.gp)
+                c.K_rest = K0 - Kmb
+        self.enh = bool(c0.enh)
+        self.Bm = np.stack([[g["Bm"] for g in c.gp] for c in cs])
+        self.Bb = np.stack([[g["Bb"] for g in c.gp] for c in cs])
+        self.dA = np.stack([[g["dA"] for g in c.gp] for c in cs])
+        self.Gm = np.stack([[g["Gm"] for g in c.gp] for c in cs]) if self.enh else None
+        self.Kr = np.stack([c.K_rest for c in cs])
+        self.T = np.stack([c.T for c in cs])
+        self.dofs = np.stack([c.dofs for c in cs])
+        self.reg = np.stack([1e-8 * np.linalg.inv(c.Kaa_inv) for c in cs]) if self.enh else None
+        pl = c0.plastic
+        self.E, self.nu = c0.mat["elastic_modulus"], c0.mat["poisson_ratio"]
+        self.fy, self.H = pl["f_y"], pl.get("hardening", 0.0)
+        t = c0.t
+        self.z = np.linspace(-t / 2, t / 2, N_LAYERS)
+        w = np.ones(N_LAYERS)
+        w[1:-1:2], w[2:-1:2] = 4, 2
+        self.w = w * t / (N_LAYERS - 1) / 3
+
+    @staticmethod
+    def key(c):
+        pl = c.plastic
+        return (c.sh.name, bool(c.enh), round(c.t, 12), c.mat["elastic_modulus"], c.mat["poisson_ratio"], pl["f_y"], pl.get("hardening", 0.0))
+
+    def state(self, u, hists, tangent=True):
+        m, g = self.dA.shape
+        L = N_LAYERS
+        dA = self.dA[:, :, None, None]
+        dl = (self.T @ u[self.dofs][:, :, None])[:, :, 0]
+        ep0 = np.stack([h["ep"] for h in hists]).reshape(-1, 3)
+        pq0 = np.stack([h["peeq"] for h in hists]).reshape(-1)
+        alpha = np.stack([h["a"] for h in hists]) if self.enh else None
+        d4 = dl[:, None, :, None]
+        epsm = (self.Bm @ d4)[..., 0]
+        kap = (self.Bb @ d4)[..., 0]
+        z, w = self.z, self.w
+        GmT = self.Gm.swapaxes(-1, -2) if self.enh else None
+        for _it in range(12 if self.enh else 1):
+            eps = epsm + ((self.Gm @ alpha[:, None, :, None])[..., 0] if self.enh else 0.0)
+            e = eps[:, :, None, :] + z[None, None, :, None] * kap[:, :, None, :]
+            s, epn, pqn, Ct = _plane_stress_return_batch(e.reshape(-1, 3), ep0, pq0, self.E, self.nu, self.fy, self.H)
+            s = s.reshape(m, g, L, 3)
+            Ct = Ct.reshape(m, g, L, 9)
+            Nn = np.tensordot(s, w, axes=([2], [0]))
+            Mm = np.tensordot(s, w * z, axes=([2], [0]))
+            At = np.tensordot(Ct, w, axes=([2], [0])).reshape(m, g, 3, 3)
+            Bt = np.tensordot(Ct, w * z, axes=([2], [0])).reshape(m, g, 3, 3)
+            if not self.enh:
+                break
+            ra = (dA[..., 0] * (GmT @ Nn[..., None])[..., 0]).sum(axis=1)
+            fl0 = (dA[..., 0] * (self.Bm.swapaxes(-1, -2) @ Nn[..., None])[..., 0]).sum(axis=1)
+            if np.abs(ra).max(initial=0.0) <= 1e-10 * max(np.abs(fl0).max(initial=0.0), 1e-30):
+                break
+            Kaa = self.reg + (dA * (GmT @ At @ self.Gm)).sum(axis=1)
+            alpha = alpha - np.linalg.solve(Kaa, ra[..., None])[..., 0]
+        Dt = np.tensordot(Ct, w * z * z, axes=([2], [0])).reshape(m, g, 3, 3)
+        BmT, BbT = self.Bm.swapaxes(-1, -2), self.Bb.swapaxes(-1, -2)
+        fl = (self.Kr @ dl[:, :, None])[:, :, 0] + (dA[..., 0] * ((BmT @ Nn[..., None])[..., 0] + (BbT @ Mm[..., None])[..., 0])).sum(axis=1)
+        Kt = None
+        if tangent:
+            Kt = self.Kr + (dA * (BmT @ (At @ self.Bm + Bt @ self.Bb) + BbT @ (Bt @ self.Bm + Dt @ self.Bb))).sum(axis=1)
+            if self.enh:
+                Kaa = self.reg + (dA * (GmT @ At @ self.Gm)).sum(axis=1)
+                Kau = (dA * (GmT @ (At @ self.Bm + Bt @ self.Bb))).sum(axis=1)
+                Kt = Kt - Kau.swapaxes(-1, -2) @ np.linalg.solve(Kaa, Kau)
+        TT = self.T.swapaxes(-1, -2)
+        fe = (TT @ fl[:, :, None])[:, :, 0]
+        Ke = TT @ Kt @ self.T if tangent else None
+        epn = epn.reshape(m, g, L, 3)
+        pqn = pqn.reshape(m, g, L)
+        res = np.concatenate([Nn, Mm], axis=2)
+        news = [dict(ep=epn[k], peeq=pqn[k], a=(alpha[k] if self.enh else np.zeros(4)), res=res[k]) for k in range(m)]
+        return fe, Ke, news, dl

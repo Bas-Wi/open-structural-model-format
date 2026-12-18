@@ -94,6 +94,15 @@ class Model:
                 groups.setdefault((c.sh.name, bool(c.enh), law, c.D.tobytes()), []).append(c)
         self.batches = [SolidBatch(cs) for cs in groups.values() if len(cs) > 1]
         self.batched = {id(c) for b in self.batches for c in b.cs}
+        # plastic Shells in a geometrically linear calculation: evaluated together
+        from .shells import Shell, ShellBatch
+        sg = {}
+        if material and not geometric:
+            for c in sys.continua:
+                if isinstance(c, Shell) and c.plastic and type(c).nl_local is Shell.nl_local:
+                    sg.setdefault(ShellBatch.key(c), []).append(c)
+        self.sbatches = [ShellBatch(cs) for cs in sg.values() if len(cs) > 1]
+        self.batched |= {id(c) for b in self.sbatches for c in b.cs}
 
     def evaluate(self, u, Rn, factors, tangent=True, sol=None, cable_factors=None):
         """Internal forces (ndof) and tangent stiffness at the state (u, Rn) under the factored loads."""
@@ -139,6 +148,16 @@ class Model:
             fe, Ke, news = bt.state(ut[bt.nodes], factors, self.geometric, pl, [self.hist[id(c)] for c in bt.cs], tangent)
             for c, new in zip(bt.cs, news):
                 self.trial[id(c)] = new
+            np.add.at(f, bt.dofs.ravel(), fe.ravel())
+            if tangent:
+                mats.append((bt.dofs, Ke))
+        for bt in self.sbatches:
+            fe, Ke, news, dl = bt.state(u, [self.hist[id(c)] for c in bt.cs], tangent)
+            for k, (c, new) in enumerate(zip(bt.cs, news)):
+                self.trial[id(c)] = new
+                if sol is not None:
+                    sol.cont[id(c)] = dl[k]
+                    sol.shell_nl[id(c)] = new
             np.add.at(f, bt.dofs.ravel(), fe.ravel())
             if tangent:
                 mats.append((bt.dofs, Ke))
@@ -215,6 +234,8 @@ class Model:
         for sp in self.sys.springs:
             if sp.mu is not None:
                 sp.commit()
+            if sp.conn is not None:
+                sp.conn.commit()
         for k, new in self.trial.items():
             self.hist[k] = {key: new[key] for key in ("ep", "peeq", "a", "dmg", "eta") if key in new}
 
@@ -235,7 +256,7 @@ def _apply(u, Rn, du):
 
 
 def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=None, tol=1e-8, max_iter=30,
-                    control=None, on_step=None, start=None):
+                    control=None, on_step=None, start=None, limit=None):
     """Follows the equilibrium path from lambda = 0 to 1.
 
     path     None or a Path Following object {method, node, dof, target, max_steps}
@@ -243,6 +264,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     on_step  called as on_step(sol) after every converged step
     start    the solution of an earlier call: the path then runs from its loads and state to `factors`
              (a load history; lambda is the fraction of this part)
+    limit    {plastic_strain, connector, tolerance}: the path stops where the largest equivalent plastic strain of
+             the Shells and Solids or the largest utilisation of a connector (connector.py) reaches its limit; the
+             last step is shortened until the governing ratio lies within the tolerance below 1 (CBFEM)
     """
     method = (path or {}).get("method", "load")
     model = start.model if start is not None else Model(sys, geometric, material)
@@ -253,6 +277,8 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     if start is None:
         for sp in sys.springs:
             sp.slip = np.zeros(2)
+            if sp.conn is not None:
+                sp.conn.reset()
         contact.reset(sys)
     has_cable = any(b.cable for b in sys.beams)
     friction = any(sp.mu is not None for sp in sys.springs)
@@ -281,6 +307,10 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     dlam_load = 1.0 / steps
     cuts = 0
     finishing = False         # last step under load control to lambda = 1
+    dstep = 1.0               # displacement control: fraction of a nominal step
+    tgt_prev = (start.u[control] if start is not None and control is not None else 0.0)
+    r_prev = 0.0              # governing ratio of the limit after the last accepted step
+    tries = 0
 
     def scaled(l):
         if not f0:
@@ -326,7 +356,9 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
             if mode == "load":
                 dlam = (min(lam0 + dlam_load, 1.0) - lam) if it == 1 else 0.0
             elif mode == "displacement":
-                tgt = target * min(step / steps, 1.0)
+                tgt = tgt_prev + dstep * target / steps
+                if abs(tgt) > abs(target):
+                    tgt = target
                 if abs(du2[control]) < 1e-300:
                     break
                 dlam = (tgt - u[control] - du1[control]) / du2[control]
@@ -377,6 +409,28 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
                 sol.completion = "not_converged"
                 break
             continue
+        if limit:
+            ratio, what = limit_ratio(model, sys, u, limit)
+            tl = limit.get("tolerance", 0.02)
+            if ratio > 1.0 + 1e-9 and tries < 12:
+                # past the limit: the same step, shorter, by the secant of the ratio
+                frac = min(max((1.0 - tl / 2 - r_prev) / max(ratio - r_prev, 1e-12), 0.05), 0.9)
+                u, Rn, lam = u0, Rn0, lam0
+                model.trial = {}
+                step -= 1
+                tries += 1
+                if mode == "load":
+                    dlam_load *= frac
+                elif mode == "arc_length":
+                    dl *= frac
+                else:
+                    dstep *= frac
+                continue
+            tries = 0
+            r_prev = ratio
+            sol.limit_ratio, sol.limit_what = ratio, what
+            if ratio >= 1.0 - tl:
+                sol.stopped = what
         if mode == "arc_length" and lam > 1.0 + 1e-12:
             # shorten the last step so that the stored results are at lambda = 1
             u, Rn, lam = u0, Rn0, lam0
@@ -396,15 +450,20 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
         sol.springs_nonlinear = max(sol.springs_nonlinear, nonlin)
         if control is not None:
             sol.path.append((lam, u[control]))
+        if mode == "displacement":
+            tgt_prev = u[control]
         if on_step:
             on_step(sol)
         if lam >= 1.0 - 1e-12:
             break
-        if mode == "load" and dlam_load < 1.0 / steps and it <= 6:
+        if getattr(sol, "stopped", None):
+            sol.completion = "incomplete"
+            break
+        if mode == "load" and dlam_load < 1.0 / steps and it <= 6 and not (limit and r_prev > 0.9):
             dlam_load = min(2 * dlam_load, 1.0 / steps)
         if mode == "arc_length":
             dl *= min(max(np.sqrt(5.0 / max(it - 1, 1)), 0.5), 1.5) if (path or {}).get("adaptive", True) else 1.0
-        if mode == "displacement" and step >= steps:
+        if mode == "displacement" and abs(tgt_prev) >= abs(target) * (1 - 1e-9):
             sol.completion = "incomplete"
             break
         if max_steps is not None and step >= max_steps:
@@ -417,3 +476,26 @@ def solve_nonlinear(sys, factors, geometric=True, material=False, steps=1, path=
     sol.model = model
     sol.factors = scaled(lam)
     return sol
+
+
+def limit_ratio(model, sys, u, limit):
+    """Largest ratio of a CBFEM limit at the trial state of the model, and what it is."""
+    best, what = 0.0, None
+    ps = limit.get("plastic_strain")
+    if ps:
+        for c in sys.continua:
+            new = model.trial.get(id(c))
+            if new is not None and "peeq" in new:
+                r = float(np.max(new["peeq"])) / ps
+                if r > best:
+                    best, what = r, f"plastic strain {ps:g} in element {c.row['id']}"
+    cl = limit.get("connector", 1.0)
+    if cl:
+        for s in sys.springs:
+            if s.conn is None:
+                continue
+            f, _ = s.connector_state(s.deformation(u), sys.k_fixed, tangent=False)
+            r = s.conn.ratio(f[:3]) / cl
+            if r > best:
+                best, what = r, f"{s.conn.kind} {s.row['id'] if s.row is not None else ''}"
+    return best, what

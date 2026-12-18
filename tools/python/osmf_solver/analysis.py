@@ -62,6 +62,12 @@ def spring_state(sys, u, factors):
         if s.ground_shift:
             shift = sum((fac * s.ground_shift[lc] for lc, fac in factors.items() if lc in s.ground_shift), np.zeros(6))
         d = s.deformation(u, shift)
+        if s.conn is not None:
+            fl, Kl = s.connector_state(d, kf)
+            np.add.at(f, s.dofs, s.Bm.T @ fl)
+            mats.append((s.dofs, s.Bm.T @ Kl @ s.Bm))
+            nonlin = 1
+            continue
         if s.mu is not None:
             fl, Kl = s.friction_state(d, kf)
             kt = np.diag(Kl).copy()
@@ -106,6 +112,8 @@ def solve_static(sys, factors, geometric=False, tol=1e-9, max_iter=60, u0=None):
     up = sys.prescribed_vector(factors)
     for s in sys.springs:
         s.slip = np.zeros(2)                 # friction: every static Case starts without slip
+        if s.conn is not None:
+            s.conn.reset()
     from . import contact
     contact.reset(sys)
     u = up.copy() if u0 is None else u0.copy()
