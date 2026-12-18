@@ -186,7 +186,7 @@ def _graded2(a, b, n, ratio):
     return a + (b - a) * np.concatenate([[0.0], np.cumsum(w) / w.sum()])
 
 
-def bolt_assembly(grip, fracture_bolt, levels, n_core=8, n_tooth=4, n_nut_in=4, n_nut_out=6, n_flank=3, name=None, bell=True):
+def bolt_assembly(grip, fracture_bolt, levels, n_core=8, n_tooth=4, n_nut_in=4, n_nut_out=6, n_flank=3, name=None, bell=True, geometric=True, mu=0.2, load_steps=2):
     """A sector of 5 degrees of the bolt and nut (axisymmetric grooves for the thread), large strains, contact with
     friction 0.2 in the thread, the top of the shank pulled by prescribed displacements (one Case per level)."""
     from .bolts import _Revolved
@@ -248,8 +248,8 @@ def bolt_assembly(grip, fracture_bolt, levels, n_core=8, n_tooth=4, n_nut_in=4, 
     nb = Rb.shape[1] - 1
     slave = [e for (j, i), e in bolt.cells.items() if i == nb - 1]
     master = [e for (j, i), e in nut.cells.items() if i == 0]
-    B.contact(slave, master, friction=0.2, name="bolt thread on nut thread", tolerance=0.05e-3)
+    B.contact(slave, master, friction=mu, name="bolt thread on nut thread", tolerance=0.05e-3)
     cases = [B.case(f"pull {u:.2f} mm", {lu: u}) for u in levels]
-    B.task("nonlinear_static", cases, material=True, geometric=True, geometric_theory="large_displacement", load_steps=2,
-           solver={"sequence": True})
+    geo = dict(geometric=True, geometric_theory="large_displacement") if geometric else dict(geometric=False)
+    B.task("nonlinear_static", cases, material=True, load_steps=load_steps, solver={"sequence": True}, **geo)
     return B, dict(bolt=bolt, nut=nut, top=top, seat=seat, zb=zb, zn=zn, z_shank=z_shank, levels=levels)

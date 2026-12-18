@@ -470,3 +470,5 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | P30 | Results `beam_warping` (`b`, `mt_sv`, `mt_w` at Beam positions) and `beam_end_warping` (rad/m). | Proposed |
 | AM18 | Analysis Model shape `beam3`: three-node quadratic Beam (I, J, middle), axis the parabola through its nodes, local axes carried along the tangent. | Proposed |
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
+| M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
+| P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |

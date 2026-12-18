@@ -510,23 +510,27 @@ class SolidBatch:
         flat = lambda v: v.reshape((m * g,) + v.shape[2:])
         hflat = dict(ep=flat(H["ep"]), peeq=flat(H["peeq"]), dmg=flat(H["dmg"]))
         if geometric:
-            F = np.eye(3) + np.einsum("mak,mgja->mgkj", U, dN)
+            F = np.eye(3) + np.swapaxes(dN @ U[:, None], -1, -2)
             cr = np.einsum("mgki,mgja->mgijak", F, dN)
             B = np.stack([cr[:, :, 0, 0], cr[:, :, 1, 1], cr[:, :, 2, 2], cr[:, :, 0, 1] + cr[:, :, 1, 0],
                           cr[:, :, 1, 2] + cr[:, :, 2, 1], cr[:, :, 0, 2] + cr[:, :, 2, 0]], axis=2).reshape(m, g, 6, 3 * nn)
-            C = np.einsum("mgki,mgkj->mgij", F, F)
+            C = np.swapaxes(F, -1, -2) @ F
             e = np.stack([0.5 * (C[..., 0, 0] - 1), 0.5 * (C[..., 1, 1] - 1), 0.5 * (C[..., 2, 2] - 1), C[..., 0, 1], C[..., 1, 2], C[..., 0, 2]], axis=-1)
         else:
             F = None
             B = self.Bg
-            e = np.einsum("mgij,mj->mgi", B, U.reshape(m, -1))
+            e = (B @ U.reshape(m, 1, -1, 1))[..., 0]
         e = e - self.e0(factors)
         a = H["a"].copy()
         Kaa = None
+        Dt_fin = None
         for _ in range(20 if self.enh else 1):
-            et = e + np.einsum("mgij,mj->mgi", self.Gg, a) if self.enh else e
+            et = e + (self.Gg @ a[:, None, :, None])[..., 0] if self.enh else e
             if pl and pl.get("finite") and geometric:
-                S, Dt, ep, peeq, T = c0._finite(flat(et), hflat, pl, tangent or self.enh)
+                # the tangent by differences once per call; the enhanced modes iterate with it
+                S, Dt, ep, peeq, T = c0._finite(flat(et), hflat, pl, (tangent or self.enh) and Dt_fin is None)
+                Dt_fin = Dt if Dt is not None else Dt_fin
+                Dt = Dt_fin
             elif pl:
                 S, Dt, ep, peeq = c0._plastic(flat(et), hflat, pl)
                 T = S
@@ -537,13 +541,22 @@ class SolidBatch:
             Dg = np.broadcast_to(c0.D, (m, g, 6, 6)) if Dt is None else Dt.reshape(m, g, 6, 6)
             if not self.enh:
                 break
-            h = np.einsum("mgik,mgi,mg->mk", self.Gg, S, detw)
-            Kaa = np.einsum("mgik,mgij,mgjl,mg->mkl", self.Gg, Dg, self.Gg, detw)
-            scale = np.linalg.norm(np.einsum("mgik,mgi,mg->mgk", self.Gg, S, detw), axis=2).sum(axis=1)
+            GT = np.swapaxes(self.Gg, -1, -2)
+            hg = (GT @ (S * detw[..., None])[..., None])[..., 0]          # (m, g, 9)
+            h = hg.sum(axis=1)
+            Kaa = (GT @ ((Dg * detw[..., None, None]) @ self.Gg)).sum(axis=1)
+            scale = np.linalg.norm(hg, axis=2).sum(axis=1)
             if np.all(np.linalg.norm(h, axis=1) <= 1e-10 * np.maximum(scale, 1e-300)):
                 break
             a = a - np.linalg.solve(Kaa, h[..., None])[..., 0]
-        f = np.einsum("mgik,mgi,mg->mk", B, S, detw)
+        if tangent and Dt_fin is not None and self.enh and _ > 0:
+            # the tangent again at the converged enhanced modes
+            Dt = c0._finite(flat(et), hflat, pl, True)[1]
+            Dg = Dt.reshape(m, g, 6, 6)
+            GT = np.swapaxes(self.Gg, -1, -2)
+            Kaa = (GT @ ((Dg * detw[..., None, None]) @ self.Gg)).sum(axis=1)
+        BT = np.swapaxes(B, -1, -2)
+        f = (BT @ (S * detw[..., None])[..., None])[..., 0].sum(axis=1)
         ep, peeq = ep.reshape(m, g, 6), peeq.reshape(m, g)
         if pl:
             eta, dmg = c0._damage(T, flat(peeq), hflat, pl)
@@ -555,15 +568,16 @@ class SolidBatch:
                 for k in range(m)]
         if not tangent:
             return f, None, news
-        DB = np.einsum("mgij,mg,mgjb->mgib", Dg, detw, B)
-        K = np.einsum("mgia,mgib->mab", B, DB)
+        Dw = Dg * detw[..., None, None]
+        DB = Dw @ B
+        K = (BT @ DB).sum(axis=1)
         if self.enh:
-            Kau = np.einsum("mgik,mgib->mkb", self.Gg, DB)
-            Kua = np.einsum("mgia,mgij,mg,mgjk->mak", B, Dg, detw, self.Gg)
+            Kau = (np.swapaxes(self.Gg, -1, -2) @ DB).sum(axis=1)
+            Kua = (BT @ (Dw @ self.Gg)).sum(axis=1)
             K = K - Kua @ np.linalg.solve(Kaa, Kau)
         if geometric:
             Sm = _sym(S)
-            kab = np.einsum("mgia,mgij,mgjb,mg->mab", dN, Sm, dN, detw)
+            kab = (np.swapaxes(dN, -1, -2) @ (Sm * detw[..., None, None]) @ dN).sum(axis=1)
             K = K + (kab[:, :, None, :, None] * np.eye(3)[None, None, :, None, :]).reshape(m, 3 * nn, 3 * nn)
         return f, K, news
 

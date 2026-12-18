@@ -107,6 +107,9 @@ They are stored in the extension `osmf_solver`, which the package declares in it
 | Shell Property | `shell_formulation` | `flat` (default), `mitc4` (curved MITC4 for `quad4`) or `mitc9` (curved MITC9 for `quad9`); see What it calculates |
 | Solid Property | `solid_formulation` | `standard` (default) or `solid_shell` (the solid-shell `hex8`); see What it calculates |
 | Material | `hardening_modulus` | Linear isotropic hardening after `strength.f_y`, in Pa |
+| Material | `hardening_curve` | `[[equivalent plastic strain, true stress (Pa)], …]`: isotropic hardening of Solids, linear between the points and with the last slope after them; replaces `hardening_modulus` |
+| Material | `finite_strain` | `true`: plasticity of Solids at large strains in a `large_displacement` Task (logarithmic strains, Miehe, Apel and Lambrecht 2002); see Ductile fracture |
+| Material | `fracture` | `{ criterion: "rice_tracey", alpha, beta }` or `{ criterion: "bao_wierzbicki", C1, C2, eta0 }`: the damage index of Solids, written as `solid_damage`; see Ductile fracture |
 | Material | `concrete_law` | Concrete in fibres: `en1992_nonlinear` (default; EN 1992-1-1 3.1.5 with f_cm = f_ck + 8 MPa), `parabola_rectangle` (3.1.7) or `no_tension` (linear in compression) |
 | Material | `f_cd` | Peak stress of `parabola_rectangle`, in Pa (default `strength.f_ck`) |
 | Material | `prestrain` | Steel in fibres: its strain when the Beam is undeformed (bonded tendon after stressing); acts only with `material: true` |
@@ -230,6 +233,30 @@ read.
 the rivet rows as a system of springs, a strip with an open hole, a hole loaded by a pin through compression-only springs
 along the radius, and a web splice as two membranes with the rivets as springs. `riveted_joint_solid` is the solid model of one rivet column with rivets clamped by cooling and friction between
 all bodies, loaded and unloaded as a load history. Contact is node to node, so for small slip and matching meshes.
+
+`pin_loaded_flange` and `riveted_flange` model the flanges of details 1 and 2 (staggered rivets in several columns,
+straps of their real outline): the first row as pins in the real ply (table 5) and the whole flange as two membranes
+with the rivets as springs (table 4). The solid models of whole flanges with clamping and friction (table 6) are not
+made: one rivet column of the web already takes eight minutes in this solver.
+
+## Ductile fracture
+
+With `finite_strain` a Solid works in logarithmic strain space: the Hencky strain 1/2 ln C is split additively into
+an elastic and a plastic part, the return map is that of small strains (with `hardening_curve` solved per point by
+Newton), and the stress conjugate to the Hencky strain is pulled back to the second Piola-Kirchhoff stress through the
+derivative of the logarithm in the principal directions of C. For an isotropic material this is exact in uniaxial
+tension and close to multiplicative plasticity elsewhere. The tangent is found by forward differences per point.
+Written stresses are Cauchy stresses.
+
+With `fracture` every integration point sums the damage index D = sum(d peeq / eps_f(eta)), with eta the stress
+triaxiality (mean stress over von Mises stress) at the end of the step. Rice-Tracey: eps_f = alpha exp(beta eta)
+(void growth model, default alpha 2.0, beta -1.5). Bao-Wierzbicki: infinite below eta = -1/3, C1 / (3 eta + 1) up
+to 0, (C2 - C1)(eta / eta0)^2 + C1 up to eta0 (default 1/3), C2 eta0 / eta above. `solid_damage` gives `triaxiality`
+and `damage` at the element nodes. Elements are not removed: fracture starts where D reaches 1, and the calculation
+is followed up to that moment. A Task does not stop there by itself.
+
+In a nonlinear Task the Solids of one shape, Material law and stiffness are evaluated together, vectorized over
+the elements.
 
 ## Combinations and Envelopes
 
