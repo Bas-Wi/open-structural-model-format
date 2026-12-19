@@ -410,6 +410,7 @@ an earlier one, the entry states what it replaces.
 | AM14 | Shell analysis elements may have `material_angle` (degrees about local z from the stored `x_axis` to material axis 1); solid analysis elements may have `material_axes` (Orientation). Generation fills them from the Shell or Solid; a solver uses them without following `source`. Missing: axis 1 along `x_axis`, or global axes for solids. *Refines M17 and AM4.* (Issue #47.) | Agreed |
 | AM15 | The `releases_i`/`releases_j` columns are authoritative; without a value, the Beam Property releases apply at the ends that coincide with the source Beam ends (by `positions`; without `positions` or `source` both ends). *Refines AM8.* (Issue #40.) | Agreed |
 | AM16 | A cable Beam is exactly one `beam2`; a Node on it other than its ends is an error. The `beam2` has a `cable` column, copied from the Beam. (Issue #37.) | Agreed |
+| AM19 | The faces of solid analysis shapes are numbered from 1 in the order of the VTK cell type (corners anticlockwise from outside), edges of a face from its corners as on a Loop. Solid Surface and Solid Edge Loads in the Analysis Model use these numbers; a number out of range is an error. *Refines AM3 and AM5.* | Agreed |
 
 ## 20. Geometry Model
 
