@@ -23,6 +23,14 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Analysis Model [AM19]: the faces of the solid shapes (`tet4` to `pyramid5`)
+  are numbered from 1 in the order of the VTK cell type, with their corners
+  anticlockwise from outside, and the edges of a face as on a Loop. Solid
+  Surface and Solid Edge Loads in the Analysis Model refer to faces and edges
+  of analysis solid elements by these numbers; out of range is an error
+  (validator: `ANALYSIS_FACE_RANGE`, `ANALYSIS_EDGE_RANGE`, also for Shell
+  Edge Loads on analysis shell elements).
+
 - Contact [K17]: new element Contact in `structural/model.json`
   (`contacts`): two Contact Surfaces of Shells and Solids, with `side`,
   Solid `faces` or a `region` (Loop of Nodes) for a part of a member,

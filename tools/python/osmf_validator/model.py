@@ -126,6 +126,15 @@ SHAPES = {
     "hex20": (20, "solid"),
     "pyramid5": (5, "solid"),
 }
+# Faces of the solid shapes as corner positions in `nodes` (VTK order) [AM19].
+_TET = [(0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1)]
+_WEDGE = [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+_HEX = [(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]
+SOLID_FACES = {
+    "tet4": _TET, "tet10": _TET, "wedge6": _WEDGE, "wedge15": _WEDGE, "hex8": _HEX, "hex20": _HEX,
+    "pyramid5": [(0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)],
+}
+SHELL_CORNERS = {"tri3": 3, "tri6": 3, "quad4": 4, "quad8": 4, "quad9": 4}
 KIND_PROPERTY = {
     "beam": "BeamProperty",
     "spring": "SpringProperty",
@@ -594,6 +603,36 @@ def check_analysis_model(model: Model, report: Report) -> None:
             report.error(
                 "ANALYSIS_NUMBER",
                 f"analysis node {number} was created by meshing and needs a number above {max_node} [O16]",
+                **where,
+            )
+
+    # Faces and edges of analysis elements named by Loads [AM19, H14].
+    for load in model.objects.values():
+        if not load.analysis_model or load.type not in ("SolidSurfaceLoad", "SolidEdgeLoad", "ShellEdgeLoad"):
+            continue
+        d = load.data
+        where = dict(file=load.file, path=load.path, uuids=[load.id])
+        el = model.objects.get(d.get("solid") or d.get("shell") or "")
+        if el is None or el.type != "AnalysisElement":
+            continue
+        shape = el.data.get("shape")
+        if load.type == "ShellEdgeLoad":
+            corners = SHELL_CORNERS.get(shape)
+            if corners and isinstance(d.get("edge"), int) and not 1 <= d["edge"] <= corners:
+                report.error("ANALYSIS_EDGE_RANGE", f"edge {d['edge']} of a {shape} element, which has {corners} edges [H14]", **where)
+            continue
+        faces = SOLID_FACES.get(shape)
+        face = d.get("face")
+        if not faces or not isinstance(face, int):
+            continue
+        if not 1 <= face <= len(faces):
+            report.error("ANALYSIS_FACE_RANGE", f"face {face} of a {shape} element, which has {len(faces)} faces [AM19]", **where)
+            continue
+        edge = d.get("edge")
+        if load.type == "SolidEdgeLoad" and isinstance(edge, int) and not 1 <= edge <= len(faces[face - 1]):
+            report.error(
+                "ANALYSIS_EDGE_RANGE",
+                f"edge {edge} of face {face} of a {shape} element, which has {len(faces[face - 1])} edges [AM19]",
                 **where,
             )
 

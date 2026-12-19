@@ -129,6 +129,24 @@ The node order of each shape is the order of the corresponding VTK cell type: li
 
 A wrong number of nodes for the shape is invalid (`error`).
 
+#### 4.1.1 Faces and edges of solid shapes
+
+The faces of a solid shape are numbered as the faces of the VTK cell type, from 1 [AM19]. A face is given by the positions of its corner nodes in `nodes`, counted from 1:
+
+| Shapes | Faces |
+|---|---|
+| `tet4`, `tet10` | 1: 1 2 4 · 2: 2 3 4 · 3: 3 1 4 · 4: 1 3 2 |
+| `wedge6`, `wedge15` | 1: 1 2 3 · 2: 4 6 5 · 3: 1 4 5 2 · 4: 2 5 6 3 · 5: 3 6 4 1 |
+| `hex8`, `hex20` | 1: 1 5 8 4 · 2: 2 3 7 6 · 3: 1 2 6 5 · 4: 4 8 7 3 · 5: 1 4 3 2 · 6: 5 6 7 8 |
+| `pyramid5` | 1: 1 4 3 2 · 2: 1 2 5 · 3: 2 3 5 · 4: 3 4 5 · 5: 4 1 5 |
+
+- For an element with a positive volume the corners of each face run anticlockwise seen from outside: the outward normal follows from the corner order by the right-hand rule.
+- The mid-side nodes of a quadratic shape lie on the edges of its faces and belong to them.
+- Edge k of a face runs from its corner k to corner k + 1, and the last edge back to corner 1, as on a Loop [H14]. An edge is referenced as face number plus edge number, as on a Solid [V7].
+- The corner order is also the order of `corner_values` of a Solid Surface Load on the face (`distribution` `corners`, [`loads.md`](loads.md) §3.2).
+
+A `SolidSurfaceLoad` or `SolidEdgeLoad` in the Analysis Model (§7) refers to an analysis solid element with `solid` and to its faces and edges by these numbers. A face number above the number of faces of the shape, or an edge number above the corners of the face, is invalid (`error`).
+
 ### 4.2 Property and axes
 
 - `property` is required for every kind except a Beam without stiffness [B4]. Its type MUST match the kind of the shape (`error`) [AM2].
@@ -198,6 +216,7 @@ The Loads of the Structural Model are stored as worked out on the mesh [AM5]:
 
 - An analysis Load has the same type and keys as in [`loads.md`](loads.md). `node`, `beam`, `shell`, `solid` and `ground_spring` refer to analysis nodes and analysis elements; `loadcase` refers to the Loadcase in the Structural Model.
 - `source` refers to the Load it comes from [AM5]. One Load may give many analysis Loads.
+- A Solid Surface Load and a Solid Edge Load are stored on the faces and edges of the analysis solid elements, numbered as in §4.1.1 [AM19]. The same holds for a Shell Edge Load on an analysis shell element: its edges are those of its outline [H14].
 - A Free Load is stored as distributed by the generation, as Node, Beam, Shell or Solid Loads with `source` to the Free Load [F6, AM5]. The resultant force and moment can then be checked afterwards.
 - Without a Structural Model, the Free Loads and their Load Planes MAY be stored in `structural/model.json`, so that the original load, for example a traffic load as a polygon, is kept [AM13]. The analysis Loads distributed from it have `source` to the Free Load, and `generation.free_load_algorithm` names how they were distributed, for example by the importer. A solver uses the analysis Loads, not the Free Load. A reader MAY check the resultants [F6] or distribute the Free Load again.
 - A Tendon is stored the same way, as the Loads of its prestress with `source` to the Tendon, unless `generation.tendons` is `elements` [PT1]. See [`prestress.md`](prestress.md) §2.
