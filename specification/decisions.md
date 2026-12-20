@@ -474,3 +474,22 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
+
+### Project environment
+
+Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](proposals/2026-12-workflow-actions.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| W1 | A new optional domain `workflow` (`workflow/workflow.json`) holds the task tree of a project: order and intent only; the objects a task works on stay in their domains. A package without it is complete (A2). | Proposed |
+| W2 | The tree is an ordered array `items` of Workflow Items, each a Group (with `items`) or a Task. | Proposed |
+| W3 | Groups and Tasks share one number sequence (T3). | Proposed |
+| W4 | `active` per item, default `true`; a Task runs only when it and every Group above it are on. | Proposed |
+| W5 | A Task has a `kind` (note, text, modelling, generate, model_check, an Analysis Type kind with `target` → Analysis Task, combination, results_viewer, report, program), `settings` and `text`; an unknown kind is kept and not run. | Proposed |
+| W6 | `last_run` records status, time, duration, messages and application; whether a calculation is current follows from its Cases [R2, R19], not from the Workflow. | Proposed |
+| W7 | A `text` Task holds commands with variables, loops and conditions in the language named in `settings.language`; a run replaces what the previous run made, keeping UUIDs (`last_run.created`). | Proposed |
+| AC1 | A new collection `actions` in the Structural Model: an Action groups Loadcases of one origin, with `category`. | Proposed |
+| AC2 | A Loadcase belongs to at most one Action; its `category` equals that of the Action. | Proposed |
+| AC3 | `relation` of an Action: `together`, `exclusive` or `any`. | Proposed |
+| AC4 | `leading`: whether a variable Action may lead a combination. | Proposed |
+| AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
