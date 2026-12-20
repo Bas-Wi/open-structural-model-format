@@ -123,9 +123,9 @@ An analysis node without `source` was created by meshing. It gets a number above
 | `tet4`, `tet10` | 4, 10 | Solid | no, global [V4] |
 | `wedge6`, `wedge15` | 6, 15 | Solid | no |
 | `hex8`, `hex20` | 8, 20 | Solid | no |
-| `pyramid5` | 5 | Solid | no |
+| `pyramid5`, `pyramid13` | 5, 13 | Solid | no |
 
-The node order of each shape is the order of the corresponding VTK cell type: line, triangle, quadratic triangle, quad, quadratic quad, biquadratic quad, tetra, quadratic tetra, wedge, quadratic wedge, hexahedron, quadratic hexahedron and pyramid [AM3]. For `spring2` the first node is node I.
+The node order of each shape is the order of the corresponding VTK cell type: line, triangle, quadratic triangle, quad, quadratic quad, biquadratic quad, tetra, quadratic tetra, wedge, quadratic wedge, hexahedron, quadratic hexahedron, pyramid and quadratic pyramid [AM3, AM20]. For `spring2` the first node is node I.
 
 A wrong number of nodes for the shape is invalid (`error`).
 
@@ -138,7 +138,7 @@ The faces of a solid shape are numbered as the faces of the VTK cell type, from 
 | `tet4`, `tet10` | 1: 1 2 4 · 2: 2 3 4 · 3: 3 1 4 · 4: 1 3 2 |
 | `wedge6`, `wedge15` | 1: 1 2 3 · 2: 4 6 5 · 3: 1 4 5 2 · 4: 2 5 6 3 · 5: 3 6 4 1 |
 | `hex8`, `hex20` | 1: 1 5 8 4 · 2: 2 3 7 6 · 3: 1 2 6 5 · 4: 4 8 7 3 · 5: 1 4 3 2 · 6: 5 6 7 8 |
-| `pyramid5` | 1: 1 4 3 2 · 2: 1 2 5 · 3: 2 3 5 · 4: 3 4 5 · 5: 4 1 5 |
+| `pyramid5`, `pyramid13` | 1: 1 4 3 2 · 2: 1 2 5 · 3: 2 3 5 · 4: 3 4 5 · 5: 4 1 5 |
 
 - For an element with a positive volume the corners of each face run anticlockwise seen from outside: the outward normal follows from the corner order by the right-hand rule.
 - The mid-side nodes of a quadratic shape lie on the edges of its faces and belong to them.

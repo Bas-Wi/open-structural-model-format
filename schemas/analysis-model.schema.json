@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/analysis-model.schema.json",
   "title": "OSMF Analysis Model",
-  "description": "One Analysis Model file (analysis/<UUID>.json). See specification/analysis-model.md. Nodes and elements are tables (\u00a71.1). Unit vectors, property types, State activity and references are checked by validators.",
+  "description": "One Analysis Model file (analysis/<UUID>.json). See specification/analysis-model.md. Nodes and elements are tables (§1.1). Unit vectors, property types, State activity and references are checked by validators.",
   "type": "object",
   "properties": {
     "analysis_model": {
@@ -937,6 +937,26 @@
           "if": {
             "properties": {
               "shape": {
+                "const": "pyramid13"
+              }
+            },
+            "required": [
+              "shape"
+            ]
+          },
+          "then": {
+            "properties": {
+              "nodes": {
+                "minItems": 13,
+                "maxItems": 13
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "shape": {
                 "not": {
                   "const": "beam2"
                 }
@@ -980,6 +1000,7 @@
                   "hex20",
                   "hex8",
                   "pyramid5",
+                  "pyramid13",
                   "spring2",
                   "tet10",
                   "tet4",
@@ -1005,6 +1026,7 @@
                   "hex20",
                   "hex8",
                   "pyramid5",
+                  "pyramid13",
                   "tet10",
                   "tet4",
                   "wedge15",
@@ -1136,6 +1158,7 @@
                       "hex20",
                       "hex8",
                       "pyramid5",
+                      "pyramid13",
                       "tet10",
                       "tet4",
                       "wedge15",
@@ -1188,7 +1211,8 @@
             "wedge15",
             "hex8",
             "hex20",
-            "pyramid5"
+            "pyramid5",
+            "pyramid13"
           ]
         },
         "nodes": {
