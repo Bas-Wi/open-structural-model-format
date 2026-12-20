@@ -125,14 +125,17 @@ SHAPES = {
     "hex8": (8, "solid"),
     "hex20": (20, "solid"),
     "pyramid5": (5, "solid"),
+    "pyramid13": (13, "solid"),
 }
 # Faces of the solid shapes as corner positions in `nodes` (VTK order) [AM19].
 _TET = [(0, 1, 3), (1, 2, 3), (2, 0, 3), (0, 2, 1)]
 _WEDGE = [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)]
+_PYRAMID = [(0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
 _HEX = [(0, 4, 7, 3), (1, 2, 6, 5), (0, 1, 5, 4), (3, 7, 6, 2), (0, 3, 2, 1), (4, 5, 6, 7)]
 SOLID_FACES = {
     "tet4": _TET, "tet10": _TET, "wedge6": _WEDGE, "wedge15": _WEDGE, "hex8": _HEX, "hex20": _HEX,
-    "pyramid5": [(0, 3, 2, 1), (0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)],
+    "pyramid5": _PYRAMID,
+    "pyramid13": _PYRAMID,
 }
 SHELL_CORNERS = {"tri3": 3, "tri6": 3, "quad4": 4, "quad8": 4, "quad9": 4}
 KIND_PROPERTY = {

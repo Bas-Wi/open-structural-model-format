@@ -23,6 +23,10 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Analysis Model [AM20]: shape `pyramid13`, the quadratic pyramid in the order of
+  the VTK quadratic pyramid, with the faces of `pyramid5`. It joins `hex20` to
+  `tet10` in a quadratic hex-dominant mesh.
+
 - Analysis Model [AM19]: the faces of the solid shapes (`tet4` to `pyramid5`)
   are numbered from 1 in the order of the VTK cell type, with their corners
   anticlockwise from outside, and the edges of a face as on a Loop. Solid
