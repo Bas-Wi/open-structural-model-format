@@ -131,6 +131,27 @@ def test_plain_combination_listed_warns(validator, tmp_path):
     assert "PLAIN_COMBINATION_STORED" in warnings(report)
 
 
+def test_plain_combination_shared_term_is_plain():
+    """A = B + C, and B and C both use D: D is visited twice but is not a cycle [P15]."""
+    from osmf_validator.model import Model, Obj
+    from osmf_validator.rules import is_plain_combination
+
+    def comb(cid, terms):
+        return Obj(cid, "Combination", {"id": cid, "terms": terms}, "structural/model.json", "combinations", "structural")
+
+    d, b, c, a = ("d", "b", "c", "a")
+    model = Model(objects={
+        d: comb(d, [{"case": mm.CASE, "factor": 1.0}]),
+        b: comb(b, [{"combination": d}]),
+        c: comb(c, [{"combination": d}]),
+        a: comb(a, [{"combination": b}, {"combination": c}]),
+    })
+    assert is_plain_combination(model, d)
+    assert is_plain_combination(model, b)
+    assert is_plain_combination(model, c)
+    assert is_plain_combination(model, a)
+
+
 def test_undeclared_extension_warns(validator, tmp_path):
     data = edited(lambda d: d["structural/model.json"]["nodes"][0].update(extensions={"vendor_x": {"a": 1}}))
     assert "EXTENSION_UNDECLARED" in warnings(run(validator, tmp_path, data))
