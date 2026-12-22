@@ -287,8 +287,9 @@ def check_references(model: Model, report: Report, strict: bool) -> None:
             continue
         for path, obj, implied in _iter_objects(data, file, domain):
             owner = model.objects.get(obj.get("id"))
-            if owner is None or owner.data is not obj:
-                continue
+            # Compare the location, not the identity: table_rows builds new row dicts on every call.
+            if owner is None or (owner.file, owner.path) != (file, path):
+                continue  # a duplicate UUID is checked nowhere
             for key, value in obj.items():
                 if key in ("id", "extensions", "source_id"):
                     continue  # source_id is an identifier of the source (a Tekla GUID has the form of a UUID) [GM2]
