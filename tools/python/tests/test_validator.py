@@ -1074,3 +1074,49 @@ def test_a_rule_that_fails_is_a_finding():
     report = Report()
     report.guard(check_x, {})
     assert errors(report) == {"RULE_NOT_CHECKED"} and "check_x" in report.findings[0].message
+
+
+# ---------------------------------------------------------------------------
+# Alignments [GM4, GM5, TR11]
+
+
+def alignment_example():
+    """The Alignment of the geometry example and the Carriageway along it, as one set of data."""
+    from tests.examples import EXAMPLES
+
+    geometry = json.loads((EXAMPLES / "geometry.example.json").read_text())
+    traffic = json.loads((EXAMPLES / "traffic.example.json").read_text())
+    return {"alignments": geometry["alignments"]}, {"carriageways": traffic["carriageways"][1:]}
+
+
+@pytest.mark.parametrize("edit, code", [
+    (lambda a, c: None, None),
+    (lambda a, c: a.update(profile=[{"station": 0, "z": 1.0}]), None),
+    (lambda a, c: c["alignment"].update({"from": 1040.0, "to": 1000.0}), None),
+    (lambda a, c: a["profile"].reverse(), "ALIGNMENT_PROFILE"),
+    (lambda a, c: a["profile"][-1].update(station=1129.0), "ALIGNMENT_PROFILE"),
+    (lambda a, c: a["profile"][0].update(curve_length=5.0), "ALIGNMENT_PROFILE"),
+    (lambda a, c: a["profile"][1].update(curve_length=130.0), "ALIGNMENT_PROFILE"),
+    (lambda a, c: c["alignment"].update({"to": 1131.0}), "CARRIAGEWAY_STATIONS"),
+    (lambda a, c: c["alignment"].update({"to": 1000.0}), "CARRIAGEWAY_STATIONS"),
+    (lambda a, c: c.update(axis=[[0, 0, 0], [1, 0, 0]]), "SCHEMA"),
+    (lambda a, c: c.pop("alignment"), "SCHEMA"),
+    (lambda a, c: a["segments"][2].update(radius=0), "SCHEMA"),
+    (lambda a, c: a["segments"][0].update(length=0), "SCHEMA"),
+    (lambda a, c: a["segments"][0].update(radius=5.0), "SCHEMA"),
+])
+def test_alignment(validator, tmp_path, edit, code):
+    geometry, traffic = alignment_example()
+    edit(geometry["alignments"][0], traffic["carriageways"][0])
+    files = [tmp_path / "geometry.json", tmp_path / "traffic.json"]
+    for f, data in zip(files, (geometry, traffic)):
+        f.write_text(json.dumps(data))
+    assert errors(validator.validate_paths(files)) == ({code} if code else set())
+
+
+def test_carriageway_refers_to_an_alignment(validator, tmp_path):
+    _, traffic = alignment_example()
+    traffic["carriageways"][0]["alignment"]["alignment"] = traffic["carriageways"][0]["id"]
+    f = tmp_path / "traffic.json"
+    f.write_text(json.dumps(traffic))
+    assert "REF_WRONG_TYPE" in errors(validator.validate_paths([f]))

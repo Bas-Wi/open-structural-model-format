@@ -28,7 +28,7 @@ All values are stored in fixed SI units per quantity. An optional preferred-unit
 
 ## 3. Geometry Model
 
-Records geometry imported from other applications, such as IFC files or Tekla models. OSMF defines no geometry modelling of its own; the geometry stays in the source file.
+Records geometry imported from other applications, such as IFC files or Tekla models. OSMF defines no geometry modelling of its own, except the Alignment: an axis with stations that other objects can refer to. The geometry of an import stays in the source file.
 
 Entities:
 

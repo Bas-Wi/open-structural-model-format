@@ -58,9 +58,18 @@ A Carriageway is the part of a deck that traffic can use, with its lanes [TR4].
 |---|---|---|---|
 | `id`, `type` = `"Carriageway"`, `number`, `name`, `extensions` | | | See [`core-objects.md`](core-objects.md) §1. |
 | `load_plane` | UUID → Load Plane | yes | The plane its loads act on [TR4] |
-| `axis` | array of points | yes | At least 2 global points `[x, y, z]`: the axis as a polyline, in the direction of travel [TR4] |
+| `axis` | array of points | exactly one of `axis` and `alignment` (`error`) | At least 2 global points `[x, y, z]`: the axis as a polyline, in the direction of travel [TR4] |
+| `alignment` | Alignment Range | see `axis` | The axis as a part of an Alignment [TR11]; see below |
 | `width` | number > 0 | yes | Width in m, symmetric about the axis |
 | `lanes` | array of Lane | no | Physical lanes; see §2.1 |
+
+An Alignment Range is `{ "alignment": UUID → Alignment, "from": station, "to": station, "offset": number }` ([`geometry.md`](geometry.md) §5) [TR11]:
+
+- The axis runs at `offset` (default 0) from the Alignment, from station `from` to station `to`, in the direction of travel. `from` greater than `to` is travel against the stations. The two MUST differ and lie on the Alignment (`error`).
+- `offset` has the sign of the Alignment, positive to the left when looking along increasing stations. The offsets of the lanes have the sign of the Carriageway, positive to the left when looking in the direction of travel.
+- The height of the axis is that of the Alignment at the same station.
+
+Rules:
 
 - The axis points SHOULD lie in the Load Plane; a point more than 1e-3 m from it gives a `warning`, and is projected on the plane.
 - Positions across the Carriageway are offsets from the axis in m, positive to the left when looking along the axis. The width runs from −`width`/2 to +`width`/2.
@@ -187,4 +196,4 @@ In a Combination, a `traffic` Case acts as an `either` of its maximum and its mi
 
 ## 6. Example
 
-The [`examples/traffic.example.json`](../examples/traffic.example.json) file shows a Carriageway of 7 m with two physical lanes on a deck Load Plane, the tandem Vehicles of LM1 and the axle of LM2, the LM1 and LM2 Traffic Load Models, an `influence` Task on a grid and a `traffic` Task that uses its Case.
+The [`examples/traffic.example.json`](../examples/traffic.example.json) file shows a Carriageway of 7 m with two physical lanes on a deck Load Plane, a cycle path whose axis is taken from an Alignment, the tandem Vehicles of LM1 and the axle of LM2, the LM1 and LM2 Traffic Load Models, an `influence` Task on a grid and a `traffic` Task that uses its Case.

@@ -1,7 +1,8 @@
 # Proposal for an Alignment: the axis of a bridge with stations, December 2026
 
-**Status:** Proposed. Nothing in this file is part of OSMF until it is agreed. The specification files and the
-schemas are unchanged. The decision IDs below are in [`../decisions.md`](../decisions.md) with status Proposed.
+**Status:** Agreed [GM4, GM5, TR11]. The text that holds is in [`../geometry.md`](../geometry.md) §5 and
+[`../traffic.md`](../traffic.md) §2. Of the open points in §6, the horizontal plane is global XY and an Alignment has no
+`geometry_source`; both can be extended later.
 
 A bridge is drawn along an axis: points and lines are given at a station and an offset. OSMF has no such axis.
 BridgeFEM keeps it in its extension (issue #52), and a Carriageway has its own polyline as `axis` [TR4], so the same axis

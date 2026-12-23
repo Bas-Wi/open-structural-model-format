@@ -33,5 +33,51 @@
       "class": "IfcSlab",
       "checksum": "sha256:d830325906c3d540ae219e6aba0f243d52cd708feea68355a3f63f76aff8da33"
     }
+  ],
+  "alignments": [
+    {
+      "id": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a21",
+      "type": "Alignment",
+      "number": 1,
+      "name": "Axis of the bridge",
+      "start": [
+        0.0,
+        0.0
+      ],
+      "bearing": 0.0,
+      "start_station": 1000.0,
+      "segments": [
+        {
+          "kind": "line",
+          "length": 40.0
+        },
+        {
+          "kind": "clothoid",
+          "length": 30.0,
+          "radius_start": null,
+          "radius_end": 300.0
+        },
+        {
+          "kind": "arc",
+          "length": 60.0,
+          "radius": 300.0
+        }
+      ],
+      "profile": [
+        {
+          "station": 1000.0,
+          "z": 0.0
+        },
+        {
+          "station": 1060.0,
+          "z": 0.0,
+          "curve_length": 40.0
+        },
+        {
+          "station": 1130.0,
+          "z": -1.4
+        }
+      ]
+    }
   ]
 }

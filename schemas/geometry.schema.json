@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/geometry.schema.json",
   "title": "OSMF Geometry Model",
-  "description": "Imported geometry references (geometry/geometry.json). See specification/geometry.md.",
+  "description": "Imported geometry references and Alignments (geometry/geometry.json). See specification/geometry.md.",
   "type": "object",
   "properties": {
     "geometry_imports": {
@@ -15,6 +15,12 @@
       "type": "array",
       "items": {
         "$ref": "#/$defs/GeometryObject"
+      }
+    },
+    "alignments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Alignment"
       }
     }
   },
@@ -103,6 +109,171 @@
         "source_id"
       ],
       "unevaluatedProperties": false
+    },
+    "Alignment": {
+      "description": "An axis with stations [GM4, GM5].",
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Alignment"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "start": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "bearing": {
+          "type": "number"
+        },
+        "start_station": {
+          "type": "number",
+          "default": 0
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AlignmentSegment"
+          },
+          "minItems": 1
+        },
+        "profile": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ProfilePoint"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "number",
+        "start",
+        "bearing",
+        "segments",
+        "profile"
+      ],
+      "unevaluatedProperties": false
+    },
+    "AlignmentSegment": {
+      "description": "Radii are positive to the left; null is a straight end [GM5].",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "line"
+            },
+            "length": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "length"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "arc"
+            },
+            "length": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "radius": {
+              "type": "number",
+              "not": {
+                "const": 0
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "length",
+            "radius"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "clothoid"
+            },
+            "length": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "radius_start": {
+              "oneOf": [
+                {
+                  "type": "number",
+                  "not": {
+                    "const": 0
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "radius_end": {
+              "oneOf": [
+                {
+                  "type": "number",
+                  "not": {
+                    "const": 0
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "length",
+            "radius_start",
+            "radius_end"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ProfilePoint": {
+      "type": "object",
+      "properties": {
+        "station": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "curve_length": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "station",
+        "z"
+      ],
+      "additionalProperties": false
     }
   }
 }

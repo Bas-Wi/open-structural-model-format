@@ -31,6 +31,20 @@
           "name": "Lane right"
         }
       ]
+    },
+    {
+      "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02",
+      "type": "Carriageway",
+      "number": 2,
+      "name": "Cycle path",
+      "load_plane": "2e3f4a5b-6c7d-4e8f-9a0b-c1d2e3f4a501",
+      "alignment": {
+        "alignment": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a21",
+        "from": 1000.0,
+        "to": 1040.0,
+        "offset": 10.0
+      },
+      "width": 2.5
     }
   ],
   "vehicles": [

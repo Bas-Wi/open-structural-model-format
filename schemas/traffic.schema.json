@@ -90,6 +90,9 @@
           },
           "minItems": 2
         },
+        "alignment": {
+          "$ref": "#/$defs/AlignmentRange"
+        },
         "width": {
           "type": "number",
           "exclusiveMinimum": 0
@@ -104,8 +107,19 @@
       "required": [
         "number",
         "load_plane",
-        "axis",
         "width"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "axis"
+          ]
+        },
+        {
+          "required": [
+            "alignment"
+          ]
+        }
       ],
       "unevaluatedProperties": false
     },
@@ -280,6 +294,31 @@
         "number"
       ],
       "unevaluatedProperties": false
+    },
+    "AlignmentRange": {
+      "description": "A part of an Alignment as the axis of a Carriageway [TR11].",
+      "type": "object",
+      "properties": {
+        "alignment": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "from": {
+          "type": "number"
+        },
+        "to": {
+          "type": "number"
+        },
+        "offset": {
+          "type": "number",
+          "default": 0
+        }
+      },
+      "required": [
+        "alignment",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
     }
   }
 }

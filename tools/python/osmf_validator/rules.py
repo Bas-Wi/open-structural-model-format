@@ -1003,6 +1003,51 @@ def check_constraint_targets(model: Model, report: Report) -> None:
         by_target.setdefault(key, []).append((c, dofs, axes))
 
 
+def _station_range(alignment) -> tuple[float, float]:
+    first = alignment.data.get("start_station") or 0.0
+    return first, first + sum(s["length"] for s in alignment.data["segments"])
+
+
+def check_alignments(model: Model, report: Report) -> None:
+    """The height profile of an Alignment, and the Carriageways along one [geometry.md 5, traffic.md 2]."""
+    tol = 1e-6
+    for a in model.of_type("Alignment"):
+        where = dict(file=a.file, path=f"{a.path}/profile", uuids=[a.id])
+        points = a.data["profile"]
+        first, last = _station_range(a)
+        stations = [p["station"] for p in points]
+        halves = [(p.get("curve_length") or 0.0) / 2 for p in points]
+        if halves[0] or halves[-1]:
+            report.error("ALIGNMENT_PROFILE", "the first and the last Profile Point have no curve_length [GM5]", **where)
+        if len(points) == 1:
+            continue
+        if any(b <= a_ for a_, b in zip(stations, stations[1:])):
+            report.error("ALIGNMENT_PROFILE", "the stations of the profile do not increase [GM5]", **where)
+            continue
+        if stations[0] > first + tol or stations[-1] < last - tol:
+            report.error("ALIGNMENT_PROFILE",
+                         f"the profile runs from station {stations[0]:g} to {stations[-1]:g}, the axis from {first:g} to {last:g} [GM5]", **where)
+        for k in range(1, len(points)):
+            if stations[k - 1] + halves[k - 1] > stations[k] - halves[k] + tol:
+                report.error("ALIGNMENT_PROFILE",
+                             f"the roundings at stations {stations[k - 1]:g} and {stations[k]:g} do not fit between them [GM5]", **where)
+    for cw in model.of_type("Carriageway"):
+        part = cw.data.get("alignment")
+        a = model.objects.get(part["alignment"]) if part else None
+        if part is None:
+            continue
+        where = dict(file=cw.file, path=f"{cw.path}/alignment", uuids=[cw.id, part["alignment"]])
+        if part["from"] == part["to"]:
+            report.error("CARRIAGEWAY_STATIONS", "'from' and 'to' are the same station [TR11]", **where)
+        if a is None or a.type != "Alignment" or a.id in model.invalid:
+            continue
+        first, last = _station_range(a)
+        for key in ("from", "to"):
+            if not first - tol <= part[key] <= last + tol:
+                report.error("CARRIAGEWAY_STATIONS",
+                             f"'{key}' is station {part[key]:g}; the Alignment runs from {first:g} to {last:g} [TR11]", **where)
+
+
 RULES = (
     check_materials,
     check_plate_stiffness,
@@ -1020,6 +1065,7 @@ RULES = (
     check_state_tree,
     check_beams,
     check_constraint_targets,
+    check_alignments,
 )
 
 

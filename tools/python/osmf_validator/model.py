@@ -21,7 +21,7 @@ PER_TYPE_NUMBERED = {
     "SpringProperty", "GroundSpringProperty", "SpringCurve", "Mass", "Loadcase",
     "AnalysisModel", "LoadPlane", "StructuralState", "AnalysisTask", "AnalysisCase",
     "Combination", "Envelope", "ScaledModes", "Imperfection", "DesignCheck", "List",
-    "Carriageway", "Vehicle", "TrafficLoadModel",
+    "Carriageway", "Vehicle", "TrafficLoadModel", "Alignment",
 }
 ANALYSIS_NUMBERED = {"AnalysisNode", "AnalysisElement", "AnalysisCoupling", "AnalysisMass", "AnalysisContact"}
 PROPERTY_TYPES = {
@@ -68,6 +68,7 @@ REF_TYPES = {
     "ground_spring": {"GroundSpring"},
     "import": {"GeometryImport"},
     "geometry_source": {"GeometryObject"},
+    "alignment": {"Alignment"},
     "case": {"AnalysisCase"},
     "cases": {"AnalysisCase"},
     "initial_case": {"AnalysisCase"},
