@@ -113,10 +113,11 @@ an earlier one, the entry states what it replaces.
 | B23 | The Beam axis passes through the Section origin; the centroid may differ from it. A replaced Section in a Structural State therefore keeps its position. | Agreed |
 | B24 | A release value per DOF is `connected`, `released` or a DOF Behaviour as for Springs (K4, K10): a spring or nonlinear hinge between Node and member end, deformation member end minus Node in Beam axes. The Analysis Model generates a zero-length `spring2` with `dofs` and `source` to the Beam. Refines B11 and B20. | Agreed |
 | B25 | The local axes of B7 in formulas: y = (Z × x)/‖Z × x‖; for ‖Z × x‖ < 1e-6 (vertical) y = +Y; z = x × y. A beam along +X has y = +Y, z = +Z; a column with x = +Z has y = +Y, z = −X. Same as GSA. *Refines B7.* | Agreed |
-| B26 | Beam Loads and self-weight act on the member axis: the line between the member ends, node + offset [B10]. A program that applies them on the node line needs an extra moment. *Refines B10.* | Agreed |
+| B26 | Beam Loads act on the member axis: the line between the member ends, node + offset [B10]. A program that applies them on the node line needs an extra moment. For self-weight see B33. *Refines B10.* | Agreed |
 | B27 | Offsets, the Section centroid and shear centre, and `beam_force` with `element_local` are in the local y and z after the Section `rotation`, as in GSA. *Refines B10 and P5.* (Issue #38.) | Agreed |
 | B28 | Element type `cable`: an elastic catenary between I and J with E·A, tension-only, sag under its own weight, no releases or offsets, one analysis element. Linear calculations use a straight bar with the Ernst modulus at the mean tension T0 of the reference state (cable alone between the Node positions under its own weight), in tension and compression, without T0 as a load; with an `initial_case`, the tangent of the catenary. Nonlinear calculations use the exact catenary with L0 from λ = 0, whatever `geometric` is. Loads: self-weight, uniform Beam Line Loads, `dt` and `ex` as a change of L0, `n` of a Beam Initial Force Load in linear calculations only. (Issue #37.) | Agreed |
 | B29 | A cable Beam has an optional `cable` with exactly one of `unstressed_length` (m) or `pretension` (N, mean of the tensions at I and J in the reference state); without it L0 is the chord length. The cable is a Beam, not a separate object type. (Issue #37.) | Agreed |
+| B33 | The self-weight of a Beam acts on its centroid line: the member axis moved by the centroid of the Section, of the parts that are active in the State. *Changes B26, which had it on the member axis; refines B23.* | Agreed |
 
 ## 7. Materials and libraries
 
@@ -493,3 +494,5 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | AC3 | `relation` of an Action: `together`, `exclusive` or `any`. | Proposed |
 | AC4 | `leading`: whether a variable Action may lead a combination. | Proposed |
 | AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
+| P33 | A Case group in a `.smr` may have the attribute `notes`: what the calculation reported, one note per line, for people. Text in [`proposals/2026-12-notes-derived-stresses.md`](proposals/2026-12-notes-derived-stresses.md). | Proposed |
+| P34 | Derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) of Combinations, Envelopes and stages follow from the summed components of one situation and are never added; no value (NaN) where the components do not occur together. *Refines P15.* Text in the same file. | Proposed |
