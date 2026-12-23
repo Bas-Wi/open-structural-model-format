@@ -147,6 +147,10 @@ Combinations and Envelopes).
   the validator with a traceback. The rules leave out an object of which a value
   has a wrong type or a required key is missing; a rule that still fails gives the
   error `RULE_NOT_CHECKED` (#66).
+- `osmf-validate` accepts the number of a Shell or Solid on its only analysis element,
+  as [O16] asks; it reported `ANALYSIS_NUMBER` as an error. A number above the highest
+  Structural Model number, which it accepted, is now a warning in that case. The only
+  element of the slab in `analysis-model.example.json` has its number, 301.
 - `osmf-validate` checks thirteen more error rules of the specification, on Cases,
   Tasks, stages, Combinations, Envelopes, Structural States, Beams, tapers and Constraints
   (`INITIAL_CASE_CYCLE`, `COMBINATION_CYCLE`, `COMBINATION_RANGE`,

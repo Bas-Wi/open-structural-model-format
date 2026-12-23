@@ -246,6 +246,68 @@ def test_split_beam_numbers_above_structural(validator, tmp_path):
     assert "ANALYSIS_NUMBER" in errors(run(validator, tmp_path, data))
 
 
+def with_shell(numbers):
+    """The minimal package with Shell 2 of 10 x 2 m, meshed into one quad4 for each of the numbers."""
+    uid = lambda k: f"90000000-0000-4000-8000-{k:012d}"
+    n = len(numbers)
+
+    def edit(d):
+        structural, analysis = d["structural/model.json"], d[f"analysis/{mm.AM}.json"]
+        structural["nodes"] += [
+            {"id": uid(1), "type": "Node", "number": 4, "position": [10, 2, 0]},
+            {"id": uid(2), "type": "Node", "number": 5, "position": [0, 2, 0]},
+        ]
+        structural["shell_properties"] = [{"id": uid(3), "type": "ShellProperty", "number": 1, "element_type": "shell",
+                                           "material": mm.MAT, "thickness": 0.02}]
+        structural["shells"] = [
+            {"id": uid(4), "type": "Shell", "number": 2, "group": "G1", "shell_property": uid(3),
+             "outline": {"nodes": [mm.N1, mm.N2, uid(1), uid(2)]}},
+        ]
+        nodes, elements = analysis["analysis_nodes"], analysis["analysis_elements"]
+        lower, upper = [mm.AN1, mm.AN2], [uid(12), uid(11)]
+        nodes["number"][2] = 6
+        nodes["id"] += [uid(11), uid(12)]
+        nodes["number"] += [4, 5]
+        nodes["position"] += [[10, 2, 0], [0, 2, 0]]
+        nodes["support"] += [None, None]
+        nodes["source"] += [uid(1), uid(2)]
+        if n == 2:
+            lower, upper = [mm.AN1, mm.AN3, mm.AN2], [uid(12), uid(13), uid(11)]
+            for key, value in dict(id=uid(13), number=7, position=[5, 2, 0], support=None, source=None).items():
+                nodes[key].append(value)
+        elements["number"] = [11, 12]
+        for i, number in enumerate(numbers):
+            row = dict(id=uid(21 + i), number=number, shape="quad4", nodes=[lower[i], lower[i + 1], upper[i + 1], upper[i]],
+                       property=uid(3), x_axis=[1, 0, 0], y_axis=[0, 1, 0], source=uid(4), positions=None)
+            for key, value in row.items():
+                elements[key].append(value)
+
+    return edited(edit)
+
+
+def test_shell_of_one_element_keeps_its_number(validator, tmp_path):
+    report = run(validator, tmp_path, with_shell([2]))
+    assert not errors(report)
+    assert "ANALYSIS_NUMBER" not in warnings(report)
+
+
+def test_shell_of_one_element_with_a_higher_number(validator, tmp_path):
+    report = run(validator, tmp_path, with_shell([13]))
+    assert not errors(report)
+    assert "ANALYSIS_NUMBER" in warnings(report)
+
+
+def test_shell_of_one_element_with_another_structural_number(validator, tmp_path):
+    assert "ANALYSIS_NUMBER" in errors(run(validator, tmp_path, with_shell([1])))
+
+
+def test_shell_of_two_elements_does_not_give_its_number(validator, tmp_path):
+    assert "ANALYSIS_NUMBER" in errors(run(validator, tmp_path, with_shell([2, 13])))
+    report = run(validator, tmp_path / "above", with_shell([13, 14]))
+    assert not errors(report)
+    assert "ANALYSIS_NUMBER" not in warnings(report)
+
+
 # ---------------------------------------------------------------------------
 # Specification rules
 
