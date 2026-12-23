@@ -16,16 +16,23 @@ from .findings import ERROR, WARNING, Report
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 ELEMENT_TYPES = {"Beam", "Shell", "Solid", "Spring", "GroundSpring", "Constraint", "Tendon", "Contact"}
+WORKFLOW_TYPES = {"Group", "Task"}  # one number sequence [W3]
 PER_TYPE_NUMBERED = {
     "Node", "Material", "Section", "BeamProperty", "ShellProperty", "SolidProperty",
     "SpringProperty", "GroundSpringProperty", "SpringCurve", "Mass", "Loadcase",
     "AnalysisModel", "LoadPlane", "StructuralState", "AnalysisTask", "AnalysisCase",
     "Combination", "Envelope", "ScaledModes", "Imperfection", "DesignCheck", "List",
     "Carriageway", "Vehicle", "TrafficLoadModel", "Alignment",
-}
+} | WORKFLOW_TYPES
 ANALYSIS_NUMBERED = {"AnalysisNode", "AnalysisElement", "AnalysisCoupling", "AnalysisMass", "AnalysisContact"}
 PROPERTY_TYPES = {
     "BeamProperty", "ShellProperty", "SolidProperty", "SpringProperty", "GroundSpringProperty",
+}
+
+
+# The kinds of an Analysis Type [calculations.md 3], also kinds of a Task in the Workflow [W5].
+ANALYSIS_KINDS = {
+    "linear_static", "nonlinear_static", "modal", "linear_buckling", "staged", "response_spectrum", "influence", "traffic",
 }
 
 
@@ -310,6 +317,8 @@ def _expected_types(key, parent, owner, domain, model):
         return {"AnalysisElement"}  # kind bow with elements [R30]
     if key == "node" and owner is not None and owner.type in ("AnalysisTask", "AnalysisCase"):
         return {"AnalysisNode"}  # control node of path_following [R31]; a Case holds it in its snapshot [R19]
+    if key == "target" and owner is not None and owner.type == "Task":
+        return {"AnalysisTask"} if str(owner.data.get("kind")) in ANALYSIS_KINDS else None
     if domain == "analysis" and key in ANALYSIS_REF_TYPES:
         return ANALYSIS_REF_TYPES[key]
     return REF_TYPES.get(key)
@@ -327,6 +336,8 @@ def check_references(model: Model, report: Report, strict: bool) -> None:
             for key, value in obj.items():
                 if key in ("id", "extensions", "source_id"):
                     continue  # source_id is an identifier of the source (a Tekla GUID has the form of a UUID) [GM2]
+                if implied is None and obj.get("type") == "Task" and key in ("settings", "last_run"):
+                    continue  # of a program; last_run.created may name objects that are gone [W7]
                 report.guard(
                     _check_value, model, report, strict, key, value, obj, owner, domain, f"{path}/{key}",
                     file=file, path=f"{path}/{key}", uuids=[owner.id],
@@ -399,7 +410,7 @@ def check_numbers(model: Model, report: Report) -> None:
             sequence = o.type
             key = (o.analysis_model, sequence, number)
         else:
-            sequence = "Element" if o.type in ELEMENT_TYPES else o.type
+            sequence = "Element" if o.type in ELEMENT_TYPES else "Workflow" if o.type in WORKFLOW_TYPES else o.type
             key = (None, sequence, number)
         if key in seen:
             other = seen[key]

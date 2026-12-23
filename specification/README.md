@@ -23,6 +23,7 @@ Normative specification documents for format version 0.9.0 (see [`../CHANGELOG.m
 | [constraints-mass.md](constraints-mass.md) | Constraints and Mass | Draft |
 | [contact.md](contact.md) | Contact between Shells and Solids: surfaces, friction, Analysis Contact and results | Draft |
 | [prestress.md](prestress.md) | Tendons: path, steel, jacking force and short-term losses | Draft |
+| [workflow.md](workflow.md) | Workflow: the task tree of a project, and how its model was made | Draft |
 | [traffic.md](traffic.md) | Influence lines and surfaces, Carriageways, Vehicles, Traffic Load Models and the traffic envelope | Draft |
 
 Machine-readable schemas are in [`../schemas/`](../schemas/), examples in [`../examples/`](../examples/).

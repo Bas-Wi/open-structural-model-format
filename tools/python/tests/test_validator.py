@@ -1120,3 +1120,85 @@ def test_carriageway_refers_to_an_alignment(validator, tmp_path):
     f = tmp_path / "traffic.json"
     f.write_text(json.dumps(traffic))
     assert "REF_WRONG_TYPE" in errors(validator.validate_paths([f]))
+
+
+# ---------------------------------------------------------------------------
+# Workflow [W1-W10]
+
+
+def workflow_package(tmp_path, edit=None, model_edit=None, listed=True):
+    """The minimal package with a text Task that made its model, a modelling Task with an input file and a calculation."""
+    import hashlib
+
+    sha = lambda b: hashlib.sha256(b).hexdigest()
+    folder = tmp_path / "wf"
+    with zipfile.ZipFile(mm.build_package(tmp_path / "zip")) as zf:
+        zf.extractall(folder)
+    model_file = folder / "structural" / "model.json"
+    left = sha(model_file.read_bytes())
+    source = "extensions/vendor_x/deck.json"
+    (folder / source).parent.mkdir(parents=True)
+    (folder / source).write_bytes(b"{}")
+    run = lambda at, **more: {"status": "done", "run_at": at, "structural_model": left, **more}
+    tasks = [
+        {"id": uid(71), "type": "Task", "number": 1, "name": "Deck", "kind": "modelling", "input": [source],
+         "last_run": run("2026-12-01T10:00:00Z", input=[{"path": source, "sha256": sha(b"{}")}], structural_model="0" * 64)},
+        {"id": uid(72), "type": "Task", "number": 2, "name": "Beam", "kind": "text", "text": "beam 1",
+         "last_run": run("2026-12-01T11:30:00+01:00", input=[{"sha256": sha(b"beam 1")}], created={"beams:1": uid(99)})},
+        {"id": uid(73), "type": "Task", "number": 3, "name": "Run", "kind": "linear_static", "target": mm.TASK},
+    ]
+    items = [{"id": uid(70), "type": "Group", "number": 4, "name": "All", "items": tasks}]
+    if edit:
+        edit(items[0], *tasks)
+    if model_edit:
+        model_file.write_text(model_file.read_text() + " ")
+    (folder / "workflow").mkdir()
+    (folder / "workflow" / "workflow.json").write_text(json.dumps({"items": items}))
+    manifest = json.loads((folder / "manifest.json").read_text())
+    manifest["extensions"] = {"vendor_x": {"version": "1", "required": False}}
+    manifest["external"] = []
+    manifest["files"] = [f for f in manifest["files"] if f["path"] != "structural/model.json"]
+    for path, domain in (("structural/model.json", "structural"), ("workflow/workflow.json", "workflow"), (source, "extension")):
+        if listed or path != source:
+            manifest["files"].append({"path": path, "domain": domain, "sha256": sha((folder / path).read_bytes())})
+    (folder / "manifest.json").write_text(json.dumps(manifest))
+    return folder
+
+
+@pytest.mark.parametrize("edit, expected", [
+    (None, set()),
+    (lambda g, deck, beam, calc: beam.update(text="beam 2"), {"WORKFLOW_OUTDATED"}),
+    (lambda g, deck, beam, calc: beam.update(text="beam 2", active=False), {"WORKFLOW_MODEL_CHANGED"}),  # then Task 1 is the latest
+    (lambda g, deck, beam, calc: (beam.update(text="beam 2"), g.update(active=False)), set()),
+    (lambda g, deck, beam, calc: deck["last_run"]["input"][0].update(sha256="1" * 64), {"WORKFLOW_OUTDATED"}),
+    (lambda g, deck, beam, calc: deck.update(input=[]), {"WORKFLOW_OUTDATED"}),
+    (lambda g, deck, beam, calc: deck["last_run"].update(run_at="2026-12-01T10:30:01Z"), {"WORKFLOW_MODEL_CHANGED"}),
+    (lambda g, deck, beam, calc: beam["last_run"].update(run_at="2026-12-01T11:30:00"), {"WORKFLOW_RUN_AT", "WORKFLOW_MODEL_CHANGED"}),
+    (lambda g, deck, beam, calc: calc.update(kind="modal"), {"WORKFLOW_TARGET"}),
+    (lambda g, deck, beam, calc: calc.pop("target"), {"SCHEMA"}),
+    (lambda g, deck, beam, calc: calc.update(target=mm.CASE), {"REF_WRONG_TYPE"}),
+    (lambda g, deck, beam, calc: calc.update(kind="magic"), {"WORKFLOW_KIND"}),
+    (lambda g, deck, beam, calc: calc.update(kind="sofistik.aqua"), set()),
+    (lambda g, deck, beam, calc: calc.update(number=4), {"NUMBER_DUPLICATE"}),
+    (lambda g, deck, beam, calc: g.pop("items"), {"SCHEMA"}),
+])
+def test_workflow(validator, tmp_path, edit, expected):
+    report = validator.validate_paths([workflow_package(tmp_path, edit)])
+    assert {f.code for f in report.findings} == expected, report.to_text()
+
+
+def test_workflow_model_changed_by_hand(validator, tmp_path):
+    report = validator.validate_paths([workflow_package(tmp_path, model_edit=True)])
+    assert [(f.severity, f.code) for f in report.findings] == [("info", "WORKFLOW_MODEL_CHANGED")]
+
+
+def test_workflow_input_must_be_listed(validator, tmp_path):
+    assert "WORKFLOW_INPUT" in errors(validator.validate_paths([workflow_package(tmp_path, listed=False)]))
+
+
+def test_kinds_are_those_of_the_schemas(validator):
+    from osmf_validator.model import ANALYSIS_KINDS
+
+    docs = validator.schemas.docs
+    kinds = {k["properties"]["kind"]["const"] for k in docs["calculations"]["$defs"]["AnalysisType"]["oneOf"]}
+    assert ANALYSIS_KINDS == kinds == set(docs["workflow"]["$defs"]["Task"]["if"]["properties"]["kind"]["enum"])

@@ -270,6 +270,7 @@ project.smf
 ├─ structural/          Structural Model
 ├─ analysis/            Analysis Model(s), including the mesh
 ├─ calculations/        Tasks, Cases, Combinations, Envelopes, Design Checks
+├─ workflow/            task tree of the project (optional)
 ├─ relationships/       relationship layer
 └─ extensions/<namespace>/
 ```

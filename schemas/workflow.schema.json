@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/workflow.schema.json",
+  "title": "OSMF Workflow",
+  "description": "The task tree of a project (workflow/workflow.json). See specification/workflow.md.",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WorkflowItem"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "WorkflowItem": {
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "Group",
+            "Task"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "type": {
+            "const": "Group"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/Group"
+      },
+      "else": {
+        "$ref": "#/$defs/Task"
+      }
+    },
+    "Group": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Group"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "active": {
+          "type": "boolean",
+          "default": true
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkflowItem"
+          }
+        }
+      },
+      "required": [
+        "number",
+        "items"
+      ],
+      "unevaluatedProperties": false
+    },
+    "Task": {
+      "allOf": [
+        {
+          "$ref": "core.schema.json#/$defs/ObjectBase"
+        }
+      ],
+      "properties": {
+        "id": true,
+        "type": {
+          "const": "Task"
+        },
+        "number": true,
+        "name": true,
+        "extensions": true,
+        "active": {
+          "type": "boolean",
+          "default": true
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "settings": {
+          "type": "object"
+        },
+        "text": {
+          "type": "string"
+        },
+        "input": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "last_run": {
+          "$ref": "#/$defs/LastRun"
+        }
+      },
+      "required": [
+        "number",
+        "kind"
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "linear_static",
+              "nonlinear_static",
+              "modal",
+              "linear_buckling",
+              "staged",
+              "response_spectrum",
+              "influence",
+              "traffic"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "target"
+        ]
+      },
+      "unevaluatedProperties": false
+    },
+    "LastRun": {
+      "description": "Written by the program that ran the Task [W6, W9].",
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "done",
+            "failed"
+          ]
+        },
+        "run_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "duration_s": {
+          "type": "number",
+          "minimum": 0
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "application": {
+          "type": "string"
+        },
+        "application_version": {
+          "type": "string"
+        },
+        "input": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/InputState"
+          }
+        },
+        "structural_model": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "created": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z_]+:[1-9][0-9]*$"
+          },
+          "additionalProperties": {
+            "$ref": "core.schema.json#/$defs/Uuid"
+          }
+        }
+      },
+      "required": [
+        "status",
+        "run_at"
+      ],
+      "additionalProperties": false
+    },
+    "InputState": {
+      "description": "Without path: the state of the text of the Task [W9].",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "sha256"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

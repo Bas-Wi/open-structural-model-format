@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 from . import model as m
-from . import rules, smr
+from . import rules, smr, workflow
 from .findings import Report
 from .schemas import DOMAIN_SCHEMAS, Schemas, default_schema_dir
 
@@ -23,6 +23,7 @@ DOMAIN_PATHS = {
     "structural/model.json": "structural",
     "calculations/calculations.json": "calculations",
     "relationships/relationships.json": "relationships",
+    "workflow/workflow.json": "workflow",
 }
 ANALYSIS_PATH = re.compile(r"^analysis/([0-9a-f-]{36})\.json$")
 
@@ -164,6 +165,8 @@ class Validator:
                 file=mname,
             )
 
+        checksums = {p: hashlib.sha256(raw).hexdigest() for p, raw in files.items()}
+        report.guard(workflow.check_inputs, model, report, manifest, checksums, file=name)
         report.guard(self._check_extensions, model, manifest, report, mname, file=mname)
         report.guard(self._check_external, path, manifest, model, report, mname, file=mname)
         return model
@@ -228,6 +231,7 @@ class Validator:
         m.check_references(model, report, strict)
         for rule in (m.check_numbers, m.check_lists, m.check_contacts, m.check_analysis_model):
             report.guard(rule, model, report)
+        report.guard(workflow.check_tasks, model, report)
         rules.run(model, report)
 
     def _check_version(self, manifest: dict, report: Report, name: str) -> None:
@@ -332,6 +336,8 @@ def infer_domain(data) -> str:
         return "analysis"
     if keys & {"analysis_tasks", "analysis_cases", "combinations", "envelopes", "design_checks", "scaled_modes"}:
         return "calculations"
+    if "items" in keys:
+        return "workflow"
     if keys & {"geometry_imports", "geometry_objects", "alignments"}:
         return "geometry"
     return "structural"
