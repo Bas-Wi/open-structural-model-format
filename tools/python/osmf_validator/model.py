@@ -732,7 +732,7 @@ def _one_to_one_source(src: Obj) -> bool:
         return True
     if src.type == "GroundSpring":
         return "node" in src.data  # a Ground Spring on a line or face gives one per node [N10]
-    return False  # Shells and Solids are meshed; Constraints become couplings
+    return False  # a Shell or Solid can be one element or a mesh; Constraints become couplings
 
 
 def _check_element_number(model, report, e, per_source, max_elem, where):
@@ -750,6 +750,14 @@ def _check_element_number(model, report, e, per_source, max_elem, where):
                 "ANALYSIS_NUMBER",
                 f"analysis element {number} corresponds one-to-one to {src.type} {src.data['number']} "
                 f"and MUST take over its number [O16]",
+                **where,
+            )
+    elif count == 1 and src.type in ("Shell", "Solid") and (number > max_elem or model.fragments or number == src.data["number"]):
+        # Many files number the single element of a Shell or Solid as a mesh: a warning, not an error.
+        if number != src.data["number"]:
+            report.warning(
+                "ANALYSIS_NUMBER",
+                f"analysis element {number} is the only one of {src.type} {src.data['number']} and takes over its number [O16]",
                 **where,
             )
     elif number <= max_elem and not model.fragments:
