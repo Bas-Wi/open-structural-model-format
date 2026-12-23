@@ -139,6 +139,10 @@ Combinations and Envelopes).
 
 ### Tools
 
+- `osmf-sheet`: verification sheets, calculations with units that print like a hand
+  calculation, driven by a Design Check with the extension `osmf_sheets` and the
+  results of a solved package. Two library sheets for steel beams and an example in
+  `examples/sheets/`; described in `tools/python/SHEETS.md`. Proposal DC1–DC4.
 - `osmf-validate`: a wrong JSON type in a file gives findings and no longer stops
   the validator with a traceback. The rules leave out an object of which a value
   has a wrong type or a required key is missing; a rule that still fails gives the

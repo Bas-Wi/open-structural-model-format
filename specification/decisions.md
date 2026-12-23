@@ -510,3 +510,14 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | AC4 | `leading`: whether a variable Action may lead a combination. | Proposed |
 | AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
 | P33 | A Case group in a `.smr` may have the attribute `notes`: what the calculation reported, one note per line, for people. Text in [`proposals/2026-12-notes-derived-stresses.md`](proposals/2026-12-notes-derived-stresses.md). | Proposed |
+
+### Verification sheets
+
+Presented with `osmf-sheet`; text in [`proposals/2026-12-verification-sheets.md`](proposals/2026-12-verification-sheets.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| DC1 | A Verification Sheet is a text file in the package (`calculations/sheets/*.osheet`) with headings, text, definitions with units and checks, in a language defined in `sheets.md`. | Proposed |
+| DC2 | A sheet reads the model only through `fem`, `section`, `material` and `length`, for the checked object and the current input; where each value came from is recorded. | Proposed |
+| DC3 | A Design Check may have `sheet` and `given`; the sheet is evaluated per member of its List and per input, and the input with a failing check or the largest utilisation governs. With `sheet` no code extension is required. | Proposed |
+| DC4 | The outcome of a Design Check is a JSON file next to the package, an External File of kind `check_results`. | Proposed |
