@@ -423,6 +423,8 @@ an earlier one, the entry states what it replaces.
 | GM1 | The Geometry Model is limited to imports from other applications (IFC, Tekla, …). OSMF defines no geometry modelling of its own. | Agreed |
 | GM2 | Per import OSMF stores the source file as an external file (path, format, SHA-256) and one Geometry Object per source object with its source identifier, class, name and a checksum. No geometry or tessellation is stored. A new import is matched on the source identifier to find new, removed and changed objects. | Agreed |
 | GM3 | Elements of the Structural Model have an optional `geometry_source`: an array of Geometry Object UUIDs. | Agreed |
+| GM4 | The Geometry Model may hold `alignments`: an Alignment is an axis with stations, as a reference for other objects. *Refines GM1 and GM2.* (Issue #52.) | Agreed |
+| GM5 | An Alignment has a start, a bearing, a start station, plan segments (`line`, `arc`, `clothoid`) and a height profile with parabolic roundings; stations are measured in plan, offsets are positive to the left. | Agreed |
 
 ## 21. Prestress
 
@@ -443,6 +445,7 @@ an earlier one, the entry states what it replaces.
 | TR7 | Notional lanes when a Carriageway has no `lanes`: rule `en_1991_2` (default, Table 4.1) or `fixed` with a lane width; lane numbering and position most unfavourable per result; Vehicles on the lane centre line; udl only where unfavourable. | Agreed |
 | TR8 | Analysis Type `traffic`: Carriageways, Traffic Load Model, influence grid `spacing`, optional `influence_case`. Its Case group holds extremes as an Envelope (values, governing, optional accompanying, `configurations` with lanes and vehicle positions). In a Combination it acts as an `either` of its maximum and minimum. | Agreed |
 | TR9 | Fatigue with vehicle crossings, lane directions for traffic flows and dynamic amplification are outside this version. | Agreed |
+| TR11 | A Carriageway has either an `axis` or an `alignment` with a station range and an offset. *Refines TR4.* | Agreed |
 
 ## 23. Contact
 
@@ -500,6 +503,3 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | AC4 | `leading`: whether a variable Action may lead a combination. | Proposed |
 | AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
 | P33 | A Case group in a `.smr` may have the attribute `notes`: what the calculation reported, one note per line, for people. Text in [`proposals/2026-12-notes-derived-stresses.md`](proposals/2026-12-notes-derived-stresses.md). | Proposed |
-| GM4 | The Geometry Model may hold `alignments`: an Alignment is an axis with stations, as a reference for other objects. *Refines GM1 and GM2.* Text in [`proposals/2026-12-alignment.md`](proposals/2026-12-alignment.md). | Proposed |
-| GM5 | An Alignment has a start, a bearing, a start station, plan segments (`line`, `arc`, `clothoid`) and a height profile with parabolic roundings; stations are measured in plan, offsets are positive to the left. | Proposed |
-| TR11 | A Carriageway has either an `axis` or an `alignment` with a station range and an offset. *Refines TR4.* | Proposed |

@@ -332,7 +332,7 @@ def infer_domain(data) -> str:
         return "analysis"
     if keys & {"analysis_tasks", "analysis_cases", "combinations", "envelopes", "design_checks", "scaled_modes"}:
         return "calculations"
-    if keys & {"geometry_imports", "geometry_objects"}:
+    if keys & {"geometry_imports", "geometry_objects", "alignments"}:
         return "geometry"
     return "structural"
 

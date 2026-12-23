@@ -11,7 +11,7 @@ Normative specification documents for format version 0.9.0 (see [`../CHANGELOG.m
 | [analysis-model.md](analysis-model.md) | Analysis Model: mesh, couplings, mass, mapped Loads, generation | Draft |
 | [beams.md](beams.md) | Common element properties, Beams, Beam Properties | Draft |
 | [free-loads.md](free-loads.md) | Free Loads and Load Planes | Draft |
-| [geometry.md](geometry.md) | Geometry Model: imported source files and Geometry Objects | Draft |
+| [geometry.md](geometry.md) | Geometry Model: imported source files and Geometry Objects, Alignments | Draft |
 | [loads.md](loads.md) | Loadcases and Loads on Nodes, Beams, Shells and Solids | Draft |
 | [materials-sections.md](materials-sections.md) | Materials, Sections and library provenance | Draft |
 | [shells-solids.md](shells-solids.md) | Shells, Shell Properties, Solids and Solid Properties | Draft |

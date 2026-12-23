@@ -23,6 +23,12 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Geometry Model: new object Alignment, an axis with stations: lines, arcs and
+  clothoids in plan and a height profile with parabolic roundings [GM4, GM5]. A
+  Carriageway may take its `axis` from a range of an Alignment, with `alignment`
+  in place of `axis` [TR11] (#52). The validator checks the profile and the
+  stations (`ALIGNMENT_PROFILE`, `CARRIAGEWAY_STATIONS`).
+
 - Results: derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) are not
   superposed. In Combinations, Envelopes and stages they follow from the summed
   components of one situation [P34] (#68). The earlier text also held for these
