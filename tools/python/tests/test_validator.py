@@ -131,6 +131,27 @@ def test_plain_combination_listed_warns(validator, tmp_path):
     assert "PLAIN_COMBINATION_STORED" in warnings(report)
 
 
+def test_plain_combination_shared_term_is_plain():
+    """A = B + C, and B and C both use D: D is visited twice but is not a cycle [P15]."""
+    from osmf_validator.model import Model, Obj
+    from osmf_validator.rules import is_plain_combination
+
+    def comb(cid, terms):
+        return Obj(cid, "Combination", {"id": cid, "terms": terms}, "structural/model.json", "combinations", "structural")
+
+    d, b, c, a = ("d", "b", "c", "a")
+    model = Model(objects={
+        d: comb(d, [{"case": mm.CASE, "factor": 1.0}]),
+        b: comb(b, [{"combination": d}]),
+        c: comb(c, [{"combination": d}]),
+        a: comb(a, [{"combination": b}, {"combination": c}]),
+    })
+    assert is_plain_combination(model, d)
+    assert is_plain_combination(model, b)
+    assert is_plain_combination(model, c)
+    assert is_plain_combination(model, a)
+
+
 def test_undeclared_extension_warns(validator, tmp_path):
     data = edited(lambda d: d["structural/model.json"]["nodes"][0].update(extensions={"vendor_x": {"a": 1}}))
     assert "EXTENSION_UNDECLARED" in warnings(run(validator, tmp_path, data))
@@ -163,6 +184,19 @@ def test_reference_of_wrong_type(validator, tmp_path):
 def test_analysis_load_refers_to_analysis_node(validator, tmp_path):
     data = edited(lambda d: d[f"analysis/{mm.AM}.json"]["loads"][0].update(node=mm.N1))
     assert "REF_WRONG_TYPE" in errors(run(validator, tmp_path, data))
+
+
+def test_analysis_table_reference_unresolved(validator, tmp_path):
+    """Rows of an Analysis Model table are checked too: node, Property and source are unknown UUIDs."""
+    unknown = "10000000-0000-4000-8000-0000000000ff"
+
+    def edit(d):
+        el = d[f"analysis/{mm.AM}.json"]["analysis_elements"]
+        el["nodes"][0][0] = unknown
+        el["property"][0] = unknown
+        el["source"][0] = unknown
+
+    assert "REF_UNRESOLVED" in errors(run(validator, tmp_path, edited(edit)))
 
 
 def test_duplicate_number_in_element_sequence(validator, tmp_path):

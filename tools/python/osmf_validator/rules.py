@@ -108,12 +108,15 @@ def check_plate_stiffness(model: Model, report: Report) -> None:
             )
 
 
-def is_plain_combination(model: Model, comb_id: str, _seen=None) -> bool:
-    """A Combination without ranges, either, Scaled Modes or response spectrum Cases [P15]."""
-    _seen = _seen or set()
-    if comb_id in _seen:
+def is_plain_combination(model: Model, comb_id: str, _path=frozenset()) -> bool:
+    """A Combination without ranges, either, Scaled Modes or response spectrum Cases [P15].
+
+    _path holds only the Combinations from the root to this one, so a shared term
+    reached by two branches is not mistaken for a cycle.
+    """
+    if comb_id in _path:
         return False
-    _seen.add(comb_id)
+    path = _path | {comb_id}
     comb = model.objects.get(comb_id)
     if comb is None:
         return False
@@ -128,7 +131,7 @@ def is_plain_combination(model: Model, comb_id: str, _seen=None) -> bool:
         if "all" in t:
             return all(term_plain(x) for x in t["all"])
         if "combination" in t:
-            return is_plain_combination(model, t["combination"], _seen)
+            return is_plain_combination(model, t["combination"], path)
         if "case" in t:
             case = model.objects.get(t["case"])
             if case is not None and _case_kind(model, case) == "response_spectrum":
