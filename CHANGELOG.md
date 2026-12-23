@@ -23,6 +23,10 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Beams: the self-weight of a Beam acts on its centroid line instead of on the
+  member axis [B33]. Beam Loads stay on the member axis [B26]. This changes
+  results only for Sections whose centroid is not at the Section origin.
+
 - Analysis Model [AM20]: shape `pyramid13`, the quadratic pyramid in the order of
   the VTK quadratic pyramid, with the faces of `pyramid5`. It joins `hex20` to
   `tet10` in a quadratic hex-dominant mesh.
@@ -67,7 +71,7 @@ Combinations and Envelopes).
   authoritative and may be the program axes [AM12]; Load Planes and Free
   Loads may be stored with the distributed analysis Loads referring to them
   by `source` [AM13].
-- Beams: Beam Loads and self-weight act on the member axis, node + offset
+- Beams: Beam Loads act on the member axis, node + offset
   [B26].
 - Sections: `modifiers` with a `factor` or a `value` per Section Property, for
   every definition [M18]; `t_section` has its flange at +z and the new

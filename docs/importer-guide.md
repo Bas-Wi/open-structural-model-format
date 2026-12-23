@@ -149,8 +149,9 @@ Structural Model.
 
 ## 6. Loads
 
-- Beam Loads and self-weight act on the member axis, the node line moved by
-  the offsets [B26]. GSA does the same. A program that applies them on the
+- Beam Loads act on the member axis, the node line moved by the offsets
+  [B26]. GSA does the same. Self-weight acts on the centroid line [B33]; in
+  GSA the two are one line. A program that applies them on the
   node line needs an extra moment from the offset.
 - A beam temperature load (GSA `TEMP_BEAM`) becomes a Beam Thermal Load with
   `dt`, and gradients as `dt_y` and `dt_z` in K/m.
