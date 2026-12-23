@@ -72,7 +72,7 @@ class Validator:
                 for schema in names:
                     self.schemas.check(report, data, schema, str(p))
                 if domain == "analysis" and isinstance(data, dict):
-                    m.check_analysis_tables(report, self.schemas, str(p), data)
+                    report.guard(m.check_analysis_tables, report, self.schemas, str(p), data, file=str(p))
             model.add_file(str(p), domain, data)
         self._check_model(model, report, strict=bool(self.strict_refs))
         return model
@@ -142,7 +142,7 @@ class Validator:
                 continue
             self._check_domain_file(report, fname, domain, data)
             if domain == "analysis":
-                am_id = (data.get("analysis_model") or {}).get("id") if isinstance(data, dict) else None
+                am_id = m.analysis_model_id(data)
                 if am_id and ANALYSIS_PATH.match(p).group(1) != am_id:
                     report.error(
                         "DOMAIN_PATH",
@@ -164,8 +164,8 @@ class Validator:
                 file=mname,
             )
 
-        self._check_extensions(model, manifest, report, mname)
-        self._check_external(path, manifest, model, report, mname)
+        report.guard(self._check_extensions, model, manifest, report, mname, file=mname)
+        report.guard(self._check_external, path, manifest, model, report, mname, file=mname)
         return model
 
     # ------------------------------------------------------------------
@@ -221,15 +221,13 @@ class Validator:
             for key in sorted(set(data) - self.schemas.top_level_keys(domain)):
                 report.warning("UNKNOWN_KEY", f"unknown top-level key '{key}' is kept [package.md 1.1]", file=file)
         if domain == "analysis" and isinstance(data, dict):
-            m.check_analysis_tables(report, self.schemas, file, data)
+            report.guard(m.check_analysis_tables, report, self.schemas, file, data, file=file)
 
     def _check_model(self, model: m.Model, report: Report, strict: bool) -> None:
         m.collect(model, report)
         m.check_references(model, report, strict)
-        m.check_numbers(model, report)
-        m.check_lists(model, report)
-        m.check_contacts(model, report)
-        m.check_analysis_model(model, report)
+        for rule in (m.check_numbers, m.check_lists, m.check_contacts, m.check_analysis_model):
+            report.guard(rule, model, report)
         rules.run(model, report)
 
     def _check_version(self, manifest: dict, report: Report, name: str) -> None:

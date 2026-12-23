@@ -51,6 +51,7 @@ from pathlib import Path
 import numpy as np
 
 from .ifc import _material, _uid, default_y
+from .nodes import NEAR, Nodes
 
 KINDS = {0: "part", 2: "part", 5: "part", 7: "part", 1: "assembly", 3: "bolt", 4: "weld", 6: "rebar", 8: "pour", 9: "grid"}
 STEEL_GRADES = {"ST.37": "S235", "ST37": "S235", "ST.44": "S275", "ST.52": "S355", "ST52": "S355", "FE360": "S235", "FE510": "S355"}
@@ -285,17 +286,11 @@ def read_tekla(path, merge=1e-3, materials=("STEEL",), thin=0.25):
         log["entities"][name] = log["entities"].get(name, 0) + int((m.kind == k).sum())
 
     imp = _uid("tekla-import", path.name)
-    objects, nodes, node_at = [], [], {}
+    objects, merged = [], Nodes(merge, _uid)
+    nodes, node = merged.items, merged.at
     mats, secs, bprops, sprops, beams, shells = {}, {}, {}, {}, [], []
     check = {"parts": 0, "within_2_percent": 0, "volume_tekla": 0.0, "volume_model": 0.0}
     skip = lambda why: log["skipped"].__setitem__(why, log["skipped"].get(why, 0) + 1)
-
-    def node(p):
-        key = tuple(np.round(np.asarray(p) / merge).astype(int))
-        if key not in node_at:
-            node_at[key] = _uid("node", key)
-            nodes.append({"id": node_at[key], "type": "Node", "number": len(nodes) + 1, "position": [round(float(v), 6) for v in p]})
-        return node_at[key]
 
     def material(name):
         if name not in mats:
@@ -444,6 +439,10 @@ def read_tekla(path, merge=1e-3, materials=("STEEL",), thin=0.25):
     check["volume_tekla"], check["volume_model"] = round(check["volume_tekla"], 4), round(check["volume_model"], 4)
     log["volume_check"] = check
     log["nodes"] = len(nodes)
+    log["loose_ends"] = merged.loose_ends([(b["node_i"], b["node_j"]) for b in beams] + [s["outline"]["nodes"] for s in shells])
+    if log["loose_ends"]:
+        warn(f"{log['loose_ends']} element ends do not share a Node but have a Node of another element within {NEAR * merge:g} m; "
+             "a larger merge tolerance may be needed")
     for kind in ("bolt", "weld", "rebar", "pour"):
         n = sum(1 for o in objects if o["class"] == kind)
         if n:

@@ -43,11 +43,29 @@ brackets point to [`decisions.md`](../../specification/decisions.md).
 | Lists | No cycles; a `group` term whose label no element uses (`warning`) |
 | Analysis Model | Column lengths; nodes per shape; no repeated node; `spring2` with exactly one of `property` and `dofs`; keys that only some shapes have; `thickness` per node; Property type per shape; local axes present, unit and perpendicular within 1e-6; coupling weights |
 | Specification rules | Orthotropic Material: no isotropic constants, positive-definite compliance [M17]; Plate Stiffness: symmetric and positive definite, `alignment` (`warning`) [H15]; Node Loads on a globally restrained DOF (`warning`) [AM11]; Imperfections: sway direction, `sub_index` and Analysis Model of a `shape`, offsets against their Analysis Model, same Imperfections as the initial Case [R28, R29] |
+| Calculations | A Loadcase once per Case; a Case in one Task and in one stage; the States of successive stages follow one branch [R12]; no cycle of initial Cases [R14]; Combinations: f_min ≤ f_max, no Case with sub-results as a term [R24], no reference to itself |
+| Structural Model | No cycle of `parent` in Structural States [T2]; different, not coinciding end Nodes of a Beam; Sections of the same definition and shape kind in a taper [B13]; the same DOF of the same Node, Beam or Shell edge not the target of two Constraints [C7] |
 | Results (`.smr`) | Root attributes, entity lists of lowercase UUIDs that exist in the Analysis Model, Case attributes and snapshot, known quantities with the fixed components, coordinate system and location type, value shapes, float32/float64 and int32, chunked with shuffle + gzip [P14], Beam positions 0 to 1, no infinity, NaN (`warning`) [P11], `beam_section` and `beam_force` at the same Beam positions [P17], Envelope `values`, `governing` and `configurations` [P10, P13], Cases in the file match the manifest |
 
-Not yet checked: geometric rules (coincident Nodes, arcs, Shell outlines),
-Structural State deltas against element types, whether stored `shell_stress`
-was needed [P18], and the contents of extensions.
+An object with a value of a wrong JSON type or without a required key is reported
+by the schema check, and the rules above are not applied to it. A rule that still cannot handle the data gives the `error`
+`RULE_NOT_CHECKED`.
+
+Not yet checked:
+
+- geometric rules (coincident Nodes that are not the ends of one Beam, arcs,
+  Shell outlines);
+- Structural State deltas against element types;
+- the State and the Analysis Model of an initial Case against those of the
+  Task [R20], and the `structural_state` of a staged Task against its last stage;
+- the topology of the two Sections of a tapered `geometry` Section [B13];
+- Constraints whose targets share only some nodes, such as a Beam and its end
+  Node, and target DOFs with a Simple Support [C7];
+- whether stored `shell_stress` was needed [P18];
+- the contents of extensions.
+
+This list holds what is known to be missing; it was not derived from every
+`error` in the specification.
 
 ## Assumptions about `.smr`
 

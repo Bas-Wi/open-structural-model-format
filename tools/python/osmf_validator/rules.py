@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
 from .findings import Report
@@ -136,9 +138,12 @@ def is_plain_combination(model: Model, comb_id: str, _seen=None) -> bool:
     return all(term_plain(t) for t in comb.data.get("terms") or [])
 
 
+def _snapshot_kind(case) -> str | None:
+    return ((case.data.get("snapshot") or {}).get("analysis_type") or {}).get("kind")
+
+
 def _case_kind(model: Model, case) -> str | None:
-    snapshot = case.data.get("snapshot") or {}
-    kind = (snapshot.get("analysis_type") or {}).get("kind")
+    kind = _snapshot_kind(case)
     if kind:
         return kind
     for task in model.of_type("AnalysisTask"):
@@ -805,15 +810,205 @@ def check_traffic(model: Model, report: Report) -> None:
                              f"an 'influence' Case cannot be in a {obj.type} [TR3]", file=obj.file, path=obj.path, uuids=[obj.id, c])
 
 
+def _cycles(graph: dict[str, list[str]]) -> list[list[str]]:
+    """The cycles of a directed graph, each once, as the nodes along it."""
+    done: set[str] = set()
+    found = []
+    for start in graph:
+        if start in done:
+            continue
+        path, place = [start], {start: 0}
+        todo = [iter(graph[start])]
+        while todo:
+            nxt = next(todo[-1], None)
+            if nxt is None:
+                todo.pop()
+                last = path.pop()
+                del place[last]
+                done.add(last)
+            elif nxt in place:
+                found.append(path[place[nxt]:])
+            elif nxt in graph and nxt not in done:
+                place[nxt] = len(path)
+                path.append(nxt)
+                todo.append(iter(graph[nxt]))
+    return found
+
+
+def _factor_ranges(terms):
+    """All [f_min, f_max] in nested terms of a Combination."""
+    for t in terms if isinstance(terms, list) else []:
+        if isinstance(t, dict):
+            if isinstance(t.get("factor"), list):
+                yield t["factor"]
+            yield from _factor_ranges(t.get("either"))
+            yield from _factor_ranges(t.get("all"))
+
+
+def _stages(task) -> list[dict]:
+    return (task.data.get("analysis_type") or {}).get("stages") or []
+
+
+def check_tasks(model: Model, report: Report) -> None:
+    """Cases, Tasks, initial Cases and stages [calculations.md 1, 2, 3.5]."""
+    for case in model.of_type("AnalysisCase"):
+        seen = set()
+        for i, load in enumerate(case.data.get("loads") or []):
+            lc = load.get("loadcase")
+            if lc in seen:
+                report.error("CASE_LOADCASE_TWICE", f"Loadcase {lc} occurs twice in Analysis Case {case.id} [R10]",
+                             file=case.file, path=f"{case.path}/loads/{i}", uuids=[case.id, lc])
+            seen.add(lc)
+
+    task_of: dict[str, object] = {}
+    initial: dict[str, str] = {}
+    tasks = model.of_type("AnalysisTask")
+    for task in tasks:
+        stage_cases = [s.get("case") for s in _stages(task)]
+        for k, cid in enumerate(stage_cases):
+            if cid in stage_cases[:k]:
+                report.error("STAGE_CASE_TWICE", f"Case {cid} occurs in two stages of Task {task.id} [R12]",
+                             file=task.file, path=f"{task.path}/analysis_type/stages/{k}", uuids=[task.id, cid])
+        for cid in dict.fromkeys([*(task.data.get("cases") or []), *stage_cases]):
+            if cid in task_of:
+                report.error("CASE_IN_TWO_TASKS", f"Case {cid} is a Case of Task {task_of[cid].id} and of Task {task.id} [R3]",
+                             file=task.file, path=task.path, uuids=[cid, task_of[cid].id, task.id])
+            else:
+                task_of[cid] = task
+            if task.data.get("initial_case"):
+                initial.setdefault(cid, task.data["initial_case"])
+        states = [s.get("state") for s in _stages(task)]
+        for k in range(1, len(states)):
+            chain = _state_chain(model, states[k])
+            if not chain or chain[-1].data.get("parent"):
+                continue  # an unresolved parent or a cycle, reported on its own
+            if states[k - 1] in model.objects and states[k - 1] not in [s.id for s in chain[1:]]:
+                report.error("STAGE_STATE_ORDER",
+                             f"stage {k + 1} of Task {task.id}: its State is not a descendant of the State of the stage before it [R12]",
+                             file=task.file, path=f"{task.path}/analysis_type/stages/{k}", uuids=[task.id, states[k], states[k - 1]])
+    for cycle in _cycles({c: [i] for c, i in initial.items()}):
+        task = task_of[cycle[0]]
+        report.error("INITIAL_CASE_CYCLE", "the initial Cases form a cycle: " + " -> ".join(cycle + cycle[:1]) + " [R14]",
+                     file=task.file, path=task.path, uuids=cycle)
+
+
+def check_combinations(model: Model, report: Report) -> None:
+    """Terms of a Combination [calculations.md 4.1]."""
+    combs = {c.id: c for c in model.of_type("Combination")}
+    kinds = {}
+    for task in model.of_type("AnalysisTask"):
+        for cid in task.data.get("cases") or []:
+            kinds[cid] = (task.data.get("analysis_type") or {}).get("kind")
+    for c in combs.values():
+        where = dict(file=c.file, path=c.path)
+        terms = c.data.get("terms") or []
+        for lo, hi in _factor_ranges(terms):
+            if lo > hi:
+                report.error("COMBINATION_RANGE", f"Combination {c.id}: in the range [{lo}, {hi}] f_min is above f_max [R15]",
+                             uuids=[c.id], **where)
+        for cid in dict.fromkeys(_case_users(terms)):
+            case = model.objects.get(cid)
+            kind = _snapshot_kind(case) or kinds.get(cid) if case is not None else None
+            if kind in ("modal", "linear_buckling"):
+                report.error("COMBINATION_SUB_RESULTS",
+                             f"Combination {c.id}: a {kind} Case has sub-results and cannot be a term [R24]", uuids=[c.id, cid], **where)
+    for cycle in _cycles({i: list(_case_users(c.data.get("terms"), "combination")) for i, c in combs.items()}):
+        c = combs[cycle[0]]
+        report.error("COMBINATION_CYCLE", "a Combination refers to itself: " + " -> ".join(cycle + cycle[:1]) + " [R15]",
+                     file=c.file, path=c.path, uuids=cycle)
+
+
+def check_state_tree(model: Model, report: Report) -> None:
+    states = {s.id: s for s in model.of_type("StructuralState")}
+    for cycle in _cycles({i: [s.data["parent"]] if s.data.get("parent") else [] for i, s in states.items()}):
+        s = states[cycle[0]]
+        report.error("STATE_CYCLE", "the parents of Structural States form a cycle: " + " -> ".join(cycle + cycle[:1]) + " [T2]",
+                     file=s.file, path=s.path, uuids=cycle)
+
+
+def check_beams(model: Model, report: Report) -> None:
+    """End Nodes and taper [beams.md 1, 3.4]."""
+    for beam in model.of_type("Beam"):
+        i, j = beam.data.get("node_i"), beam.data.get("node_j")
+        where = dict(file=beam.file, path=beam.path, uuids=[beam.id])
+        if i is None or j is None:
+            continue  # a fragment may show a Beam without its Nodes
+        if i == j:
+            report.error("BEAM_NODES", f"Beam {beam.id} has the same Node at both ends [beams.md 1]", **where)
+            continue
+        ends = [model.objects.get(n) for n in (i, j)]
+        if all(n is not None and n.type == "Node" and n.id not in model.invalid for n in ends):
+            a, b = (np.asarray(n.data["position"], dtype=float) for n in ends)
+            if np.linalg.norm(b - a) <= 1e-6:
+                report.error("BEAM_NODES", f"the end Nodes of Beam {beam.id} coincide within 1e-6 m [beams.md 1]", **where)
+    for prop in model.of_type("BeamProperty"):
+        ends = [model.objects.get(prop.data.get(k)) for k in ("section_i", "section_j")]
+        if any(s is None or s.type != "Section" or s.id in model.invalid for s in ends):
+            continue
+        forms = [(s.data.get("definition"), (s.data.get("shape") or {}).get("kind")) for s in ends]
+        if forms[0] != forms[1]:
+            text = [" ".join(v for v in f if v) for f in forms]
+            report.error("TAPER_SECTIONS",
+                         f"BeamProperty {prop.id} tapers from a Section '{text[0]}' to a Section '{text[1]}'; both need the same "
+                         "definition and shape [B13]", file=prop.file, path=prop.path, uuids=[prop.id, *(s.id for s in ends)])
+
+
+def check_constraint_targets(model: Model, report: Report) -> None:
+    """The same DOF of the same target in two Constraints [C7].
+
+    Compared are Constraints with the same target (a Node, a Beam or a Shell edge). When their axes may differ, two DOFs
+    are only certainly the same when one Constraint holds all three translations, or all three rotations."""
+    by_target: dict[tuple, list] = {}
+    for c in model.of_type("Constraint"):
+        if c.data.get("inactive"):
+            continue
+        dofs = {
+            d for d, v in c.data["dofs"].items()
+            if v in ("coupled", "fixed") or isinstance(v, dict) and v.get("behaviour") == "fixed"
+        }
+        line = c.data["topology"]
+        if c.data["coordinate_system"] == "global":
+            axes = "global"
+        elif line == "point_to_line":
+            axes = "target"
+        else:
+            axes = json.dumps(c.data["source"], sort_keys=True)
+        target = c.data["target"]
+        key = tuple(target.get(k) for k in ("node", "beam", "shell", "edge"))
+        for other, held, other_axes in by_target.get(key, []):
+            both = held & dofs if axes == other_axes else set()
+            for group in ({"x", "y", "z"}, {"xx", "yy", "zz"}):
+                if group <= dofs:
+                    both |= held & group
+                if group <= held:
+                    both |= dofs & group
+            if both:
+                report.error("CONSTRAINT_TARGET_TWICE",
+                             f"Constraints {other.id} and {c.id} both have {', '.join(sorted(both))} of the same target [C7]",
+                             file=c.file, path=c.path, uuids=[other.id, c.id])
+        by_target.setdefault(key, []).append((c, dofs, axes))
+
+
+RULES = (
+    check_materials,
+    check_plate_stiffness,
+    check_global_restraints,
+    check_imperfections,
+    check_shear_areas,
+    check_states,
+    check_combination_models,
+    check_section_lines,
+    check_path_following,
+    check_cables,
+    check_traffic,
+    check_tasks,
+    check_combinations,
+    check_state_tree,
+    check_beams,
+    check_constraint_targets,
+)
+
+
 def run(model: Model, report: Report) -> None:
-    check_materials(model, report)
-    check_plate_stiffness(model, report)
-    check_global_restraints(model, report)
-    check_imperfections(model, report)
-    check_shear_areas(model, report)
-    check_states(model, report)
-    check_combination_models(model, report)
-    check_section_lines(model, report)
-    check_path_following(model, report)
-    check_cables(model, report)
-    check_traffic(model, report)
+    for rule in RULES:
+        report.guard(rule, model, report)

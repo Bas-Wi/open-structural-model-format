@@ -42,6 +42,7 @@ class Finding:
 class Report:
     def __init__(self) -> None:
         self.findings: list[Finding] = []
+        self.schema_errors: set[tuple[str, str]] = set()  # (file, JSON path) of a wrong type or missing key
 
     def add(self, severity, code, message, file=None, path=None, uuids=None) -> None:
         self.findings.append(Finding(severity, code, message, file, path, list(uuids or [])))
@@ -54,6 +55,19 @@ class Report:
 
     def info(self, code, message, **kw) -> None:
         self.add(INFO, code, message, **kw)
+
+    def guard(self, rule, *args, file=None, path=None, uuids=None) -> None:
+        """Run one rule. Data of an unexpected form that it cannot handle gives a finding, not a traceback. It is an
+        error, because a package of which a rule is not checked is not known to be valid."""
+        try:
+            rule(*args)
+        except Exception as exc:  # noqa: BLE001
+            name = rule.__name__.lstrip("_")
+            self.error(
+                "RULE_NOT_CHECKED",
+                f"rule {name} could not be checked: {type(exc).__name__}: {exc}",
+                file=file, path=path, uuids=uuids,
+            )
 
     def count(self, severity: str) -> int:
         return sum(f.severity == severity for f in self.findings)

@@ -350,6 +350,18 @@
           "value": 0.05
         }
       }
+    },
+    {
+      "id": "2a3b4c5d-6e7f-4809-9a1b-2c3d4e5f6a07",
+      "type": "Section",
+      "number": 7,
+      "name": "Cross beam 400x1200",
+      "definition": "parametric",
+      "shape": {
+        "kind": "rectangle",
+        "h": 1.2,
+        "b": 0.4
+      }
     }
   ]
 }

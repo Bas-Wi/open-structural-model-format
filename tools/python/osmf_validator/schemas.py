@@ -99,6 +99,9 @@ class Schemas:
         errors = sorted(
             self.validator(name, definition).iter_errors(instance), key=lambda e: list(e.absolute_path)
         )
+        for err in errors:
+            if _wrong_form(err):
+                report.schema_errors.add((file, path_prefix + "".join(f"/{p}" for p in err.absolute_path) or "/"))
         for n, err in enumerate(errors):
             if n == limit:
                 report.error(
@@ -116,6 +119,16 @@ class Schemas:
                 msg = f"{_short(err.message, 80)}; closest match: {msg}"
             report.error("SCHEMA", f"{name}.schema.json: {msg}", file=file, path=path or "/")
         return len(errors)
+
+
+def _wrong_form(err) -> bool:
+    """Whether a value has another JSON type than the schema asks, or a required key is missing. The rules cannot read
+    such an object; a value that is only out of range does not stop them."""
+    if err.context:
+        return any(_wrong_form(e) for e in err.context)
+    if err.validator in ("enum", "const"):
+        return not isinstance(err.instance, (str, bool))
+    return err.validator in ("type", "required")
 
 
 def _short(text: str, n: int = 240) -> str:

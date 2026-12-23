@@ -26,6 +26,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .nodes import NEAR, Nodes
+
 NS = uuid.UUID("5a1c5c0e-9a0b-5d5e-8e55-0f6d9f0a1c11")
 
 
@@ -56,27 +58,45 @@ def _placement(pl, scale):
     return M
 
 
-def _solids(item, M, scale):
-    """Yields (IfcExtrudedAreaSolid, matrix) below a representation item."""
+def _mapping(op, scale):
+    """4x4 matrix of an IfcCartesianTransformationOperator3D. Axis3 defaults to z, and Axis1 and Axis2 are made
+    perpendicular to it (IfcBaseAxis); Axis2 may point either way, so a mirrored item is possible. The columns have the
+    length of the scale factors."""
+    axis = lambda name: None if getattr(op, name, None) is None else np.array(getattr(op, name).DirectionRatios, float)
+    unit = lambda v: v / np.linalg.norm(v)
+    a1, a2, a3 = axis("Axis1"), axis("Axis2"), axis("Axis3")
+    z = np.array([0.0, 0.0, 1.0]) if a3 is None else unit(a3)
+    if a3 is None and a1 is not None and a2 is not None and np.linalg.norm(np.cross(z, a1)) < 1e-9 * np.linalg.norm(a1):
+        z = unit(np.cross(a1, a2))          # Axis1 along z: the default for Axis3 is impossible
+    if a1 is None:
+        a1 = np.array([1.0, 0, 0]) if abs(z[0]) < 1 - 1e-9 else np.array([0, 0, 1.0])
+    x = unit(a1 - (a1 @ z) * z)
+    y = np.cross(z, x)
+    if a2 is not None and a2 @ y < 0:
+        y = -y
+    s1 = getattr(op, "Scale", None) or 1.0
+    s2, s3 = getattr(op, "Scale2", None) or s1, getattr(op, "Scale3", None) or s1
+    T = np.eye(4)
+    T[:3, 0], T[:3, 1], T[:3, 2] = s1 * x, s2 * y, s3 * z
+    T[:3, 3] = np.array(op.LocalOrigin.Coordinates, float) * scale
+    return T
+
+
+def _solids(item, M, scale, cuts):
+    """Yields (IfcExtrudedAreaSolid, matrix) below a representation item. The Boolean operations that are passed over
+    are added to `cuts`."""
     t = item.is_a()
     if t == "IfcExtrudedAreaSolid":
         yield item, M
     elif t == "IfcMappedItem":
         src = item.MappingSource
-        T = np.eye(4)
-        op = item.MappingTarget
-        if op is not None:
-            o = np.array(op.LocalOrigin.Coordinates, float) * scale
-            T[:3, 3] = o
-            for k, name in enumerate(("Axis1", "Axis2", "Axis3")):
-                a = getattr(op, name, None)
-                if a is not None:
-                    T[:3, k] = a.DirectionRatios
+        T = np.eye(4) if item.MappingTarget is None else _mapping(item.MappingTarget, scale)
         Mo = _axis2(src.MappingOrigin, scale)
         for it in src.MappedRepresentation.Items:
-            yield from _solids(it, M @ T @ Mo, scale)
+            yield from _solids(it, M @ T @ Mo, scale, cuts)
     elif t in ("IfcBooleanClippingResult", "IfcBooleanResult"):
-        yield from _solids(item.FirstOperand, M, scale)
+        cuts.append(item)
+        yield from _solids(item.FirstOperand, M, scale, cuts)
 
 
 def _profile(p, scale, warn):
@@ -189,17 +209,11 @@ def read_ifc(path, merge=1e-3, types=("IfcBeam", "IfcColumn", "IfcMember", "IfcP
     import ifcopenshell.util.unit
     f = ifcopenshell.open(str(path))
     scale = ifcopenshell.util.unit.calculate_unit_scale(f)
-    log = {"file": Path(path).name, "schema": f.schema, "unit_scale_to_m": scale, "read": {}, "skipped": {}, "messages": []}
+    log = {"file": Path(path).name, "schema": f.schema, "unit_scale_to_m": scale, "read": {}, "skipped": {}, "ignored_cuts": 0, "messages": []}
     warn = lambda m: log["messages"].append(m) if m not in log["messages"] else None
-    nodes, node_at = [], {}
+    merged = Nodes(merge, _uid)
+    nodes, node = merged.items, merged.at
     mats, secs, props, beams = {}, {}, {}, []
-
-    def node(p):
-        key = tuple(np.round(p / merge).astype(int))
-        if key not in node_at:
-            node_at[key] = _uid("node", key)
-            nodes.append({"id": node_at[key], "type": "Node", "number": len(nodes) + 1, "position": [round(float(v), 6) for v in p]})
-        return node_at[key]
 
     for typ in types:
         try:
@@ -208,11 +222,11 @@ def read_ifc(path, merge=1e-3, types=("IfcBeam", "IfcColumn", "IfcMember", "IfcP
             continue
         for el in els:
             rep = el.Representation
-            sol = None
+            sol, cuts = None, []
             if rep is not None:
                 M0 = _placement(el.ObjectPlacement, scale)
                 bodies = [r for r in rep.Representations if (r.RepresentationIdentifier or "Body") == "Body"] or list(rep.Representations)
-                found = [s for r in bodies for it in r.Items for s in _solids(it, M0, scale)]
+                found = [s for r in bodies for it in r.Items for s in _solids(it, M0, scale, cuts)]
                 if len(found) == 1:
                     sol = found[0]
                 elif len(found) > 1:
@@ -222,17 +236,32 @@ def read_ifc(path, merge=1e-3, types=("IfcBeam", "IfcColumn", "IfcMember", "IfcP
                 log["skipped"][typ + " (no extruded body)"] = log["skipped"].get(typ + " (no extruded body)", 0) + 1
                 continue
             ex, M = sol
-            M = M @ _axis2(ex.Position, scale)
+            gram = M[:3, :3].T @ M[:3, :3]                 # the scale of the mapped items, squared, on its diagonal
+            if np.abs(gram - gram[0, 0] * np.eye(3)).max() > 1e-6 * gram[0, 0]:
+                log["skipped"][typ + " (mapped with a non-uniform scale)"] = log["skipped"].get(typ + " (mapped with a non-uniform scale)", 0) + 1
+                continue
+            size = math.sqrt(gram[0, 0]) if abs(gram[0, 0] - 1) > 1e-9 else 1.0
+            if np.linalg.det(M[:3, :3]) < 0:
+                warn("mirrored members: a cross-section that is not symmetric is not mirrored")
+            M[:3, :3] /= size
+            position = _axis2(ex.Position, scale)
+            position[:3, 3] *= size
+            M = M @ position
             d = np.array(ex.ExtrudedDirection.DirectionRatios, float)
             d = M[:3, :3] @ (d / np.linalg.norm(d))
-            sec, off = _profile(ex.SweptArea, scale, warn)
+            sec, off = _profile(ex.SweptArea, scale * size, warn)
             if sec is None:
                 key = f"{typ} (profile {ex.SweptArea.is_a()})"
                 log["skipped"][key] = log["skipped"].get(key, 0) + 1
                 continue
             p0 = M[:3, 3] + M[:3, 0] * off[0] + M[:3, 1] * off[1]
-            p1 = p0 + d * ex.Depth * scale
+            p1 = p0 + d * ex.Depth * scale * size
             if np.linalg.norm(p1 - p0) < 1e-6:
+                continue
+            ni, nj = node(p0), node(p1)
+            if ni == nj:
+                key = typ + " (shorter than the merge tolerance)"
+                log["skipped"][key] = log["skipped"].get(key, 0) + 1
                 continue
             x = (p1 - p0) / np.linalg.norm(p1 - p0)
             # OSMF local y = profile x, local z = profile y; rotation about local x from the default axes [B7]
@@ -256,8 +285,9 @@ def read_ifc(path, merge=1e-3, types=("IfcBeam", "IfcColumn", "IfcMember", "IfcP
                     bp["rotation"] = rot
                 props[pkey] = bp
             beams.append(dict(id=_uid("beam", el.GlobalId), type="Beam", number=len(beams) + 1, name=(el.Name or typ)[:80], group="G1",
-                              node_i=node(p0), node_j=node(p1), beam_property=props[pkey]["id"],
+                              node_i=ni, node_j=nj, beam_property=props[pkey]["id"],
                               extensions={"ifc": {"global_id": el.GlobalId, "type": typ, "tag": getattr(el, "Tag", None)}}))
+            log["ignored_cuts"] += bool(cuts)
             log["read"][typ] = log["read"].get(typ, 0) + 1
     for typ in ("IfcSlab", "IfcWall", "IfcWallStandardCase", "IfcPlate", "IfcFooting", "IfcStructuralCurveMember", "IfcStructuralSurfaceMember"):
         try:
@@ -272,6 +302,12 @@ def read_ifc(path, merge=1e-3, types=("IfcBeam", "IfcColumn", "IfcMember", "IfcP
         for k in ("node_i", "node_j"):
             use[b[k]] = use.get(b[k], 0) + 1
     log["nodes"] = len(nodes)
+    log["loose_ends"] = merged.loose_ends([(b["node_i"], b["node_j"]) for b in beams])
+    if log["loose_ends"]:
+        warn(f"{log['loose_ends']} element ends do not share a Node but have a Node of another element within {NEAR * merge:g} m; "
+             "a larger merge tolerance may be needed")
+    if log["ignored_cuts"]:
+        warn(f"{log['ignored_cuts']} members have cuts or other Boolean operations on their solid; the Beam is the uncut extrusion")
     log["free_member_ends"] = sum(1 for v in use.values() if v == 1)
     if beams and log["free_member_ends"] > 0.5 * len(use):
         warn("most member ends do not share a Node with another member: this is a physical model, whose member lines stop at the faces of other members")

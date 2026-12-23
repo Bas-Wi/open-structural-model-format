@@ -839,3 +839,196 @@ def test_source_id_in_the_form_of_a_uuid_is_not_a_reference(validator, tmp_path)
         for n, b in files.items():
             z.writestr(n, b)
     assert errors(validator.validate_paths([smf])) == set()
+
+
+# ---------------------------------------------------------------------------
+# Rules on calculations, States, Beams and Constraints
+
+
+def uid(k):
+    return f"90000000-0000-4000-8000-{k:012d}"
+
+
+def analysis_case(k):
+    return {"id": uid(k), "type": "AnalysisCase", "number": k, "name": f"Case {k}", "loads": [{"loadcase": mm.LC, "factor": 1.0}]}
+
+
+def analysis_task(k, cases, **more):
+    return {"id": uid(k), "type": "AnalysisTask", "number": k, "name": f"Task {k}", "analysis_model": mm.AM,
+            "analysis_type": {"kind": "linear_static"}, "cases": cases, **more}
+
+
+def structural_state(k, **more):
+    return {"id": uid(k), "type": "StructuralState", "number": k, "name": f"State {k}", "deltas": [], **more}
+
+
+def staged(d, states, cases):
+    d["structural/model.json"]["structural_states"] = states
+    task = d["calculations/calculations.json"]["analysis_tasks"][0]
+    del task["cases"]
+    task["analysis_type"] = {"kind": "staged", "stages": [{"state": s["id"], "case": c} for s, c in zip(states, cases)]}
+    d["calculations/calculations.json"]["analysis_cases"].append(analysis_case(11))
+
+
+def constraint(k, target, dofs=("x", "y", "z"), **more):
+    return {"id": uid(k), "type": "Constraint", "number": k, "group": "G1", "topology": "point_to_point", "coupling": "equal",
+            "coordinate_system": "global", "dofs": {d: "coupled" for d in dofs}, "source": {"node": uid(51)},
+            "target": {"node": target}, **more}
+
+
+def with_constraints(d, *items):
+    s = d["structural/model.json"]
+    s["nodes"] += [{"id": uid(51 + k), "type": "Node", "number": 51 + k, "position": [k, 5, 0]} for k in range(2)]
+    s["constraints"] = list(items)
+
+
+def rule_case(name):
+    """The faulty and the nearly equal correct edit of each rule."""
+    calc, struct = "calculations/calculations.json", "structural/model.json"
+
+    def initial(d, back):
+        d[calc]["analysis_cases"].append(analysis_case(11))
+        d[calc]["analysis_tasks"].append(analysis_task(12, [uid(11)], initial_case=mm.CASE))
+        if back:
+            d[calc]["analysis_tasks"][0]["initial_case"] = uid(11)
+
+    def combination(d, terms, extra=()):
+        d[calc]["combinations"][0]["terms"] = terms
+        d[calc]["combinations"] += extra
+
+    def other(terms):
+        return [{"id": uid(13), "type": "Combination", "number": 13, "name": "C", "terms": terms}]
+
+    def loadcase(d, lc):
+        d[struct]["loadcases"].append({"id": uid(14), "type": "Loadcase", "number": 14, "name": "L", "category": "variable"})
+        d[calc]["analysis_cases"][0]["loads"].append({"loadcase": lc, "factor": 1.0})
+
+    def second_task(d, case):
+        d[calc]["analysis_cases"].append(analysis_case(11))
+        d[calc]["analysis_tasks"].append(analysis_task(12, [case]))
+
+    def taper(d, kind):
+        shapes = {"rectangle": {"kind": "rectangle", "h": 0.5, "b": 0.2}, "circle": {"kind": "circle", "d": 0.3}}
+        for k, shape in ((15, "rectangle"), (16, kind)):
+            d[struct]["sections"].append({"id": uid(k), "type": "Section", "number": k, "name": shape,
+                                          "definition": "parametric", "shape": dict(shapes[shape])})
+        d[struct]["beam_properties"][0].update(section_i=uid(15), section_j=uid(16))
+
+    tree = [structural_state(21), structural_state(22, parent=uid(21))]
+    return {
+        "INITIAL_CASE_CYCLE": (lambda d: initial(d, True), lambda d: initial(d, False)),
+        "COMBINATION_CYCLE": (
+            lambda d: combination(d, [{"either": [{"case": mm.CASE}, {"combination": uid(13)}]}], other([{"combination": mm.COMB}])),
+            lambda d: combination(d, [{"either": [{"case": mm.CASE}, {"combination": uid(13)}]}], other([{"case": mm.CASE}])),
+        ),
+        "COMBINATION_RANGE": (
+            lambda d: combination(d, [{"all": [{"case": mm.CASE, "factor": [1.35, 1.0]}]}]),
+            lambda d: combination(d, [{"all": [{"case": mm.CASE, "factor": [1.0, 1.35]}]}]),
+        ),
+        "COMBINATION_SUB_RESULTS": (
+            lambda d: d[calc]["analysis_tasks"][0].update(analysis_type={"kind": "modal", "modes": 3}),
+            lambda d: None,
+        ),
+        "CASE_LOADCASE_TWICE": (lambda d: loadcase(d, mm.LC), lambda d: loadcase(d, uid(14))),
+        "CASE_IN_TWO_TASKS": (lambda d: second_task(d, mm.CASE), lambda d: second_task(d, uid(11))),
+        "STAGE_CASE_TWICE": (lambda d: staged(d, tree, [mm.CASE, mm.CASE]), lambda d: staged(d, tree, [mm.CASE, uid(11)])),
+        "STAGE_STATE_ORDER": (
+            lambda d: staged(d, [structural_state(21), structural_state(22)], [mm.CASE, uid(11)]),
+            lambda d: staged(d, tree, [mm.CASE, uid(11)]),
+        ),
+        "STATE_CYCLE": (
+            lambda d: d[struct].update(structural_states=[structural_state(21, parent=uid(22)), tree[1]]),
+            lambda d: d[struct].update(structural_states=tree),
+        ),
+        "BEAM_NODES": (
+            lambda d: d[struct]["beams"][0].update(node_j=mm.N1),
+            lambda d: None,
+        ),
+        "TAPER_SECTIONS": (lambda d: taper(d, "circle"), lambda d: taper(d, "rectangle")),
+        "CONSTRAINT_TARGET_TWICE": (
+            lambda d: with_constraints(d, constraint(61, uid(52)), constraint(62, uid(52), ("z", "xx"))),
+            lambda d: with_constraints(d, constraint(61, uid(52)), constraint(62, uid(52), ("xx",))),
+        ),
+    }[name]
+
+
+@pytest.mark.parametrize("code", [
+    "INITIAL_CASE_CYCLE", "COMBINATION_CYCLE", "COMBINATION_RANGE", "COMBINATION_SUB_RESULTS", "CASE_LOADCASE_TWICE",
+    "CASE_IN_TWO_TASKS", "STAGE_CASE_TWICE", "STAGE_STATE_ORDER", "STATE_CYCLE", "BEAM_NODES", "TAPER_SECTIONS",
+    "CONSTRAINT_TARGET_TWICE",
+])
+def test_rule(validator, tmp_path, code):
+    faulty, correct = rule_case(code)
+    expected = errors(run(validator, tmp_path / "correct", edited(correct)))
+    assert code not in expected
+    assert errors(run(validator, tmp_path / "faulty", edited(faulty))) == expected | {code}
+
+
+def test_beam_with_coinciding_end_nodes(validator, tmp_path):
+    data = edited(lambda d: d["structural/model.json"]["nodes"][1].update(position=[0, 0, 5e-7]))
+    assert "BEAM_NODES" in errors(run(validator, tmp_path, data))
+
+
+def test_constraint_dofs_in_other_axes_are_not_compared(validator, tmp_path):
+    """Local x of one Constraint is not global x of another, but all three translations hold any direction."""
+    local = constraint(62, uid(52), ("x",), coordinate_system="local")
+    one = edited(lambda d: with_constraints(d, constraint(61, uid(52), ("x",)), local))
+    assert "CONSTRAINT_TARGET_TWICE" not in errors(run(validator, tmp_path / "one", one))
+    three = edited(lambda d: with_constraints(d, constraint(61, uid(52)), local))
+    assert "CONSTRAINT_TARGET_TWICE" in errors(run(validator, tmp_path / "three", three))
+
+
+# ---------------------------------------------------------------------------
+# Unexpected JSON types
+
+
+def _paths(value, path=()):
+    if path:
+        yield path
+    items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for k, v in items:
+        yield from _paths(v, path + (k,))
+
+
+@pytest.mark.parametrize("wrong", ["x", 7, [], None], ids=["text", "number", "list", "null"])
+@pytest.mark.parametrize("file", list(mm.contents()), ids=["project", "structural", "analysis", "calculations"])
+def test_wrong_type_gives_findings_not_a_traceback(validator, file, wrong):
+    """Every value of the package in turn gets another type; the model is checked without writing a package."""
+    from osmf_validator.findings import Report
+    from osmf_validator.model import Model
+
+    base = mm.contents()
+    domains = {f: mm.DOMAINS.get(f, "analysis") for f in base}
+    for path in _paths(base[file]):
+        data = mm.contents()
+        parent = data[file]
+        for k in path[:-1]:
+            parent = parent[k]
+        parent[path[-1]] = wrong
+        report, model = Report(), Model()
+        for f, content in data.items():
+            if f == file:
+                validator._check_domain_file(report, f, domains[f], content)
+            model.add_file(f, domains[f], content)
+        validator._check_model(model, report, strict=True)
+
+
+def test_one_invalid_object_does_not_hide_the_findings_on_others(validator, tmp_path):
+    def edit(d):
+        combs = d["calculations/calculations.json"]["combinations"]
+        combs.append({"id": uid(13), "type": "Combination", "number": 13, "name": "C", "terms": [{"case": mm.CASE, "factor": [2, 1]}]})
+        combs[0]["terms"] = 7
+
+    found = errors(run(validator, tmp_path, edited(edit)))
+    assert {"SCHEMA", "COMBINATION_RANGE"} <= found and "RULE_NOT_CHECKED" not in found
+
+
+def test_a_rule_that_fails_is_a_finding():
+    from osmf_validator.findings import Report
+
+    def check_x(model):
+        return model["missing"]
+
+    report = Report()
+    report.guard(check_x, {})
+    assert errors(report) == {"RULE_NOT_CHECKED"} and "check_x" in report.findings[0].message

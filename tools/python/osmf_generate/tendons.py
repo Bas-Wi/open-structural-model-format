@@ -27,7 +27,7 @@ def tendon_force(points, jacking_force, friction=0.0, wobble=0.0, anchor_slip=0.
     def from_start(xx, aa):
         theta = np.cumsum(aa)
         P = jacking_force * np.exp(-friction * (theta + wobble * xx))
-        if anchor_slip and friction * (theta[-1] + wobble * xx[-1]) > 0:
+        if anchor_slip:
             if ea is None:
                 raise ValueError("anchor_slip needs ea = E_p A_p")
             target = anchor_slip * ea
@@ -37,7 +37,7 @@ def tendon_force(points, jacking_force, friction=0.0, wobble=0.0, anchor_slip=0.
                 ps = np.interp(xs, xx, P)
                 return 2 * np.trapezoid(ps - ps[-1], xs)
             if area(xx[-1]) <= target:
-                # the slip reaches the far end: the whole curve drops
+                # the slip reaches the far end: the whole curve drops; without friction by slip * ea / length everywhere
                 ps_mirror = 2 * P[-1] - P
                 rest = (target - area(xx[-1])) / (2 * xx[-1]) * 2
                 P = ps_mirror - rest
