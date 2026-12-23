@@ -76,9 +76,6 @@ class Report:
     def has_errors(self) -> bool:
         return self.count(ERROR) > 0
 
-    def codes(self) -> set[str]:
-        return {f.code for f in self.findings}
-
     def sorted(self) -> list[Finding]:
         return sorted(self.findings, key=lambda f: (_ORDER[f.severity], f.file or "", f.code))
 

@@ -146,10 +146,26 @@ def _case_kind(model: Model, case) -> str | None:
     kind = _snapshot_kind(case)
     if kind:
         return kind
+    task = model.derived(_tasks_by_case).get(case.id)
+    return (task.data.get("analysis_type") or {}).get("kind") if task else None
+
+
+def _tasks_by_case(model: Model) -> dict:
+    """The first Task that lists a Case in `cases`."""
+    table: dict = {}
     for task in model.of_type("AnalysisTask"):
-        if case.id in (task.data.get("cases") or []):
-            return (task.data.get("analysis_type") or {}).get("kind")
-    return None
+        for case_id in task.data.get("cases") or []:
+            table.setdefault(case_id, task)
+    return table
+
+
+def _tasks_by_any_case(model: Model) -> dict:
+    """The first Task that has a Case in `cases` or in a stage."""
+    table: dict = {}
+    for task in model.of_type("AnalysisTask"):
+        for case_id in [*(task.data.get("cases") or []), *(s.get("case") for s in _stages(task))]:
+            table.setdefault(case_id, task)
+    return table
 
 
 def case_kind(model: Model, case_id: str) -> str | None:
@@ -188,12 +204,7 @@ def _gravity(model: Model) -> np.ndarray:
 
 
 def _task_of_case(model: Model, case_id: str):
-    for task in model.of_type("AnalysisTask"):
-        at = task.data.get("analysis_type") or {}
-        ids = list(task.data.get("cases") or []) + [s.get("case") for s in at.get("stages") or [] if isinstance(s, dict)]
-        if case_id in ids:
-            return task
-    return None
+    return model.derived(_tasks_by_any_case).get(case_id)
 
 
 DOF_LOAD = {"x": "fx", "y": "fy", "z": "fz", "xx": "mx", "yy": "my", "zz": "mz"}
@@ -895,10 +906,6 @@ def check_tasks(model: Model, report: Report) -> None:
 def check_combinations(model: Model, report: Report) -> None:
     """Terms of a Combination [calculations.md 4.1]."""
     combs = {c.id: c for c in model.of_type("Combination")}
-    kinds = {}
-    for task in model.of_type("AnalysisTask"):
-        for cid in task.data.get("cases") or []:
-            kinds[cid] = (task.data.get("analysis_type") or {}).get("kind")
     for c in combs.values():
         where = dict(file=c.file, path=c.path)
         terms = c.data.get("terms") or []
@@ -907,8 +914,7 @@ def check_combinations(model: Model, report: Report) -> None:
                 report.error("COMBINATION_RANGE", f"Combination {c.id}: in the range [{lo}, {hi}] f_min is above f_max [R15]",
                              uuids=[c.id], **where)
         for cid in dict.fromkeys(_case_users(terms)):
-            case = model.objects.get(cid)
-            kind = _snapshot_kind(case) or kinds.get(cid) if case is not None else None
+            kind = case_kind(model, cid)
             if kind in ("modal", "linear_buckling"):
                 report.error("COMBINATION_SUB_RESULTS",
                              f"Combination {c.id}: a {kind} Case has sub-results and cannot be a term [R24]", uuids=[c.id, cid], **where)

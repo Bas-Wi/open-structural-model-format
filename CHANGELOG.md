@@ -125,6 +125,10 @@ Combinations and Envelopes).
   `TAPER_SECTIONS`, `CONSTRAINT_TARGET_TWICE`) (#65). Files that passed before can
   now give errors. The tapered Beam Property of `examples/beams.example.json` went
   from a library Section to a parametric one, against [B13]; both are parametric now.
+- `osmf-validate` is faster on large models: references between schemas are
+  resolved once, and the Tasks and Combinations of a Case are looked up in tables.
+  `osmf-generate` finds the Nodes on a Beam faster. Unused code is removed;
+  `osmf_import.tekla.write_package` no longer has the argument `source` (#71).
 - `osmf-generate`: anchor slip of a Tendon without friction lowers the force by
   E·A·slip/L over its whole length; it had no effect (#69).
 - `osmf-import-ifc` and `osmf-import-tekla`: points within the merge tolerance

@@ -489,6 +489,9 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | W5 | A Task has a `kind` (note, text, modelling, generate, model_check, an Analysis Type kind with `target` → Analysis Task, combination, results_viewer, report, program), `settings` and `text`; an unknown kind is kept and not run. | Proposed |
 | W6 | `last_run` records status, time, duration, messages and application; whether a calculation is current follows from its Cases [R2, R19], not from the Workflow. | Proposed |
 | W7 | A `text` Task holds commands with variables, loops and conditions in the language named in `settings.language`; a run replaces what the previous run made, keeping UUIDs (`last_run.created`). | Proposed |
+| W8 | A Task may have `input`: the files it reads, in the package or external. A model task (issue #51) is a Task of kind `modelling`, `import` or `text`, not a separate object; `import` is a new kind. | Proposed |
+| W9 | `last_run` of a model task holds the checksums of its input and of the Structural Model it left. | Proposed |
+| W10 | Whether the Structural Model is current follows from these checksums and is not stored. | Proposed |
 | AC1 | A new collection `actions` in the Structural Model: an Action groups Loadcases of one origin, with `category`. | Proposed |
 | AC2 | A Loadcase belongs to at most one Action; its `category` equals that of the Action. | Proposed |
 | AC3 | `relation` of an Action: `together`, `exclusive` or `any`. | Proposed |
@@ -496,3 +499,6 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
 | P33 | A Case group in a `.smr` may have the attribute `notes`: what the calculation reported, one note per line, for people. Text in [`proposals/2026-12-notes-derived-stresses.md`](proposals/2026-12-notes-derived-stresses.md). | Proposed |
 | P34 | Derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) of Combinations, Envelopes and stages follow from the summed components of one situation and are never added; no value (NaN) where the components do not occur together. *Refines P15.* Text in the same file. | Proposed |
+| GM4 | The Geometry Model may hold `alignments`: an Alignment is an axis with stations, as a reference for other objects. *Refines GM1 and GM2.* Text in [`proposals/2026-12-alignment.md`](proposals/2026-12-alignment.md). | Proposed |
+| GM5 | An Alignment has a start, a bearing, a start station, plan segments (`line`, `arc`, `clothoid`) and a height profile with parabolic roundings; stations are measured in plan, offsets are positive to the left. | Proposed |
+| TR11 | A Carriageway has either an `axis` or an `alignment` with a station range and an offset. *Refines TR4.* | Proposed |

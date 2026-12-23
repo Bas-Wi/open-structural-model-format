@@ -74,8 +74,6 @@ class TrimBim:
         if not np.array_equal(raw["id"], np.arange(self.n_entities)):
             raise ValueError("the entity table does not have the layout this reader knows")
         self.kind, self.pos, self.x, self.y = raw["kind"], raw["pos"], raw["x"].astype(float), raw["y"].astype(float)
-        t = self.ref(ent[1])
-        self.relations = np.frombuffer(data, "<u4", self.u32(t), t + 4).reshape(-1, 3)        # (assembly, part, 4)
         t = self.ref(ent[2])
         self.guid = [str(uuid.UUID(bytes_le=data[t + 4 + 16 * i:t + 20 + 16 * i])) for i in range(self.u32(t))]
         # properties
@@ -301,7 +299,7 @@ def read_tekla(path, merge=1e-3, materials=("STEEL",), thin=0.25):
         return mats[name]["id"]
 
     number = 0
-    for colour, e, ref, typ, layer in m.instances:
+    for _colour, e, ref, typ, _layer in m.instances:
         e, ref = int(e), int(ref)
         kind = KINDS.get(int(m.kind[e]), "other")
         if kind in ("grid", "assembly", "other"):
@@ -460,7 +458,7 @@ def read_tekla(path, merge=1e-3, materials=("STEEL",), thin=0.25):
     return project, geometry, {k: v for k, v in model.items() if v}, log
 
 
-def write_package(path, project, geometry, model, source, generator="osmf-import-tekla 0.1"):
+def write_package(path, project, geometry, model, generator="osmf-import-tekla 0.1"):
     """The package; the source file is listed as an external file next to it [G12]."""
     dump = lambda o: json.dumps(o, separators=(",", ":")).encode()
     files = {"project.json": ("project", dump(project)), "geometry/geometry.json": ("geometry", dump(geometry)),
@@ -488,7 +486,7 @@ def main(argv=None):
     ap.add_argument("--materials", default="STEEL", help="MATERIAL_TYPE values that become elements, comma separated; empty for all")
     a = ap.parse_args(argv)
     project, geometry, model, log = read_tekla(a.tekla, a.merge, tuple(v for v in a.materials.split(",") if v))
-    write_package(a.smf, project, geometry, model, a.tekla)
+    write_package(a.smf, project, geometry, model)
     Path(a.smf).with_suffix(".import-log.json").write_text(json.dumps(log, indent=1))
     c = log["volume_check"]
     print(f"{a.smf}: {len(model.get('shells', []))} Shells, {len(model.get('beams', []))} Beams, {len(model.get('nodes', []))} Nodes, "

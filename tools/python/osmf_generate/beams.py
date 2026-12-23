@@ -84,6 +84,7 @@ def generate(project, structural, max_size=None, name="Analysis Model", number=1
             log["skipped"][coll] = len(structural[coll])
     nodes = {n["id"]: n for n in structural.get("nodes", [])}
     pos = {u: np.array(n["position"], float) for u, n in nodes.items()}
+    all_ids, all_pos = list(pos), np.array(list(pos.values())).reshape(-1, 3)
     beams = [b for b in structural.get("beams", []) if not b.get("inactive")]
 
     an = {"id": [], "number": [], "position": [], "support": [], "source": []}
@@ -142,7 +143,10 @@ def generate(project, structural, max_size=None, name="Analysis Model", number=1
             point = lambda t, pi=pi, pj=pj: pi + t * (pj - pi)
             if not is_cable:
                 x = (pj - pi) / L
-                for u, p in pos.items():            # Nodes that lie on the Beam split it
+                away = all_pos - pi
+                near = np.abs(away - np.outer(away @ x, x)).max(axis=1) < 2 * TOL
+                for k in np.flatnonzero(near):      # Nodes that lie on the Beam split it
+                    u, p = all_ids[k], all_pos[k]
                     if u in (b["node_i"], b["node_j"]):
                         continue
                     s = (p - pi) @ x

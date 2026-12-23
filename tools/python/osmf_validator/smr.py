@@ -442,12 +442,26 @@ def _check_completion(case_id, grp, analysis_type, report, name, model):
             )
 
 
-def _refers(value, key, target) -> bool:
+def _named(value):
+    """All (key, text) pairs in nested terms or members."""
     if isinstance(value, dict):
-        return any((k == key and v == target) or _refers(v, key, target) for k, v in value.items())
-    if isinstance(value, list):
-        return any(_refers(v, key, target) for v in value)
-    return False
+        for k, v in value.items():
+            if isinstance(v, str):
+                yield k, v
+            else:
+                yield from _named(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _named(v)
+
+
+def _direct_users(model) -> dict:
+    """The Combinations and Envelopes that name a Case, Combination or Envelope, by (key, UUID)."""
+    table: dict = {}
+    for o in model.of_type("Combination", "Envelope"):
+        for ref in dict.fromkeys(_named(o.data.get("terms") or o.data.get("members") or [])):
+            table.setdefault(ref, []).append(o)
+    return table
 
 
 def _users_of_case(model, case_id, types):
@@ -455,11 +469,8 @@ def _users_of_case(model, case_id, types):
     found: dict[str, object] = {}
     frontier = [("case", case_id)]
     while frontier:
-        key, target = frontier.pop()
-        for o in model.of_type("Combination", "Envelope"):
-            if o.id in found:
-                continue
-            if _refers(o.data.get("terms") or o.data.get("members") or [], key, target):
+        for o in model.derived(_direct_users).get(frontier.pop(), ()):
+            if o.id not in found:
                 found[o.id] = o
                 frontier.append((o.type.lower(), o.id))
     return [o for o in found.values() if o.type in types]

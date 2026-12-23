@@ -14,7 +14,6 @@ import numpy as np
 from .findings import ERROR, WARNING, Report
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-GROUP_RE = re.compile(r"^G[1-9][0-9]*(_[1-9][0-9]*){0,2}$")
 
 ELEMENT_TYPES = {"Beam", "Shell", "Solid", "Spring", "GroundSpring", "Constraint", "Tendon", "Contact"}
 PER_TYPE_NUMBERED = {
@@ -168,6 +167,14 @@ class Model:
     fragments: bool = False
     invalid: set[str] = field(default_factory=set)  # objects with a wrong JSON type or a missing key
 
+    _derived: dict[str, object] = field(default_factory=dict, repr=False)
+
+    def derived(self, build):
+        """The table build(self) makes from the objects, made once. collect() drops it when it adds objects."""
+        if build.__name__ not in self._derived:
+            self._derived[build.__name__] = build(self)
+        return self._derived[build.__name__]
+
     def add_file(self, file: str, domain: str, data) -> None:
         self.files.append((file, domain, data))
 
@@ -251,6 +258,7 @@ def _mark_invalid(model: Model, report: Report) -> None:
 
 
 def collect(model: Model, report: Report) -> None:
+    model._derived.clear()
     for file, domain, data in model.files:
         am_id = analysis_model_id(data) if domain == "analysis" else None
         for path, obj, implied in _iter_objects(data, file, domain):
