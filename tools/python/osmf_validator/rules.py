@@ -922,6 +922,11 @@ def check_combinations(model: Model, report: Report) -> None:
         c = combs[cycle[0]]
         report.error("COMBINATION_CYCLE", "a Combination refers to itself: " + " -> ".join(cycle + cycle[:1]) + " [R15]",
                      file=c.file, path=c.path, uuids=cycle)
+    envelopes = {e.id: e for e in model.of_type("Envelope")}
+    for cycle in _cycles({i: list(_case_users(e.data.get("members"), "envelope")) for i, e in envelopes.items()}):
+        e = envelopes[cycle[0]]
+        report.error("ENVELOPE_CYCLE", "an Envelope refers to itself: " + " -> ".join(cycle + cycle[:1]) + " [R5]",
+                     file=e.file, path=e.path, uuids=cycle)
 
 
 def check_state_tree(model: Model, report: Report) -> None:

@@ -23,6 +23,15 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Results: derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) are not
+  superposed. In Combinations, Envelopes and stages they follow from the summed
+  components of one situation [P34] (#68). The earlier text also held for these
+  components, and could give too low values.
+
+- Loads: `dt` of a Solid Thermal Load is the temperature change at the centroid
+  of the whole Solid; an analysis Load on one element has the value at the
+  centroid of that element [L27] (#50).
+
 - Beams: the self-weight of a Beam acts on its centroid line instead of on the
   member axis [B33]. Beam Loads stay on the member axis [B26]. This changes
   results only for Sections whose centroid is not at the Section origin.
@@ -117,11 +126,11 @@ Combinations and Envelopes).
   the validator with a traceback. The rules leave out an object of which a value
   has a wrong type or a required key is missing; a rule that still fails gives the
   error `RULE_NOT_CHECKED` (#66).
-- `osmf-validate` checks twelve more error rules of the specification, on Cases,
-  Tasks, stages, Combinations, Structural States, Beams, tapers and Constraints
+- `osmf-validate` checks thirteen more error rules of the specification, on Cases,
+  Tasks, stages, Combinations, Envelopes, Structural States, Beams, tapers and Constraints
   (`INITIAL_CASE_CYCLE`, `COMBINATION_CYCLE`, `COMBINATION_RANGE`,
   `COMBINATION_SUB_RESULTS`, `CASE_LOADCASE_TWICE`, `CASE_IN_TWO_TASKS`,
-  `STAGE_CASE_TWICE`, `STAGE_STATE_ORDER`, `STATE_CYCLE`, `BEAM_NODES`,
+  `ENVELOPE_CYCLE`, `STAGE_CASE_TWICE`, `STAGE_STATE_ORDER`, `STATE_CYCLE`, `BEAM_NODES`,
   `TAPER_SECTIONS`, `CONSTRAINT_TARGET_TWICE`) (#65). Files that passed before can
   now give errors. The tapered Beam Property of `examples/beams.example.json` went
   from a library Section to a parametric one, against [B13]; both are parametric now.

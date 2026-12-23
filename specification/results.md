@@ -70,6 +70,13 @@ An attribute of the other analysis type, or a sub-result group in a Case without
 
 A Combination without ranges, `either`, Scaled Modes or a response spectrum Case is a plain sum. Its results MUST NOT be stored (`warning` if they are, and the stored values are ignored) [P15]. A reader computes them by superposition from the Case results: the sum of factor × Case value, per entity, position and component ([`calculations.md`](calculations.md) §4.2). The Cases may be in different `.smr` files.
 
+This holds for components that are linear in the loads. Derived stresses, the components `s1`, `s2`, `s3`, `von_mises` and `tmax` of `shell_stress` and `solid_stress`, are never added [P34]:
+
+- They are calculated from the summed `sx`, `sy`, … of one situation. *Example:* a bar with +P in one Case and −P in another has no stress in their sum, while adding the von Mises stresses would give twice the stress of one Case.
+- In a Combination with ranges or choices and in an Envelope (§6), their extremes are those over the situations: per situation the components are summed first, and the derived stress follows from them. `governing` refers to that situation. In a staged calculation they follow from the total components after the stage.
+- Where the components of a term do not occur at the same time, as the extremes of a `traffic` or `response_spectrum` Case, the derived stresses have no value (NaN) [P11].
+- A program that does not search all situations of a Combination, because there are too many, reports that the extremes of the derived stresses may be exceeded (`warning`).
+
 ## 3. Quantity group
 
 Each quantity group holds [G4, P2]:

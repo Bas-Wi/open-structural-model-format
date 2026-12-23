@@ -899,6 +899,10 @@ def rule_case(name):
     def other(terms):
         return [{"id": uid(13), "type": "Combination", "number": 13, "name": "C", "terms": terms}]
 
+    def envelopes(first, second):
+        return [{"id": uid(k), "type": "Envelope", "number": k, "name": f"E{k}", "members": members}
+                for k, members in ((18, first), (17, second))]
+
     def loadcase(d, lc):
         d[struct]["loadcases"].append({"id": uid(14), "type": "Loadcase", "number": 14, "name": "L", "category": "variable"})
         d[calc]["analysis_cases"][0]["loads"].append({"loadcase": lc, "factor": 1.0})
@@ -929,6 +933,10 @@ def rule_case(name):
             lambda d: d[calc]["analysis_tasks"][0].update(analysis_type={"kind": "modal", "modes": 3}),
             lambda d: None,
         ),
+        "ENVELOPE_CYCLE": (
+            lambda d: d[calc].update(envelopes=envelopes([{"envelope": uid(17)}], [{"case": mm.CASE}, {"envelope": uid(18)}])),
+            lambda d: d[calc].update(envelopes=envelopes([{"case": mm.CASE}], [{"case": mm.CASE}, {"envelope": uid(18)}])),
+        ),
         "CASE_LOADCASE_TWICE": (lambda d: loadcase(d, mm.LC), lambda d: loadcase(d, uid(14))),
         "CASE_IN_TWO_TASKS": (lambda d: second_task(d, mm.CASE), lambda d: second_task(d, uid(11))),
         "STAGE_CASE_TWICE": (lambda d: staged(d, tree, [mm.CASE, mm.CASE]), lambda d: staged(d, tree, [mm.CASE, uid(11)])),
@@ -953,7 +961,7 @@ def rule_case(name):
 
 
 @pytest.mark.parametrize("code", [
-    "INITIAL_CASE_CYCLE", "COMBINATION_CYCLE", "COMBINATION_RANGE", "COMBINATION_SUB_RESULTS", "CASE_LOADCASE_TWICE",
+    "INITIAL_CASE_CYCLE", "COMBINATION_CYCLE", "ENVELOPE_CYCLE", "COMBINATION_RANGE", "COMBINATION_SUB_RESULTS", "CASE_LOADCASE_TWICE",
     "CASE_IN_TWO_TASKS", "STAGE_CASE_TWICE", "STAGE_STATE_ORDER", "STATE_CYCLE", "BEAM_NODES", "TAPER_SECTIONS",
     "CONSTRAINT_TARGET_TWICE",
 ])

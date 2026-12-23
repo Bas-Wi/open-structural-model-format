@@ -224,6 +224,7 @@ an earlier one, the entry states what it replaces.
 | L24 | A Beam Thermal Load may carry a non-linear temperature profile `profile_z` and/or `profile_y`: points (coordinate in m from the Section origin, ΔT in K), linear between points, 0 outside, added to `dt`, `dt_y`, `dt_z` (for example EN 1991-1-5 Fig. 6.2). The solver splits it into the E-weighted plane fit `ex`, `ky`, `kz`, acting as a Beam Strain Load, and the self-equilibrating stress σE = E·(e − α·T), which is added to the `beam_section` stresses. Requires a Section with a known shape; E and α per active part. A program without profile input uses the equivalent linear part and warns that σE is lost. | Agreed |
 | L25 | A Shell Thermal Load may carry a `profile` through the thickness, with z from the middle surface of the plate; points outside the thickness are ignored. It splits into an equivalent `dt` and `dt_z` and a self-equilibrating in-plane stress, which is added to the `shell_stress` layers, as L24. | Agreed |
 | L26 | Loadcase `category` may be `unknown`, for imports from programs without categories (such as GSA `UNDEF`). *Refines L13.* | Agreed |
+| L27 | `dt` of a Solid Thermal Load is the temperature change at the centroid of the whole Solid, and the field is linear over the Solid. An analysis Load on one element has the value at the centroid of that element. *Refines L15.* (Issue #50.) | Agreed |
 
 ## 12. Free Loads and Load Plane
 
@@ -335,6 +336,7 @@ an earlier one, the entry states what it replaces.
 | P27 | Optional Case attribute `springs_nonlinear` (0 or 1): 1 when a nonlinear spring DOF does not act with its k in the result, so superposition does not hold. (Issue #46.) | Agreed |
 | P28 | The root attributes of a `.smr` are `format_version`, `project`, `file`, `generator` and `created`. An entity list is one dataset `entities/<UUID>` of fixed-length 36-byte NUL-padded text; its order is the writer's and is always read through `entity_index`. *Refines G4 and P2.* (Issue #41.) | Agreed |
 | P29 | Optional result quantity `cable_geometry` (`sag length`, location `element`) for cable elements: largest distance between the cable and its chord, and stretched length, in m. (Issue #37.) | Agreed |
+| P34 | Derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) of Combinations, Envelopes and stages follow from the summed components of one situation and are never added; their extremes are those over the situations; no value (NaN) where the components do not occur together. *Refines P15.* (Issue #68.) | Agreed |
 
 ## 16. Files, serialization and versioning
 
@@ -498,7 +500,6 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 | AC4 | `leading`: whether a variable Action may lead a combination. | Proposed |
 | AC5 | The core holds no factors: γ, ψ, action types and combination rules are in the code extension (`eurocode`); generated Combinations are ordinary Combinations [R15]. | Proposed |
 | P33 | A Case group in a `.smr` may have the attribute `notes`: what the calculation reported, one note per line, for people. Text in [`proposals/2026-12-notes-derived-stresses.md`](proposals/2026-12-notes-derived-stresses.md). | Proposed |
-| P34 | Derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) of Combinations, Envelopes and stages follow from the summed components of one situation and are never added; no value (NaN) where the components do not occur together. *Refines P15.* Text in the same file. | Proposed |
 | GM4 | The Geometry Model may hold `alignments`: an Alignment is an axis with stations, as a reference for other objects. *Refines GM1 and GM2.* Text in [`proposals/2026-12-alignment.md`](proposals/2026-12-alignment.md). | Proposed |
 | GM5 | An Alignment has a start, a bearing, a start station, plan segments (`line`, `arc`, `clothoid`) and a height profile with parabolic roundings; stations are measured in plan, offsets are positive to the left. | Proposed |
 | TR11 | A Carriageway has either an `axis` or an `alignment` with a station range and an offset. *Refines TR4.* | Proposed |
