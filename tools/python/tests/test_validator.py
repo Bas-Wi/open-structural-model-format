@@ -165,6 +165,19 @@ def test_analysis_load_refers_to_analysis_node(validator, tmp_path):
     assert "REF_WRONG_TYPE" in errors(run(validator, tmp_path, data))
 
 
+def test_analysis_table_reference_unresolved(validator, tmp_path):
+    """Rows of an Analysis Model table are checked too: node, Property and source are unknown UUIDs."""
+    unknown = "10000000-0000-4000-8000-0000000000ff"
+
+    def edit(d):
+        el = d[f"analysis/{mm.AM}.json"]["analysis_elements"]
+        el["nodes"][0][0] = unknown
+        el["property"][0] = unknown
+        el["source"][0] = unknown
+
+    assert "REF_UNRESOLVED" in errors(run(validator, tmp_path, edited(edit)))
+
+
 def test_duplicate_number_in_element_sequence(validator, tmp_path):
     def edit(d):
         d["structural/model.json"]["shells"] = []
