@@ -14,7 +14,6 @@ import numpy as np
 from .findings import ERROR, WARNING, Report
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-GROUP_RE = re.compile(r"^G[1-9][0-9]*(_[1-9][0-9]*){0,2}$")
 
 ELEMENT_TYPES = {"Beam", "Shell", "Solid", "Spring", "GroundSpring", "Constraint", "Tendon", "Contact"}
 PER_TYPE_NUMBERED = {
@@ -166,12 +165,22 @@ class Model:
     objects: dict[str, Obj] = field(default_factory=dict)
     files: list[tuple[str, str, object]] = field(default_factory=list)  # (file, domain, data)
     fragments: bool = False
+    invalid: set[str] = field(default_factory=set)  # objects with a wrong JSON type or a missing key
+
+    _derived: dict[str, object] = field(default_factory=dict, repr=False)
+
+    def derived(self, build):
+        """The table build(self) makes from the objects, made once. collect() drops it when it adds objects."""
+        if build.__name__ not in self._derived:
+            self._derived[build.__name__] = build(self)
+        return self._derived[build.__name__]
 
     def add_file(self, file: str, domain: str, data) -> None:
         self.files.append((file, domain, data))
 
     def of_type(self, *types: str) -> list[Obj]:
-        return [o for o in self.objects.values() if o.type in types]
+        """Objects of these types, without those in `invalid`: the rules cannot read them."""
+        return [o for o in self.objects.values() if o.type in types and o.id not in self.invalid]
 
 
 # ---------------------------------------------------------------------------
@@ -193,8 +202,14 @@ def table_rows(table: dict) -> list[dict]:
     return rows
 
 
-def _iter_objects(data, file, domain, analysis_model=None):
+def _iter_objects(data, file, domain):
     """Yield (path, dict, implied_type) for every object with an id."""
+    for path, obj, implied in _walk_objects(data, domain):
+        if isinstance(obj.get("id"), str):
+            yield path, obj, implied
+
+
+def _walk_objects(data, domain):
     if domain == "analysis" and isinstance(data, dict):
         am = data.get("analysis_model")
         if isinstance(am, dict):
@@ -205,7 +220,8 @@ def _iter_objects(data, file, domain, analysis_model=None):
                 for k, row in enumerate(table_rows(table)):
                     yield f"/{key}[{k}]", row, implied
         for key in ("analysis_couplings", "analysis_masses", "analysis_contacts", "loads"):
-            for k, item in enumerate(data.get(key) or []):
+            items = data.get(key)
+            for k, item in enumerate(items if isinstance(items, list) else []):
                 if isinstance(item, dict):
                     yield f"/{key}/{k}", item, None
         return
@@ -224,11 +240,27 @@ def _iter_objects(data, file, domain, analysis_model=None):
     yield from walk(data, "")
 
 
+def analysis_model_id(data) -> str | None:
+    """The UUID of the Analysis Model of an analysis file, or None when the file does not hold one."""
+    am = data.get("analysis_model") if isinstance(data, dict) else None
+    am_id = am.get("id") if isinstance(am, dict) else None
+    return am_id if isinstance(am_id, str) else None
+
+
+def _mark_invalid(model: Model, report: Report) -> None:
+    """Mark the objects that hold a value of a wrong type or miss a key, at any depth."""
+    at = {(o.file, o.path): o.id for o in model.objects.values()}
+    for file, path in report.schema_errors:
+        while path:
+            if (file, path) in at:
+                model.invalid.add(at[file, path])
+            path = path.rpartition("/")[0]
+
+
 def collect(model: Model, report: Report) -> None:
+    model._derived.clear()
     for file, domain, data in model.files:
-        am_id = None
-        if domain == "analysis" and isinstance(data, dict):
-            am_id = (data.get("analysis_model") or {}).get("id")
+        am_id = analysis_model_id(data) if domain == "analysis" else None
         for path, obj, implied in _iter_objects(data, file, domain):
             oid = obj.get("id")
             otype = implied or obj.get("type")
@@ -247,6 +279,7 @@ def collect(model: Model, report: Report) -> None:
                 )
                 continue
             model.objects[oid] = rec
+    _mark_invalid(model, report)
 
 
 # ---------------------------------------------------------------------------
@@ -293,7 +326,10 @@ def check_references(model: Model, report: Report, strict: bool) -> None:
             for key, value in obj.items():
                 if key in ("id", "extensions", "source_id"):
                     continue  # source_id is an identifier of the source (a Tekla GUID has the form of a UUID) [GM2]
-                _check_value(model, report, strict, key, value, obj, owner, domain, f"{path}/{key}")
+                report.guard(
+                    _check_value, model, report, strict, key, value, obj, owner, domain, f"{path}/{key}",
+                    file=file, path=f"{path}/{key}", uuids=[owner.id],
+                )
 
 
 def _check_value(model, report, strict, key, value, parent, owner, domain, path):
@@ -356,6 +392,8 @@ def check_numbers(model: Model, report: Report) -> None:
                 "NUMBER_MISSING", f"{o.type} {o.id} has no number [O14]", file=o.file, path=o.path, uuids=[o.id]
             )
             continue
+        if not isinstance(number, int):
+            continue  # reported by the schema
         if o.analysis_model:
             sequence = o.type
             key = (o.analysis_model, sequence, number)
@@ -442,8 +480,11 @@ def check_contacts(model: Model, report: Report) -> None:
 
 
 def check_lists(model: Model, report: Report) -> None:
-    used_labels = {o.data.get("group") for o in model.objects.values() if o.type in ELEMENT_TYPES}
-    used_labels.discard(None)
+    used_labels = {
+        o.data["group"]
+        for o in model.objects.values()
+        if o.type in ELEMENT_TYPES and isinstance(o.data.get("group"), str)
+    }
     prefixes = set()
     for label in used_labels:
         parts = label.split("_")
@@ -541,9 +582,9 @@ def check_analysis_model(model: Model, report: Report) -> None:
 
     elements = model.of_type("AnalysisElement")
     per_source: dict[tuple, int] = {}
-    for e in elements:
+    for e in model.objects.values():  # also the elements in model.invalid, so that the count is right
         src = e.data.get("source")
-        if src:
+        if e.type == "AnalysisElement" and isinstance(src, str):
             per_source[(e.analysis_model, src)] = per_source.get((e.analysis_model, src), 0) + 1
 
     for e in elements:

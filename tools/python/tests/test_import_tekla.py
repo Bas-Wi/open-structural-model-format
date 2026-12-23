@@ -54,7 +54,7 @@ def test_real_model(tmp_path):
     src = os.environ["OSMF_TEKLA_FILE"]
     project, geometry, model, log = T.read_tekla(src)
     smf = tmp_path / "model.smf"
-    T.write_package(smf, project, geometry, model, src)
+    T.write_package(smf, project, geometry, model)
     report = Validator().validate_paths([smf])
     assert not [f for f in report.findings if f.severity == "error"]
     ids = [o["source_id"] for o in geometry["geometry_objects"]]

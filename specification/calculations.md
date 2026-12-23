@@ -297,6 +297,7 @@ Common forms: "A2 or A3" is `either` with fixed factors. "A2 or A3 or neither" i
 - A Combination with a range or an `either` has, per quantity and location, a maximum and a minimum. With each extreme, the governing choice is stored: the factor of each range and the chosen term of each `either`, and the mode and sign of each Scaled Modes term [R5, R15, R18].
 - Terms MAY be calculated on different Analysis Models. This is reported with a `warning` [R17]. Results are combined per Analysis Model entity by UUID. An entity that has no result in every term is reported with a `warning` and gets no combined result; it is never skipped silently [R5, R17].
 - A Combination is evaluated by superposition. A Case that was calculated nonlinearly MAY be a term; the result is then the sum, and it is the user's responsibility that this is valid.
+- Principal stresses, `von_mises` and `tmax` are not superposed. They are calculated from the summed stress components of one situation ([`results.md`](results.md) §2.1) [P34].
 - A term whose Case has `springs_nonlinear` = 1 in its result file ([`results.md`](results.md) §2) is reported with a `warning`: superposition does not hold for it (§3.1) [R32, P27].
 - A term or an Envelope member whose Case has a `completion` other than `complete` is reported with a `warning`: its results are not those of the full loads [P26].
 

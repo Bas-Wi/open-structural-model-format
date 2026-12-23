@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from osmf_generate.beams import Arc, generate_package  # noqa: E402
+from osmf_generate.tendons import tendon_force
 from osmf_import.ifc import write_package  # noqa: E402
 from osmf_validator.validate import Validator  # noqa: E402
 
@@ -95,3 +96,10 @@ def test_arc_beam_is_segmented_and_valid(tmp_path):
     log = generate_package(src, dst, add_cases=True, plane="xz")
     assert log["counts"]["analysis_elements"] == 60
     assert not [x for x in Validator().validate_paths([dst]).findings if x.severity == "error"]
+
+
+@pytest.mark.parametrize("friction", [0.0, 1e-9])
+def test_anchor_slip_without_friction(friction):
+    """Without friction the slip lowers the force by E A slip / L over the whole length."""
+    _, P = tendon_force([[0, 0, 0], [8, 0, 0], [20, 0, 0]], 1e6, friction=friction, wobble=0.01, anchor_slip=0.006, ea=1.95e8)
+    assert P == pytest.approx([941500.0] * 3, rel=1e-6)

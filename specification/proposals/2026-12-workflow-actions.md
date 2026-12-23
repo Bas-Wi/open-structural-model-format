@@ -8,7 +8,7 @@ generate the Analysis Model, calculate, combine, report) that sets what is done 
 project trees of SOFiSTiK (SSD) and RFEM. Two things are missing in the format for it: a place for that tree, and
 Actions above the Loadcases, which the owner asked to have in the core with the Eurocode content in its extension.
 
-## 1. The Workflow domain [W1–W7]
+## 1. The Workflow domain [W1–W10]
 
 A package holds the model and its calculations, but not how they were made: which text built the model, which
 generation settings were used, in which order the calculations run, which tasks were switched off. A second program
@@ -31,6 +31,7 @@ that opens the package cannot repeat the work, and the work is lost when the pac
 | `target` | UUID | no | The object the Task works on: an Analysis Task for a calculation kind, otherwise optional |
 | `settings` | object | no | Settings of the kind, §1.1 |
 | `text` | string | no | The text of a `text` Task (commands) or a `note` |
+| `input` | array of string | no | Paths of the files the Task reads, §1.4 [W8] |
 | `last_run` | Last Run | no | Written by the program that ran the Task [W6] |
 
 ### 1.1 Kinds [W5]
@@ -40,6 +41,7 @@ that opens the package cannot repeat the work, and the work is lost when the pac
 | `note` | Nothing: a remark in the tree | — |
 | `text` | Commands as text that build or change the model; the language is that of the program (§1.3) | `language` (default `osmf-cad`), `variables` |
 | `modelling` | An interactive modelling program works on the package | `program` |
+| `import` | Makes or updates the Structural Model from a file of another program | `program`, `arguments` |
 | `generate` | Generates the Analysis Model | `settings` (text, program-specific) |
 | `model_check` | Checks the package (schemas, validator) | — |
 | an Analysis Type `kind` (`linear_static`, `modal`, …) | Runs the Analysis Task `target` | — (the Analysis Task holds them) |
@@ -60,6 +62,8 @@ list starts with an extension namespace, for example `sofistik.aqua` [G7].
 | `duration_s` | number | Seconds |
 | `messages` | array of string | The last lines of the run, for the report |
 | `application`, `application_version` | string | The program that ran it |
+| `input` | array of `{ "path", "sha256" }` | The files the run read, with their checksum at that time, §1.4 [W9] |
+| `structural_model` | string | SHA-256 of `structural/model.json` as the run left it, §1.4 [W9] |
 | `created` | object | `text` Tasks: `"collection:number"` → UUID of the objects the run made, so that the next run replaces them and gives the new objects the same UUIDs (§1.3) |
 
 Whether a calculation is current is not stored in the Workflow: it follows from the `status` and the
@@ -72,6 +76,30 @@ conditions in the manner of CADINP (`let L = 30`, `{L/2}`, `loop i 0 n … endlo
 fixes neither the commands nor the language: `settings.language` names it. A run replaces what the previous run of
 the same Task made (`last_run.created`), so that a text Task can be run again without doubling the model, and the
 objects keep their UUIDs, so that Cases and Lists that refer to them stay valid.
+
+### 1.4 Tasks that make the model [W8–W10]
+
+Issue #51 asks how the format records how a Structural Model was made: drawn in an editor, imported or built by a
+script. Such a *model task* is a Task of kind `modelling`, `import` or `text`, not a separate object, so that a project
+has one list of tasks. It comes before the `generate` and calculation Tasks in the tree.
+
+- `input` names the files a Task reads [W8]: a file in the package, for example
+  `extensions/bridgefem/modelcreator/<UUID>.json`, or an external file listed in the manifest [G12]. The content of an
+  input file belongs to the program that wrote it. A `text` Task has its input in `text`, and needs no file.
+- After a run that wrote the Structural Model, `last_run` holds the checksums of the input and of the Structural Model
+  [W9]. For a `text` Task, `last_run.input` has one item without `path`, with the SHA-256 of `text` in UTF-8.
+- Whether the Structural Model is current is derived and not stored [W10], as for calculations:
+
+| Compared | Meaning |
+|---|---|
+| An input file has another checksum than in `last_run.input` | The Task is out of date: the Structural Model does not follow the input. A program reports it with a `warning`. |
+| `structural/model.json` has another checksum than in the last run of the last model task | The Structural Model was changed after the run. A new run may overwrite that change, so the program asks first (`info`). |
+
+- An object of the Structural Model that a Task made keeps the same UUID in a next run, so that Cases, Lists and
+  results that refer to it stay valid (§1.3). Mesh settings belong to the `generate` Task, not to the model task.
+
+*From BridgeFEM.* `model_tasks` of its extension maps to this: `kind` `modelcreator` becomes `modelling` with
+`settings.program`, `source` becomes `input`, `enabled` becomes `active`, and `mesh` moves to a `generate` Task.
 
 **Why a domain and not an extension.** The tree is the part of a project that every program of a suite needs to read
 (the modeller shows which text made an object, the viewer which Task made a result, a second project environment

@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from urllib.parse import urljoin
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
-from referencing import Registry, Resource
 
 from .findings import Report
 
@@ -55,28 +55,45 @@ class Schemas:
     def __init__(self, directory: Path) -> None:
         self.directory = Path(directory)
         self.docs: dict[str, dict] = {}
-        resources = []
         for f in sorted(self.directory.glob("*.schema.json")):
             doc = json.loads(f.read_text(encoding="utf-8"))
             name = f.name[: -len(".schema.json")]
             self.docs[name] = doc
-            resources.append((doc["$id"], Resource.from_contents(doc)))
         if not self.docs:
             raise FileNotFoundError(f"no *.schema.json files in {self.directory}")
-        self.registry = Registry().with_resources(resources)
+        self._by_uri = {doc["$id"]: doc for doc in self.docs.values()}
+        self._inlined: dict[int, dict] = {}
         self._validators: dict[str, Draft202012Validator] = {}
 
-    def uri(self, name: str) -> str:
-        return self.docs[name]["$id"]
+    def _inline(self, schema, doc: dict):
+        """The schema with every "$ref" replaced by the schema it points to. jsonschema looks a "$ref" up again for every
+        value it checks, which takes about half of the time on a large model. A schema that refers to itself becomes a
+        dictionary that holds itself."""
+        if isinstance(schema, list):
+            return [self._inline(s, doc) for s in schema]
+        if not isinstance(schema, dict):
+            return schema
+        if id(schema) not in self._inlined:
+            out = self._inlined[id(schema)] = {}
+            for key, value in schema.items():
+                if key not in ("$ref", "$defs", "$id"):
+                    out[key] = self._inline(value, doc)
+            if isinstance(schema.get("$ref"), str):
+                out["allOf"] = [self._target(schema["$ref"], doc), *out.get("allOf", [])]
+        return self._inlined[id(schema)]
+
+    def _target(self, ref: str, doc: dict) -> dict:
+        uri, _, pointer = ref.partition("#")
+        target = doc = self._by_uri[urljoin(doc["$id"], uri)] if uri else doc
+        for part in pointer.split("/")[1:]:
+            target = target[part]
+        return self._inline(target, doc)
 
     def validator(self, name: str, definition: str | None = None) -> Draft202012Validator:
         key = f"{name}#{definition or ''}"
         if key not in self._validators:
-            if definition:
-                schema = {"$ref": f"{self.uri(name)}#/$defs/{definition}"}
-            else:
-                schema = self.docs[name]
-            self._validators[key] = Draft202012Validator(schema, registry=self.registry)
+            doc = self.docs[name]
+            self._validators[key] = Draft202012Validator(self._inline(doc["$defs"][definition] if definition else doc, doc))
         return self._validators[key]
 
     def top_level_keys(self, domain: str) -> set[str]:
@@ -99,6 +116,9 @@ class Schemas:
         errors = sorted(
             self.validator(name, definition).iter_errors(instance), key=lambda e: list(e.absolute_path)
         )
+        for err in errors:
+            if _wrong_form(err):
+                report.schema_errors.add((file, path_prefix + "".join(f"/{p}" for p in err.absolute_path) or "/"))
         for n, err in enumerate(errors):
             if n == limit:
                 report.error(
@@ -116,6 +136,16 @@ class Schemas:
                 msg = f"{_short(err.message, 80)}; closest match: {msg}"
             report.error("SCHEMA", f"{name}.schema.json: {msg}", file=file, path=path or "/")
         return len(errors)
+
+
+def _wrong_form(err) -> bool:
+    """Whether a value has another JSON type than the schema asks, or a required key is missing. The rules cannot read
+    such an object; a value that is only out of range does not stop them."""
+    if err.context:
+        return any(_wrong_form(e) for e in err.context)
+    if err.validator in ("enum", "const"):
+        return not isinstance(err.instance, (str, bool))
+    return err.validator in ("type", "required")
 
 
 def _short(text: str, n: int = 240) -> str:

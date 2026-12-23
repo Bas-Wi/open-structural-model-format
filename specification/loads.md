@@ -60,6 +60,8 @@ The Beam components use the names of the Beam results [P9]. `ky` and `kz` are cu
 
 `dt` is a uniform temperature change. `dt_x`, `dt_y` and `dt_z` are temperature gradients along the local x, y and z axes, in K/m. A code value given as a difference between two faces is converted by dividing it by the distance between those faces [L15].
 
+On a Solid, `dt` is the temperature change at the centroid of the volume of the whole Solid, and the gradients act along the global axes from there: at a point p, ΔT = `dt` + `dt_x`·(x − x_c) + `dt_y`·(y − y_c) + `dt_z`·(z − z_c). The field is linear over the whole Solid and continuous between its analysis elements [L27].
+
 ### 2.2 Coordinate system
 
 `coordinate_system` is `global` or `local` where the table in §3 allows it. Local means the local axes of the loaded element [L2, L3, L4]. Solids have no local axes, so Solid Loads are always global [V4].

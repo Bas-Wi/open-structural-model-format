@@ -1,7 +1,7 @@
 # Notes of a calculation and derived stresses, December 2026
 
-**Status:** Proposed. Nothing in this file is part of OSMF until it is agreed. The decision IDs below are in
-[`../decisions.md`](../decisions.md) with status Proposed. The solver `osmf-solve` already works this way.
+**Status:** §1 [P33] is Proposed and not part of OSMF until it is agreed. §2 [P34] is Agreed; the text that holds is in
+[`../results.md`](../results.md) §2.1. The decision IDs below are in [`../decisions.md`](../decisions.md). The solver `osmf-solve` already works this way.
 
 ## 1. The notes of a calculation in the results file [P33]
 
