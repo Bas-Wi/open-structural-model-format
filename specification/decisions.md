@@ -454,6 +454,23 @@ an earlier one, the entry states what it replaces.
 | K17 | The Structural Model has `contacts`. A Contact is an element (number in the element sequence, `group`, `inactive`) with two Contact Surfaces, `slave` and `master`, `friction` (Coulomb, default 0), optional `stiffness` (N/m³) and `tolerance` (m), and `sliding` (`small`; `finite` reserved). A Contact Surface has `members` (Shells and Solids), for Shells an optional `side` (`top`, `bottom`), for one Solid optional `faces` (Face numbers) and an optional `region`: a Loop of Nodes that bounds the part that takes part, which is how a face of the geometry is stored. The elements of the Analysis Model find a Contact through their `source`; the Analysis Model file may hold `analysis_contacts` (Analysis Contact with `elements` and `source`), also without Structural Model. Result quantity `contact_force` (`fn ft1 ft2 pressure opening`, location `node` on the slave surface). Self contact, contact of Beams and of edges are outside the format. *Extended by K18.* Decided by the owner, 17 December 2026. | Agreed |
 | K18 | Contact also covers lines, self contact and finite sliding. `members` of a Contact Surface may be Beams, and `edges` names Shell edges (`{shell, edge}`, as for a Constraint); a line has `offset` (distance from the axis or edge to the contact line) and `width` (width of the contact strip). A line can touch a surface or another line (crossing: one point; along each other: along the length). `slave` and `master` may be the same surface: self contact. `sliding` `finite` is defined: the pairing follows the deformation. An Analysis Contact Surface has `elements` (shell, solid and beam elements) and `nodes` (a line of analysis nodes), with `offset` and `width`. *Extends K17, which left these outside the format.* Decided by the owner, 17 December 2026. | Agreed |
 
+## 24. Workflow
+
+Issue #51. Specification: [`workflow.md`](workflow.md).
+
+| # | Decision | Status |
+|---|----------|--------|
+| W1 | A new optional domain `workflow` (`workflow/workflow.json`) holds the task tree of a project: order and intent only; the objects a task works on stay in their domains. A package without it is complete (A2). | Agreed |
+| W2 | The tree is an ordered array `items` of Workflow Items, each a Group (with `items`) or a Task. | Agreed |
+| W3 | Groups and Tasks share one number sequence (T3). | Agreed |
+| W4 | `active` per item, default `true`; a Task runs only when it and every Group above it are on. | Agreed |
+| W5 | A Task has a `kind` (note, text, modelling, generate, model_check, an Analysis Type kind with `target` → Analysis Task, combination, results_viewer, report, program), `settings` and `text`; an unknown kind is kept and not run. | Agreed |
+| W6 | `last_run` records status, time, duration, messages and application; whether a calculation is current follows from its Cases [R2, R19], not from the Workflow. | Agreed |
+| W7 | A `text` Task holds commands with variables, loops and conditions in the language named in `settings.language`; a run replaces what the previous run made, keeping UUIDs (`last_run.created`). | Agreed |
+| W8 | A Task may have `input`: the files it reads, in the package or external. A model task (issue #51) is a Task of kind `modelling`, `import` or `text`, not a separate object; `import` is a new kind. | Agreed |
+| W9 | `last_run` of a model task holds the checksums of its input and of the Structural Model it left. | Agreed |
+| W10 | Whether the Structural Model is current follows from these checksums and is not stored. | Agreed |
+
 ---
 
 ## Proposed, December 2026
@@ -487,16 +504,6 @@ Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](pr
 
 | # | Decision | Status |
 |---|---|---|
-| W1 | A new optional domain `workflow` (`workflow/workflow.json`) holds the task tree of a project: order and intent only; the objects a task works on stay in their domains. A package without it is complete (A2). | Proposed |
-| W2 | The tree is an ordered array `items` of Workflow Items, each a Group (with `items`) or a Task. | Proposed |
-| W3 | Groups and Tasks share one number sequence (T3). | Proposed |
-| W4 | `active` per item, default `true`; a Task runs only when it and every Group above it are on. | Proposed |
-| W5 | A Task has a `kind` (note, text, modelling, generate, model_check, an Analysis Type kind with `target` → Analysis Task, combination, results_viewer, report, program), `settings` and `text`; an unknown kind is kept and not run. | Proposed |
-| W6 | `last_run` records status, time, duration, messages and application; whether a calculation is current follows from its Cases [R2, R19], not from the Workflow. | Proposed |
-| W7 | A `text` Task holds commands with variables, loops and conditions in the language named in `settings.language`; a run replaces what the previous run made, keeping UUIDs (`last_run.created`). | Proposed |
-| W8 | A Task may have `input`: the files it reads, in the package or external. A model task (issue #51) is a Task of kind `modelling`, `import` or `text`, not a separate object; `import` is a new kind. | Proposed |
-| W9 | `last_run` of a model task holds the checksums of its input and of the Structural Model it left. | Proposed |
-| W10 | Whether the Structural Model is current follows from these checksums and is not stored. | Proposed |
 | AC1 | A new collection `actions` in the Structural Model: an Action groups Loadcases of one origin, with `category`. | Proposed |
 | AC2 | A Loadcase belongs to at most one Action; its `category` equals that of the Action. | Proposed |
 | AC3 | `relation` of an Action: `together`, `exclusive` or `any`. | Proposed |

@@ -48,6 +48,7 @@ Numbers MUST be unique within their **number sequence**:
 |---|---|
 | Element | Beam, Shell, Solid, Spring, Ground Spring, Constraint, Tendon [O3, PT1] |
 | Per type | Node, Material, Section, Beam Property, Shell Property, Solid Property, Spring Property, Ground Spring Property, Spring Curve, Mass, Loadcase, Analysis Model, Load Plane, Structural State, Analysis Task, Analysis Case, Combination, Envelope, Scaled Modes, Imperfection, Design Check, List |
+| Workflow | Workflow Groups and Tasks together [W3] |
 | Per Load type | Node Load, Beam Line Load and every other Load type, each with its own sequence [O15] |
 
 *Example:* Beam 3 and Shell 3 cannot both exist. Node 3 and Beam 3 can. Node Load 1 and Beam Line Load 1 can.

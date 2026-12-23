@@ -23,6 +23,17 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Workflow: new optional domain `workflow` with the task tree of a project in
+  `workflow/workflow.json`: Workflow Groups and Tasks in order, their last run,
+  and the input a model was made from [W1–W10] (#51). New document
+  `specification/workflow.md` and schema `workflow.schema.json`. The manifest has
+  the domain `workflow` and the external file kind `input`; a validator of
+  before this change reports both as an error. The validator checks targets,
+  kinds and input files, and reports when the Structural Model does not follow
+  its input or was changed after the last run (`WORKFLOW_TARGET`,
+  `WORKFLOW_KIND`, `WORKFLOW_INPUT`, `WORKFLOW_RUN_AT`, `WORKFLOW_OUTDATED`,
+  `WORKFLOW_MODEL_CHANGED`).
+
 - Geometry Model: new object Alignment, an axis with stations: lines, arcs and
   clothoids in plan and a height profile with parabolic roundings [GM4, GM5]. A
   Carriageway may take its `axis` from a range of an Alignment, with `alignment`

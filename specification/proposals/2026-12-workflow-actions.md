@@ -1,7 +1,7 @@
 # Proposals for the project environment: the Workflow domain and Actions, December 2026
 
-**Status:** Proposed. Nothing in this file is part of OSMF until it is agreed. The specification files and the
-schemas are unchanged. The decision IDs below are in [`../decisions.md`](../decisions.md) with status Proposed.
+**Status:** §1 [W1–W10] is Agreed; the text that holds is in [`../workflow.md`](../workflow.md). §2 [AC1–AC5] is
+Proposed and not part of OSMF until it is agreed. The decision IDs below are in [`../decisions.md`](../decisions.md).
 
 These proposals come from OSMF-studio, the project environment of the OSMF suite: a tree of tasks (draw the model,
 generate the Analysis Model, calculate, combine, report) that sets what is done and in which order, as in the
@@ -142,8 +142,7 @@ them.
 
 ## 3. Questions for the owner
 
-1. Is `workflow/workflow.json` the right place (a domain next to `calculations`), or should the tree be a collection
-   in `calculations/calculations.json`?
-2. Should `last_run.created` be in the format, or is it the business of the program that runs the text?
-3. Actions in the Structural Model (with the Loadcases) or in Calculations (with the Combinations)? The proposal
+Answered with the agreement on W1–W10: the tree is a domain of its own, and `last_run.created` is in the format.
+
+1. Actions in the Structural Model (with the Loadcases) or in Calculations (with the Combinations)? The proposal
    puts them with the Loadcases, since a modeller sets them up together.

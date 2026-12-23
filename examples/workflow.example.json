@@ -1,0 +1,114 @@
+{
+  "items": [
+    {
+      "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e01",
+      "type": "Group",
+      "number": 1,
+      "name": "Model",
+      "items": [
+        {
+          "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e02",
+          "type": "Task",
+          "number": 2,
+          "name": "Deck and piers",
+          "kind": "modelling",
+          "settings": {
+            "program": "Example Modeller"
+          },
+          "input": [
+            "extensions/example_modeller/deck.json"
+          ],
+          "last_run": {
+            "status": "done",
+            "run_at": "2026-12-01T09:30:00+01:00",
+            "duration_s": 2.4,
+            "application": "Example Modeller",
+            "application_version": "1.0",
+            "input": [
+              {
+                "path": "extensions/example_modeller/deck.json",
+                "sha256": "d830325906c3d540ae219e6aba0f243d52cd708feea68355a3f63f76aff8da33"
+              }
+            ],
+            "structural_model": "cd36b49d7b2a8b5e4e13663cb54c5e1338c17b7d3af1c506fb3842bd08291822"
+          }
+        },
+        {
+          "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e03",
+          "type": "Task",
+          "number": 3,
+          "name": "Main girder",
+          "kind": "text",
+          "settings": {
+            "language": "osmf-cad"
+          },
+          "text": "let L = 24\nnode 1 0 0 0\nnode 2 {L} 0 0\nbeam 1 1 2\n",
+          "last_run": {
+            "status": "done",
+            "run_at": "2026-12-01T09:31:00+01:00",
+            "messages": [
+              "2 Nodes, 1 Beam"
+            ],
+            "application": "Example Modeller",
+            "application_version": "1.0",
+            "input": [
+              {
+                "sha256": "a9212f9f455b60dba6b30ec28feaf588faf80e785fc33fc5a82337f106edb229"
+              }
+            ],
+            "structural_model": "97e2521720cb4b3821c7ed9df7dbca7a63e04b42ba05ffe3e15dc992f227ae36",
+            "created": {
+              "beams:1": "3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b01"
+            }
+          }
+        },
+        {
+          "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e04",
+          "type": "Task",
+          "number": 4,
+          "name": "Mesh",
+          "kind": "generate"
+        }
+      ]
+    },
+    {
+      "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e05",
+      "type": "Group",
+      "number": 5,
+      "name": "Calculation",
+      "items": [
+        {
+          "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e06",
+          "type": "Task",
+          "number": 6,
+          "name": "Traffic and temperature",
+          "kind": "linear_static",
+          "target": "3b4c5d6e-7f8a-4b9c-8d0e-2f3a4b5c6d02"
+        },
+        {
+          "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e07",
+          "type": "Task",
+          "number": 7,
+          "name": "Natural frequencies",
+          "kind": "modal",
+          "active": false,
+          "target": "3b4c5d6e-7f8a-4b9c-8d0e-2f3a4b5c6d04"
+        }
+      ]
+    },
+    {
+      "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e08",
+      "type": "Task",
+      "number": 8,
+      "name": "Combinations",
+      "kind": "combination"
+    },
+    {
+      "id": "9c8d7e6f-5a4b-4c3d-8e2f-1a0b9c8d7e09",
+      "type": "Task",
+      "number": 9,
+      "name": "Report",
+      "kind": "report"
+    }
+  ]
+}

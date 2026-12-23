@@ -34,6 +34,7 @@ DOMAIN_SCHEMAS = {
     "geometry": ["geometry"],
     "calculations": ["calculations"],
     "analysis": ["analysis-model"],
+    "workflow": ["workflow"],
     "manifest": ["manifest"],
 }
 

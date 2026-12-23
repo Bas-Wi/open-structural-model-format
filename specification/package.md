@@ -16,6 +16,7 @@ project.smf
 ├─ structural/model.json             Structural Model
 ├─ analysis/<analysis-model-UUID>.json   one file per Analysis Model
 ├─ calculations/calculations.json    Calculations
+├─ workflow/workflow.json            task tree of the project (optional)
 ├─ relationships/relationships.json  relationship layer (optional)
 └─ extensions/<namespace>/           extension files (optional)
 ```
@@ -54,7 +55,7 @@ A File is:
 | Key | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path inside the package, with `/` |
-| `domain` | enum | yes | `project`, `geometry`, `structural`, `analysis`, `calculations`, `relationships` or `extension` |
+| `domain` | enum | yes | `project`, `geometry`, `structural`, `analysis`, `calculations`, `workflow`, `relationships` or `extension` |
 | `sha256` | string | yes | SHA-256 checksum of the file, 64 lowercase hexadecimal characters [G12] |
 
 An External File is:
@@ -62,7 +63,7 @@ An External File is:
 | Key | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path relative to the folder that holds the package, with `/`; see the rules [G17] |
-| `kind` | enum | yes | `results` for an `.smr` file, `geometry_source` for an imported source file such as an IFC file [GM2]; other kinds may be added in a minor version |
+| `kind` | enum | yes | `results` for an `.smr` file, `geometry_source` for an imported source file such as an IFC file [GM2], `input` for another file that a Task of the Workflow reads [W8]; other kinds may be added in a minor version |
 | `sha256` | string | yes | SHA-256 checksum of the file [G12] |
 | `cases` | array of UUID | for `results` | The Cases, Combinations with choices, Envelopes and Scaled Modes in the file [G4a]. A plain Combination is never in a file [P15]. |
 
