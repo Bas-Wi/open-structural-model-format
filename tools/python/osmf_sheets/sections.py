@@ -89,9 +89,10 @@ def parametric(shape: dict) -> dict:
         p = _rounded(b, h, 0)
     elif k == "rectangular_hollow":
         h, b, tw, tf, r = dim("h"), dim("b"), dim("t_w"), dim("t_f"), dim("r", False)
+        ri = dim("r_i", False) if shape.get("r_i") is not None else max(0.0, r - (tw + tf) / 2)
         need(2 * tw < b and 2 * tf < h, "the walls must leave an opening (2 t_w < b, 2 t_f < h)")
         p = _rounded(b, h, r)
-        hole = _rounded(b - 2 * tw, h - 2 * tf, max(0.0, r - (tw + tf) / 2))
+        hole = _rounded(b - 2 * tw, h - 2 * tf, ri)
     elif k == "i_section":
         h, b, tw, tf, r = dim("h"), dim("b"), dim("t_w"), dim("t_f"), dim("r", False)
         need(2 * tf < h and tw < b, "the flanges must leave a web (2 t_f < h, t_w < b)")
@@ -148,7 +149,7 @@ def parametric(shape: dict) -> dict:
         asy = asz = 5.0 / 6 * a
     elif k == "rectangular_hollow":
         tm = (tw + tf) / 2
-        rm = max(0.0, r - tm / 2)
+        rm = (r + ri) / 2 if shape.get("r_i") is not None else max(0.0, r - tm / 2)
         bm, hm = b - tw, h - tf
         am = bm * hm - (4 - pi) * rm * rm
         sw, sf, arc = max(0.0, hm - 2 * rm), max(0.0, bm - 2 * rm), 2 * pi * rm

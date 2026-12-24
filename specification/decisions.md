@@ -145,6 +145,7 @@ an earlier one, the entry states what it replaces.
 | M20 | `t_section` has its flange at +z (top); the new kind `t_section_inverted` has it at −z, with the same dimensions. *Refines M13.* | Agreed |
 | M21 | A geometry Section may have `lines`: centre-line segments with a thickness, optional `material` and `active_from`. They are thin-walled: A, centroid and I are the sum over the segments (L·t), so overlaps at joints count twice; J follows from the open branches (Σ L·t³/3) and the closed cells (Bredt) of the line network. `lines` may be combined with `parts`. *Refines M14.* | Agreed |
 | M22 | Section `modifiers` change the stiffness only; self-weight and mass follow from the unmodified area. *Refines M18.* (Issue #39.) | Agreed |
+| M26 | `rectangular_hollow` may have `r_i`, the inner corner radius; without it the inner radius is `r` less the wall thickness (the mean of `t_w` and `t_f`), not less than 0. *Refines M13 and M19.* Text in [`proposals/2026-12-inner-corner-radius.md`](proposals/2026-12-inner-corner-radius.md). | Agreed |
 
 ## 8. Mass
 
@@ -497,7 +498,6 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
-| M26 | `rectangular_hollow` may have `r_i`, the inner corner radius; without it the inner radius is `r` less the wall thickness, as now. Text in [`proposals/2026-12-inner-corner-radius.md`](proposals/2026-12-inner-corner-radius.md). | Proposed |
 
 ### Project environment
 

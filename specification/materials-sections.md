@@ -156,7 +156,7 @@ Properties are given about axes through the centroid, parallel to the Section y 
 | `rectangle` | `h`, `b` |
 | `circle` | `d` |
 | `circular_hollow` | `d`, `t` |
-| `rectangular_hollow` | `h`, `b`, `t_w`, `t_f` (optional `r` outer corner radius) [M19] |
+| `rectangular_hollow` | `h`, `b`, `t_w`, `t_f` (optional `r` outer and `r_i` inner corner radius) [M19, M26] |
 | `i_section` | `h`, `b`, `t_w`, `t_f` (optional `r` root radius); doubly symmetric |
 | `i_section_asymmetric` | `h`, `t_w`, `b_top`, `t_f_top`, `b_bottom`, `t_f_bottom`; unequal flanges, for example plate girders |
 | `t_section` | `h`, `b`, `t_w`, `t_f`; flange at +z (top) [M20] |
@@ -167,6 +167,7 @@ Properties are given about axes through the centroid, parallel to the Section y 
 `h` is measured along local z and `b` along local y. Other shapes use `geometry`.
 
 - `t_w` is the thickness of the web or webs, the walls parallel to z. `t_f` is the thickness of the flange or flanges, the walls parallel to y. For `rectangular_hollow` both are required; a tube with one wall thickness has `t_w` = `t_f` [M19].
+- Without `r_i` a `rectangular_hollow` has a wall of constant thickness in its corners: the inner radius is `r` less the mean of `t_w` and `t_f`, not less than 0. That is right for cold-formed sections (EN 10219-2). A hot-finished section (EN 10210-2) has `r` = 1.5 t and `r_i` = 1.0 t [M26].
 - The flange of a `t_section` is at the +z side, and the web hangs below it. A `t_section_inverted` is the same shape mirrored in y: the flange at the −z side and the web standing on it [M20]. Both have the origin at the centroid, as every parametric shape (§3.1).
 
 ### 3.4 Library profile

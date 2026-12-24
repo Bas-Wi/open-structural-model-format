@@ -1,7 +1,7 @@
 # Proposal: the inner corner radius of a hollow section, December 2026
 
-**Status:** Proposed. Nothing in this file is part of OSMF until it is agreed. The specification files and the schemas are
-unchanged. The decision ID below is in [`../decisions.md`](../decisions.md) with status Proposed.
+**Status:** Agreed on 24-12-2026 as M26 in [`../decisions.md`](../decisions.md), and part of `materials-sections.md` §3.3 and the
+schema.
 
 `rectangular_hollow` has one radius, `r`, the outer one [M13, M19]. The programs take `r - t` for the inner radius: a wall of
 constant thickness, which is right for cold-formed sections (EN 10219-2). Hot-finished sections (EN 10210-2) have an outer
@@ -14,11 +14,11 @@ radius of 1.5 t and an inner one of 1.0 t for their properties, so their corners
 | RHS 200x100x10 | 54.27 cm², 2614 cm⁴ | 54.92 cm², 2664 cm⁴ | 1.2 %, 1.9 % |
 | SHS 250x250x12.5 | 116.1 cm², 10 793 cm⁴ | 117.1 cm², 10 914 cm⁴ | 0.9 %, 1.1 % |
 
-Today the calculation is on the safe side for such a section, and the exact values can be given as explicit `properties`.
+Without the inner radius the calculation is on the safe side for such a section.
 
 **Proposal** [M26].
 
-- `rectangular_hollow` gets an optional `r_i`: the inner corner radius, 0 ≤ r_i ≤ half of the smallest inner dimension.
+- `rectangular_hollow` gets an optional `r_i`: the inner corner radius, not more than half of the smallest inner dimension.
 - Without `r_i` the inner radius is `r` less the wall thickness, not less than 0, as the programs do now. Existing files keep
   their meaning.
 - With `t_w` ≠ `t_f` and no `r_i` the thickness is the mean of both.

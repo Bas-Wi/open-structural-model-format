@@ -291,7 +291,8 @@
             "b": true,
             "t_w": true,
             "t_f": true,
-            "r": true
+            "r": true,
+            "r_i": true
           },
           "required": [
             "h",
