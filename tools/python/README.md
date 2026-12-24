@@ -8,7 +8,7 @@ examples on every pull request.
 ## Install and run
 
 ```sh
-pip install -e tools/python          # from the root of the repository
+pip install -e "tools/python[fast]"  # from the root of the repository; without [fast] a large model takes minutes
 osmf-validate project.smf            # a package; its .smr files are found via the manifest
 osmf-validate project/               # an unpacked package (a folder with manifest.json)
 osmf-validate results.smr            # a result file on its own
@@ -19,6 +19,10 @@ osmf-validate project.smf --format json
 The schemas are read from `schemas/` in the repository. Pass `--schemas DIR`
 or set `OSMF_SCHEMAS` to use others. The exit code is 1 when there is at least
 one `error`, otherwise 0.
+
+With the package `jsonschema-rs` (the extra `fast`) the schema check is compiled: a model of 100 000 rows takes 4 s
+instead of 96 s. It only says which objects are valid; `jsonschema` looks at the others and writes the messages, so the
+findings are the same with and without it.
 
 Loose JSON files are treated as fragments of a model: a reference to an object
 that is in none of the given files is a `warning`, not an `error`, unless

@@ -139,6 +139,10 @@ Combinations and Envelopes).
 
 ### Tools
 
+- Validator: a fast schema check with the optional package `jsonschema-rs`
+  (`pip install -e "tools/python[fast]"`). A model of 100 000 rows takes 4 s
+  instead of 96 s. The findings are the same with and without the package.
+
 - `osmf-sheet`: verification sheets, calculations with units that print like a hand
   calculation, driven by a Design Check with the extension `osmf_sheets` and the
   results of a solved package. Two library sheets for steel beams and an example in
