@@ -2,8 +2,10 @@
 @code NEN-EN 1993-1-1 §5.5, §6.2.5, §6.2.6, §6.2.8
 -- Rekenblad voor osmf-sheet. De waarden met section(), material() en fem() komen uit het OSMF-model.
 -- Geldig voor gewalste dubbelsymmetrische I-profielen, buiging om de sterke as (y), zonder normaalkracht.
+-- Kip (6.3.2) is niet getoetst: het blad geldt voor een ligger waarvan de gedrukte flens zijdelings gesteund is.
 
 # Doorsnede en materiaal
+Kip (6.3.2) wordt in dit blad niet getoetst: de gedrukte flens moet zijdelings gesteund zijn.
 De afmetingen komen uit de parametrische doorsnede (i_section) van de staaf, de vloeigrens uit het materiaal.
 Hoogte: h := section("h")
 Flensbreedte: b := section("b")
@@ -40,5 +42,6 @@ Afschuifplooi niet maatgevend (6.2.6(6)): check h_w/t_w <= 72*epsilon/eta
 # Buiging met dwarskracht (6.2.8)
 Het grootste moment en de grootste dwarskracht worden samen genomen, ook als ze op verschillende plaatsen optreden. Dat is veilig.
 Reductiefactor: rho := if(V_Ed <= 0.5*V_pl_Rd, 0, (2*V_Ed/V_pl_Rd - 1)^2)
-Gereduceerde momentcapaciteit: M_V_Rd := (W_pl_y - rho*A_v^2/(4*t_w))*f_y/gamma_M0 in kNm
+Oppervlakte van het lijf: A_w := h_w*t_w in mm^2
+Gereduceerde momentcapaciteit (6.30): M_V_Rd := (W_pl_y - rho*A_w^2/(4*t_w))*f_y/gamma_M0 in kNm
 Buiging met dwarskracht: check M_Ed <= M_V_Rd

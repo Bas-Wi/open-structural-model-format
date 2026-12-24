@@ -147,6 +147,9 @@ Combinations and Envelopes).
   calculation, driven by a Design Check with the extension `osmf_sheets` and the
   results of a solved package. Two library sheets for steel beams and an example in
   `examples/sheets/`; described in `tools/python/SHEETS.md`. Proposal DC1–DC4.
+- `osmf-sheet`: `section()` gives the values that `osmf-solve` calculates with again, with
+  root and corner radii (#80). The sheet for steel beams takes the area of the web in
+  EN 1993-1-1 (6.30) and says that lateral torsional buckling is not checked.
 - `osmf-validate`: a wrong JSON type in a file gives findings and no longer stops
   the validator with a traceback. The rules leave out an object of which a value
   has a wrong type or a required key is missing; a rule that still fails gives the

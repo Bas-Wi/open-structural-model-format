@@ -122,3 +122,37 @@ def test_cli_writes_the_check_results(tmp_path):
     assert sorted(p.name for p in tmp_path.glob("*_check*")) == [
         "sheets-steel-beams_check1.json", "sheets-steel-beams_check1.pdf",
         "sheets-steel-beams_check2.json", "sheets-steel-beams_check2.pdf"]
+
+
+def test_section_properties_are_those_of_the_tables():
+    """Rolled sections with their root radius against the ArcelorMittal tables: A, I_y, I_z, I_t and A_vz."""
+    from osmf_sheets.sections import section_properties
+    for dims, area, iy, iz, it, avz in (((300, 150, 7.1, 10.7, 15), 53.81, 8356, 603.8, 20.12, 25.68),       # IPE 300
+                                        ((300, 300, 11, 19, 27), 149.1, 25170, 8563, 185.0, 47.43)):        # HEB 300
+        shape = dict(zip(("h", "b", "t_w", "t_f", "r"), (d / 1e3 for d in dims)), kind="i_section")
+        p = section_properties({"definition": "parametric", "shape": shape})
+        assert p["area"] * 1e4 == pytest.approx(area, rel=2e-3) and p["shear_area_z"] * 1e4 == pytest.approx(avz, rel=2e-3)
+        assert (p["i_y"] * 1e8, p["i_z"] * 1e8, p["i_t"] * 1e8) == pytest.approx((iy, iz, it), rel=5e-3)
+
+
+def test_section_properties_are_those_of_the_solver():
+    """The copy in osmf_sheets.sections has not fallen behind osmf-solve."""
+    solver = pytest.importorskip("osmf_solver.sections")
+    from osmf_sheets.sections import parametric
+    i = dict(h=0.3, b=0.15, t_w=0.0071, t_f=0.0107)
+    for shape in (dict(kind="rectangle", h=0.5, b=0.3), dict(kind="circle", d=0.1), dict(kind="circular_hollow", d=0.2, t=0.01),
+                  dict(kind="rectangular_hollow", h=0.2, b=0.1, t_w=0.008, t_f=0.008, r=0.012), dict(kind="i_section", r=0.015, **i),
+                  dict(kind="i_section_asymmetric", h=0.4, t_w=0.01, b_top=0.2, t_f_top=0.015, b_bottom=0.3, t_f_bottom=0.02),
+                  dict(kind="t_section", **i), dict(kind="t_section_inverted", **i), dict(kind="channel", **i), dict(kind="angle", h=0.15, b=0.1, t=0.012)):
+        assert parametric(shape) == pytest.approx(solver.parametric(shape), rel=1e-12), shape["kind"]
+
+
+def test_bending_with_shear_takes_the_web():
+    """EN 1993-1-1 (6.30) for an IPE 300 in S235 at 80 % of its shear resistance, by hand: A_w = 278.6 x 7.1 = 1978 mm2,
+    rho = 0.36, W_pl,y = 628.4 cm3: M = (628.4e3 - 0.36 x 1978^2 / 28.4) x 235 = 136.0 kNm."""
+    from osmf_sheets import sheet as module
+    text = (Path(module.__file__).parent / "library" / "staalligger-uls.osheet").read_text(encoding="utf-8")
+    given = dict(h=Quantity.of(300, "mm"), b=Quantity.of(150, "mm"), t_w=Quantity.of(7.1, "mm"), t_f=Quantity.of(10.7, "mm"), r=Quantity.of(15, "mm"),
+                 f_y=Quantity.of(235, "MPa"), M_Ed=Quantity.of(100, "kNm"), V_Ed=Quantity.of(0.8 * 2568 * 235 / math.sqrt(3) / 1e3, "kN"))
+    v = evaluate(Sheet.parse(text), given=given).values
+    assert v["M_V_Rd"].in_unit("kNm")[0] == pytest.approx(136.0, rel=2e-3)
