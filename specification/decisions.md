@@ -497,6 +497,7 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
+| M26 | `rectangular_hollow` has an optional `r_i`, the inner corner radius; without it the inner radius is max(0, `r` − (`t_w` + `t_f`) / 2). Text in [`proposals/2026-12-hollow-inner-radius.md`](proposals/2026-12-hollow-inner-radius.md). | Proposed |
 
 ### Project environment
 
