@@ -1,91 +1,179 @@
 """Section Properties for verification sheets: stored, or computed for a parametric Section.
 
-The formulas are those of the reference solver osmf-solve (Bas-Wi/osmf-solve, osmf_solver/sections.py), so that a
-sheet sees the same values as the analysis; geometry Sections are not integrated here and need stored properties."""
+`parametric` is a copy of the function of that name of the reference solver osmf-solve (Bas-Wi/osmf-solve,
+osmf_solver/sections.py), so that a sheet sees the same values as the analysis; a change there is made here as well
+(`tests/test_sheets.py` compares both when osmf-solve is installed, and the values of rolled sections with the tables).
+Geometry Sections are not integrated here and need stored properties."""
 from __future__ import annotations
 
 import math
 
-KEYS = ("area", "i_y", "i_z", "i_t", "shear_area_y", "shear_area_z")
+KEYS = ("area", "i_y", "i_z", "i_t", "shear_area_y", "shear_area_z", "i_yz")
 
 
-def _rect_torsion(a, b):
-    """Torsion constant of a solid rectangle with sides a >= b."""
-    if a < b:
-        a, b = b, a
-    r = b / a
-    return a * b ** 3 * (1 / 3 - 0.21 * r * (1 - r ** 4 / 12))
+FILLET_SEGMENTS = 16
+
+
+def _arc(p, cy, cz, r, a0, a1):
+    """Adds the points of a circular arc (degrees) to the polygon p."""
+    for i in range(FILLET_SEGMENTS + 1):
+        a = (a0 + (a1 - a0) * i / FILLET_SEGMENTS) * math.pi / 180
+        p.append((cy + r * math.cos(a), cz + r * math.sin(a)))
+
+
+def _rounded(b, h, r):
+    """A rectangle centred at the origin with corner radius r (0: sharp), counterclockwise."""
+    B, H = b / 2, h / 2
+    r = min(max(r, 0.0), min(B, H))
+    if r <= 0:
+        return [(-B, -H), (B, -H), (B, H), (-B, H)]
+    p = []
+    _arc(p, B - r, -H + r, r, -90, 0)
+    _arc(p, B - r, H - r, r, 0, 90)
+    _arc(p, -B + r, H - r, r, 90, 180)
+    _arc(p, -B + r, -H + r, r, 180, 270)
+    return p
+
+
+def _moments(p):
+    """Integrals over a polygon: A, S(y), S(z), of y^2, z^2 and yz; positive when it runs counterclockwise."""
+    a = sy = sz = yy = zz = yz = 0.0
+    n = len(p)
+    for i in range(n):
+        (y0, z0), (y1, z1) = p[i], p[(i + 1) % n]
+        c = y0 * z1 - y1 * z0
+        a += c / 2
+        sy += (y0 + y1) * c / 6
+        sz += (z0 + z1) * c / 6
+        yy += (y0 * y0 + y0 * y1 + y1 * y1) * c / 12
+        zz += (z0 * z0 + z0 * z1 + z1 * z1) * c / 12
+        yz += (y0 * z1 + 2 * y0 * z0 + 2 * y1 * z1 + y1 * z0) * c / 24
+    return a, sy, sz, yy, zz, yz
 
 
 def parametric(shape: dict) -> dict:
-    k = shape["kind"]
-    g = lambda n, d=None: shape.get(n, d)
-    if k == "rectangle":
-        h, b = g("h"), g("b")
-        return dict(area=b * h, i_y=b * h ** 3 / 12, i_z=h * b ** 3 / 12, i_t=_rect_torsion(h, b),
-                    shear_area_y=5 / 6 * b * h, shear_area_z=5 / 6 * b * h)
+    """The properties of a parametric shape (materials-sections.md 3.3) about its centroid: the area and second moments of
+    the outline with its root or corner radius `r`, the torsion constant of the ArcelorMittal catalogue (I) and
+    EN 10210-2 (hollow sections), and the shear areas of EN 1993-1-1 6.2.6(3)."""
+    k = shape.get("kind")
+
+    def dim(name, required=True):
+        v = shape.get(name)
+        if v is None and not required:
+            return 0.0
+        if v is None:
+            raise ValueError(f"shape {k} needs {name}")
+        if v < 0 or (required and v <= 0):
+            raise ValueError(f"{name} must be greater than 0")
+        return float(v)
+
+    def need(ok, message):
+        if not ok:
+            raise ValueError(message)
+
+    pi = math.pi
     if k == "circle":
-        d = g("d")
-        a = math.pi * d * d / 4
-        i = math.pi * d ** 4 / 64
-        return dict(area=a, i_y=i, i_z=i, i_t=2 * i, shear_area_y=0.9 * a, shear_area_z=0.9 * a)
+        d = dim("d")
+        a, i = pi * d * d / 4, pi * d ** 4 / 64
+        return dict(area=a, i_y=i, i_z=i, i_t=2 * i, shear_area_y=0.9 * a, shear_area_z=0.9 * a, i_yz=0.0)
     if k == "circular_hollow":
-        d, t = g("d"), g("t")
+        d, t = dim("d"), dim("t")
+        need(2 * t < d, "t must be less than d/2")
         di = d - 2 * t
-        a = math.pi * (d * d - di * di) / 4
-        i = math.pi * (d ** 4 - di ** 4) / 64
-        return dict(area=a, i_y=i, i_z=i, i_t=2 * i, shear_area_y=a / 2, shear_area_z=a / 2)
-    if k == "rectangular_hollow":
-        h, b, tw, tf = g("h"), g("b"), g("t_w"), g("t_f")
-        hi, bi = h - 2 * tf, b - 2 * tw
-        a = b * h - bi * hi
-        iy = (b * h ** 3 - bi * hi ** 3) / 12
-        iz = (h * b ** 3 - hi * bi ** 3) / 12
-        hm, bm = h - tf, b - tw           # Bredt on the centre line
-        it = 4 * (hm * bm) ** 2 / (2 * hm / tw + 2 * bm / tf)
-        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=2 * b * tf, shear_area_z=2 * h * tw)
-    if k == "i_section":
-        h, b, tw, tf = g("h"), g("b"), g("t_w"), g("t_f")
-        hw = h - 2 * tf
-        a = 2 * b * tf + hw * tw
-        iy = (b * h ** 3 - (b - tw) * hw ** 3) / 12
-        iz = (2 * tf * b ** 3 + hw * tw ** 3) / 12
-        it = (2 * b * tf ** 3 + (h - tf) * tw ** 3) / 3
-        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=5 / 6 * 2 * b * tf, shear_area_z=h * tw)
-    if k in ("t_section", "t_section_inverted", "i_section_asymmetric", "channel", "angle"):
-        # built from rectangles (y0, z0, width, height) measured from the bottom left corner
-        if k == "i_section_asymmetric":
-            h, tw = g("h"), g("t_w")
-            bt, tft, bb, tfb = g("b_top"), g("t_f_top"), g("b_bottom"), g("t_f_bottom")
-            bmax = max(bt, bb)
-            rects = [((bmax - bb) / 2, 0, bb, tfb), ((bmax - tw) / 2, tfb, tw, h - tfb - tft),
-                     ((bmax - bt) / 2, h - tft, bt, tft)]
-            asy, asz = 5 / 6 * (bt * tft + bb * tfb), h * tw
-        elif k in ("t_section", "t_section_inverted"):
-            h, b, tw, tf = g("h"), g("b"), g("t_w"), g("t_f")
-            if k == "t_section":
-                rects = [((b - tw) / 2, 0, tw, h - tf), (0, h - tf, b, tf)]
-            else:
-                rects = [(0, 0, b, tf), ((b - tw) / 2, tf, tw, h - tf)]
-            asy, asz = 5 / 6 * b * tf, h * tw
-        elif k == "channel":
-            h, b, tw, tf = g("h"), g("b"), g("t_w"), g("t_f")
-            rects = [(0, 0, b, tf), (0, tf, tw, h - 2 * tf), (0, h - tf, b, tf)]
-            asy, asz = 5 / 6 * 2 * b * tf, h * tw
+        a, i = pi * (d * d - di * di) / 4, pi * (d ** 4 - di ** 4) / 64
+        return dict(area=a, i_y=i, i_z=i, i_t=2 * i, shear_area_y=2 * a / pi, shear_area_z=2 * a / pi, i_yz=0.0)
+
+    hole = None
+    if k == "rectangle":
+        h, b = dim("h"), dim("b")
+        p = _rounded(b, h, 0)
+    elif k == "rectangular_hollow":
+        h, b, tw, tf, r = dim("h"), dim("b"), dim("t_w"), dim("t_f"), dim("r", False)
+        need(2 * tw < b and 2 * tf < h, "the walls must leave an opening (2 t_w < b, 2 t_f < h)")
+        p = _rounded(b, h, r)
+        hole = _rounded(b - 2 * tw, h - 2 * tf, max(0.0, r - (tw + tf) / 2))
+    elif k == "i_section":
+        h, b, tw, tf, r = dim("h"), dim("b"), dim("t_w"), dim("t_f"), dim("r", False)
+        need(2 * tf < h and tw < b, "the flanges must leave a web (2 t_f < h, t_w < b)")
+        need(tw / 2 + r <= b / 2 and 2 * (tf + r) <= h, "the root radius r does not fit")
+        B, H, w = b / 2, h / 2, tw / 2
+        p = [(-B, -H), (B, -H), (B, -H + tf)]
+        if r > 0:
+            _arc(p, w + r, -H + tf + r, r, -90, -180)
+            _arc(p, w + r, H - tf - r, r, 180, 90)
         else:
-            h, b, t = g("h"), g("b"), g("t")
-            rects = [(0, 0, b, t), (0, t, t, h - t)]
-            asy, asz = 5 / 6 * b * t, 5 / 6 * h * t
-        a = sum(w * hh for _, _, w, hh in rects)
-        cy = sum(w * hh * (y + w / 2) for y, _, w, hh in rects) / a
-        cz = sum(w * hh * (z + hh / 2) for _, z, w, hh in rects) / a
-        iy = sum(w * hh ** 3 / 12 + w * hh * (z + hh / 2 - cz) ** 2 for _, z, w, hh in rects)
-        iz = sum(hh * w ** 3 / 12 + w * hh * (y + w / 2 - cy) ** 2 for y, _, w, hh in rects)
-        it = sum(max(w, hh) * min(w, hh) ** 3 / 3 for _, _, w, hh in rects)
-        return dict(area=a, i_y=iy, i_z=iz, i_t=it, shear_area_y=asy, shear_area_z=asz)
-    raise ValueError(f"parametric shape {k!r} is not supported")
+            p += [(w, -H + tf), (w, H - tf)]
+        p += [(B, H - tf), (B, H), (-B, H), (-B, H - tf)]
+        if r > 0:
+            _arc(p, -w - r, H - tf - r, r, 90, 0)
+            _arc(p, -w - r, -H + tf + r, r, 0, -90)
+        else:
+            p += [(-w, H - tf), (-w, -H + tf)]
+        p.append((-B, -H + tf))
+    elif k == "i_section_asymmetric":
+        h, tw = dim("h"), dim("t_w")
+        bt, tt, bb, tb = dim("b_top"), dim("t_f_top"), dim("b_bottom"), dim("t_f_bottom")
+        need(tt + tb < h and tw <= bt and tw <= bb, "the flanges must leave a web")
+        w = tw / 2
+        p = [(-bb / 2, 0), (bb / 2, 0), (bb / 2, tb), (w, tb), (w, h - tt), (bt / 2, h - tt), (bt / 2, h), (-bt / 2, h),
+             (-bt / 2, h - tt), (-w, h - tt), (-w, tb), (-bb / 2, tb)]
+    elif k in ("t_section", "t_section_inverted"):
+        h, b, tw, tf = dim("h"), dim("b"), dim("t_w"), dim("t_f")
+        need(tf < h and tw <= b, "the flange must leave a web (t_f < h, t_w <= b)")
+        w, B = tw / 2, b / 2
+        p = [(-w, 0), (w, 0), (w, h - tf), (B, h - tf), (B, h), (-B, h), (-B, h - tf), (-w, h - tf)]
+        if k == "t_section_inverted":
+            p = [(y, h - z) for y, z in p][::-1]
+    elif k == "channel":                # web at the -y side, flanges towards +y
+        h, b, tw, tf = dim("h"), dim("b"), dim("t_w"), dim("t_f")
+        need(2 * tf < h and tw < b, "the flanges must leave a web (2 t_f < h, t_w < b)")
+        p = [(0, 0), (b, 0), (b, tf), (tw, tf), (tw, h - tf), (b, h - tf), (b, h), (0, h)]
+    elif k == "angle":                  # legs along +z (h) and +y (b) from the heel
+        h, b, t = dim("h"), dim("b"), dim("t")
+        need(t < h and t < b, "t must be less than h and b")
+        p = [(0, 0), (b, 0), (b, t), (t, t), (t, h), (0, h)]
+    else:
+        raise ValueError(f"parametric shape {k!r} is not supported")
 
-
+    a, sy, sz, yy, zz, yz = _moments(p)
+    if hole:
+        a, sy, sz, yy, zz, yz = (u - v for u, v in zip((a, sy, sz, yy, zz, yz), _moments(hole)))
+    cy, cz = sy / a, sz / a
+    out = dict(area=a, i_y=zz - a * cz * cz, i_z=yy - a * cy * cy, i_yz=yz - a * cy * cz)
+    if abs(out["i_yz"]) < 1e-12 * (abs(out["i_y"]) + abs(out["i_z"])):
+        out["i_yz"] = 0.0
+    if k == "rectangle":
+        c, e = max(h, b), min(h, b)
+        it = c * e * e * e * (1.0 / 3 - 0.21 * e / c * (1 - (e / c) ** 4 / 12))
+        asy = asz = 5.0 / 6 * a
+    elif k == "rectangular_hollow":
+        tm = (tw + tf) / 2
+        rm = max(0.0, r - tm / 2)
+        bm, hm = b - tw, h - tf
+        am = bm * hm - (4 - pi) * rm * rm
+        sw, sf, arc = max(0.0, hm - 2 * rm), max(0.0, bm - 2 * rm), 2 * pi * rm
+        it = 4 * am * am / (2 * sw / tw + 2 * sf / tf + arc / tm) + (2 * sw * tw ** 3 + 2 * sf * tf ** 3 + arc * tm ** 3) / 3
+        asy, asz = a * b / (b + h), a * h / (b + h)
+    elif k == "i_section":
+        al = ((r + tw / 2) * (r + tw / 2) + (r + tf) * (r + tf) - r * r) / (2 * r + tf)
+        it = 2.0 / 3 * (b - 0.63 * tf) * tf ** 3 + (h - 2 * tf) * tw ** 3 / 3 + 2 * (tw / tf) * (0.145 + 0.1 * r / tf) * al ** 4
+        asz = max(a - 2 * b * tf + (tw + 2 * r) * tf, (h - 2 * tf) * tw)
+        asy = a - (h - 2 * tf) * tw
+    elif k == "i_section_asymmetric":
+        hw = h - tt - tb
+        it = ((bt - 0.63 * tt) * tt ** 3 + (bb - 0.63 * tb) * tb ** 3 + hw * tw ** 3) / 3
+        asy, asz = a - hw * tw, hw * tw
+    elif k in ("t_section", "t_section_inverted"):
+        it = ((b - 0.63 * tf) * tf ** 3 + (h - tf) * tw ** 3) / 3
+        asy, asz = b * tf, tw * (h - tf / 2)
+    elif k == "channel":
+        it = (2 * (b - 0.63 * tf) * tf ** 3 + (h - 2 * tf) * tw ** 3) / 3
+        asy, asz = 2 * b * tf, a - 2 * b * tf + tw * tf
+    else:
+        it = (h + b - t) * t ** 3 / 3
+        asy, asz = b * t, h * t
+    out.update(i_t=it, shear_area_y=asy, shear_area_z=asz)
+    return out
 
 
 def section_properties(sec: dict) -> dict:
