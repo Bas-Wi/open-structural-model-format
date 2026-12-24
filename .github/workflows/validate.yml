@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install the validator
-        run: pip install -e "tools/python[test]"
+        run: pip install -e "tools/python[test,fast]"
       - name: Unit tests and examples
         working-directory: tools/python
         run: python -m pytest -q

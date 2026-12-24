@@ -10,6 +10,11 @@ from urllib.parse import urljoin
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import best_match
 
+try:
+    import jsonschema_rs
+except ImportError:  # optional: the check is the same without it, only slower
+    jsonschema_rs = None
+
 from .findings import Report
 
 # Which schemas apply to which domain file. The domain schemas all allow other
@@ -65,6 +70,8 @@ class Schemas:
         self._by_uri = {doc["$id"]: doc for doc in self.docs.values()}
         self._inlined: dict[int, dict] = {}
         self._validators: dict[str, Draft202012Validator] = {}
+        self._fast: dict[str, object] = {}
+        self._registry = None
 
     def _inline(self, schema, doc: dict):
         """The schema with every "$ref" replaced by the schema it points to. jsonschema looks a "$ref" up again for every
@@ -97,6 +104,24 @@ class Schemas:
             self._validators[key] = Draft202012Validator(self._inline(doc["$defs"][definition] if definition else doc, doc))
         return self._validators[key]
 
+    def _accepts(self, instance, name: str, definition: str | None) -> bool:
+        """Whether the compiled check of jsonschema-rs, if it is installed, finds the instance valid. False says nothing:
+        jsonschema then decides and writes the messages, so they do not depend on the package."""
+        if jsonschema_rs is None:
+            return False
+        key = f"{name}#{definition or ''}"
+        try:
+            if key not in self._fast:
+                self._fast[key] = None  # stays so when the schema cannot be compiled
+                if self._registry is None:
+                    self._registry = jsonschema_rs.Registry(list(self._by_uri.items()))
+                uri = self.docs[name]["$id"] + (f"#/$defs/{definition}" if definition else "")
+                self._fast[key] = jsonschema_rs.Draft202012Validator({"$ref": uri}, registry=self._registry)
+            fast = self._fast[key]
+            return fast is not None and fast.is_valid(instance)
+        except Exception:  # a value or schema that the package cannot read
+            return False
+
     def top_level_keys(self, domain: str) -> set[str]:
         keys: set[str] = set()
         for name in DOMAIN_SCHEMAS[domain]:
@@ -114,6 +139,8 @@ class Schemas:
         limit: int = 20,
     ) -> int:
         """Check an instance against a schema and report each error. Returns the error count."""
+        if self._accepts(instance, name, definition):
+            return 0
         errors = sorted(
             self.validator(name, definition).iter_errors(instance), key=lambda e: list(e.absolute_path)
         )

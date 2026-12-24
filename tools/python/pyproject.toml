@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+fast = ["jsonschema-rs>=0.40"]
 ifc = ["ifcopenshell>=0.8"]
 tekla = ["brotli>=1.0"]
 report = ["reportlab>=4"]

@@ -166,6 +166,38 @@ def test_schema_error(validator, tmp_path):
     assert "SCHEMA" in errors(run(validator, tmp_path, data))
 
 
+def test_fast_check_gives_the_same_findings(validator, tmp_path, monkeypatch):
+    """Wrong values, some of which jsonschema-rs cannot read: with and without the package the findings are the same."""
+    pytest.importorskip("jsonschema_rs")
+    for n, value in enumerate([None, True, 1, -1.0, 2**70, float("inf"), "", "abc\n", "\ud800", [], [1, 1.0], {}, {"zz": 1}]):
+
+        def change(data, value=value):
+            for part in data.values():
+                if isinstance(part, dict):
+                    for rows in part.values():
+                        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                            rows[0][sorted(rows[0])[-1]] = value
+
+        def findings(name):
+            folder = tmp_path / name
+            folder.mkdir()
+            return [(f.code, f.path, f.message) for f in run(validator, folder, edited(change)).findings]
+
+        fast = findings(f"fast{n}")
+        with monkeypatch.context() as m:
+            m.setattr("osmf_validator.schemas.jsonschema_rs", None)
+            assert findings(f"slow{n}") == fast
+
+
+def test_fast_check_is_used(validator):
+    pytest.importorskip("jsonschema_rs")
+    for name, doc in validator.schemas.docs.items():
+        for definition in (None, *doc.get("$defs", {})):
+            validator.schemas._accepts({}, name, definition)
+    assert None not in validator.schemas._fast.values()  # every schema compiles
+    assert validator.schemas._accepts([], "core", None) is False
+
+
 def test_duplicate_uuid(validator, tmp_path):
     data = edited(lambda d: d["structural/model.json"]["loadcases"][0].update(id=mm.N1))
     assert "DUPLICATE_UUID" in errors(run(validator, tmp_path, data))
