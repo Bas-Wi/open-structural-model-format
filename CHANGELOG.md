@@ -23,6 +23,8 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Sections: `rectangular_hollow` may have `r_i`, the inner corner radius, for hot-finished
+  sections (EN 10210-2); without it nothing changes [M26].
 - Workflow: new optional domain `workflow` with the task tree of a project in
   `workflow/workflow.json`: Workflow Groups and Tasks in order, their last run,
   and the input a model was made from [W1–W10] (#51). New document

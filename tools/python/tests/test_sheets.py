@@ -135,13 +135,22 @@ def test_section_properties_are_those_of_the_tables():
         assert (p["i_y"] * 1e8, p["i_z"] * 1e8, p["i_t"] * 1e8) == pytest.approx((iy, iz, it), rel=5e-3)
 
 
+def test_a_hot_finished_hollow_section():
+    """SHS 100x100x8 and RHS 200x100x8 with the inner corner radius of EN 10210-2 against its tables [M26]."""
+    from osmf_sheets.sections import parametric
+    for h, area, iy, iz, it in ((0.1, 28.8, 400, 400, 646), (0.2, 44.8, 2234, 739, 1804)):
+        p = parametric(dict(kind="rectangular_hollow", h=h, b=0.1, t_w=0.008, t_f=0.008, r=0.012, r_i=0.008))
+        assert (p["area"] * 1e4, p["i_y"] * 1e8, p["i_z"] * 1e8, p["i_t"] * 1e8) == pytest.approx((area, iy, iz, it), rel=3e-3)
+
+
 def test_section_properties_are_those_of_the_solver():
     """The copy in osmf_sheets.sections has not fallen behind osmf-solve."""
     solver = pytest.importorskip("osmf_solver.sections")
     from osmf_sheets.sections import parametric
     i = dict(h=0.3, b=0.15, t_w=0.0071, t_f=0.0107)
     for shape in (dict(kind="rectangle", h=0.5, b=0.3), dict(kind="circle", d=0.1), dict(kind="circular_hollow", d=0.2, t=0.01),
-                  dict(kind="rectangular_hollow", h=0.2, b=0.1, t_w=0.008, t_f=0.008, r=0.012), dict(kind="i_section", r=0.015, **i),
+                  dict(kind="rectangular_hollow", h=0.2, b=0.1, t_w=0.008, t_f=0.008, r=0.012),
+                  dict(kind="rectangular_hollow", h=0.2, b=0.1, t_w=0.008, t_f=0.008, r=0.012, r_i=0.008), dict(kind="i_section", r=0.015, **i),
                   dict(kind="i_section_asymmetric", h=0.4, t_w=0.01, b_top=0.2, t_f_top=0.015, b_bottom=0.3, t_f_bottom=0.02),
                   dict(kind="t_section", **i), dict(kind="t_section_inverted", **i), dict(kind="channel", **i), dict(kind="angle", h=0.15, b=0.1, t=0.012)):
         assert parametric(shape) == pytest.approx(solver.parametric(shape), rel=1e-12), shape["kind"]

@@ -119,6 +119,8 @@ def _profile(p, scale, warn):
         sh = dict(kind="rectangular_hollow", h=g("YDim"), b=g("XDim"), t_w=g("WallThickness"), t_f=g("WallThickness"))
         if g("OuterFilletRadius"):
             sh["r"] = g("OuterFilletRadius")
+        if g("InnerFilletRadius"):
+            sh["r_i"] = g("InnerFilletRadius")
     elif t in ("IfcRectangleProfileDef", "IfcRoundedRectangleProfileDef"):
         sh = dict(kind="rectangle", h=g("YDim"), b=g("XDim"))
     elif t == "IfcCircleHollowProfileDef":

@@ -1296,3 +1296,12 @@ def test_kinds_are_those_of_the_schemas(validator):
     docs = validator.schemas.docs
     kinds = {k["properties"]["kind"]["const"] for k in docs["calculations"]["$defs"]["AnalysisType"]["oneOf"]}
     assert ANALYSIS_KINDS == kinds == set(docs["workflow"]["$defs"]["Task"]["if"]["properties"]["kind"]["enum"])
+
+
+def test_rectangular_hollow_with_an_inner_corner_radius(validator, tmp_path):
+    def edit(data):
+        sec = data["structural/model.json"]["sections"][0]
+        sec.update(definition="parametric", shape={"kind": "rectangular_hollow", "h": 0.1, "b": 0.1, "t_w": 0.008, "t_f": 0.008, "r": 0.012, "r_i": 0.008})
+        sec.pop("properties")
+
+    assert "SCHEMA" not in errors(run(validator, tmp_path, edited(edit)))
