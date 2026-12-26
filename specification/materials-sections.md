@@ -119,6 +119,7 @@ A Section is a reusable object. It is defined in one of four ways [B14]:
 | `shape` | object | for `parametric` | §3.3 |
 | `geometry` | object | for `geometry` | §3.5 |
 | `provenance` | Provenance | for `library` | §1 |
+| `reinforcement` | object | no | The reinforcement of a concrete Section as a drawing gives it: bars per side, stirrups and cover, §3.8 [M27] |
 | `design_metadata` | object | no | Information for design checks, such as fabrication type or section class [B14] |
 
 ### 3.1 Section axes
@@ -254,10 +255,61 @@ Parts, lines and bars of a geometry Section MAY be activated in a later construc
 "modifiers": { "i_t": { "value": 0.05 }, "i_z": { "factor": 0.5 } }
 ```
 
+### 3.8 Reinforcement
+
+`reinforcement` describes the reinforcing steel of a concrete Section as a drawing does: the bars per side, the stirrups and the cover [M27]. It is for design checks and for drawing the Section. It does not change the Section Properties: steel that must count in the stiffness is given as `bars` of a geometry Section (§3.5), which a writer can make from this description. A Section with `reinforcement` is `parametric` or `geometry`; on an `explicit` or `library` Section, which has no outline, it is invalid (`error`).
+
+| Key | Type | Required | Description |
+|---|---|---|---|
+| `material` | UUID → Material | yes | The reinforcing steel, a Material of the category `reinforcement` (another category gives a `warning`) |
+| `cover` | m, ≥ 0 | yes | The concrete cover on the outermost steel: on the stirrups when there are any, else on the bars |
+| `layers` | array | no | The rows of longitudinal bars, in the order from the face inwards per side |
+| `stirrups` | object | no | `diameter` (m), `spacing` along the Beam (m) and `legs` (integer ≥ 1, default 2) |
+| `row_gap` | m, > 0 | no | The clear distance between two rows at one side. Default: the largest of the two bar diameters and 0.025 m |
+
+Each layer has:
+
+| Key | Type | Required | Description |
+|---|---|---|---|
+| `side` | enum | yes | `bottom` (−z), `top` (+z), `left` (−y), `right` (+y) or `perimeter` (around a round Section) |
+| `diameter` | m, > 0 | yes | The diameter of its bars |
+| `count` | integer ≥ 1 | one of the two | The number of bars |
+| `spacing` | m, > 0 | one of the two | The centre distance of the bars, for a slab strip or a wall: the layer then has the area of width / `spacing` bars, where the width is that of the Section at the level of the layer (around a perimeter: the circumference of the circle of the bars). Not at `left` or `right` |
+| `axis_distance` | m, > 0 | no | The distance of the axis of the bars to the face, when the drawing gives that and not the cover |
+
+The description is exact: every reader places the same bars. With e = `cover` + the stirrup diameter (0 without stirrups) and the faces of the Section taken from its outline (the lowest and highest z, and the outermost y at a level z):
+
+- **Rows.** Without `axis_distance`, the axis of the first layer of a side lies at e + `diameter`/2 from the face. The axis of a next layer of the same side lies at the axis of the layer before + half its diameter + the row gap + `diameter`/2.
+- **Bottom and top.** The bars lie at one level z, between y₀ + e + `diameter`/2 and y₁ − e − `diameter`/2, where y₀ and y₁ are the outermost faces at that level: one bar in the middle, more bars with equal distances from the first position to the last. A layer by `spacing` has round(width / `spacing`) bars (at least one) that share its area, at their spacing about the middle when that fits and else spread as counted bars.
+- **Left and right.** The `count` bars of a side lie at equal distances between the upper side of the highest bottom bars and the lower side of the lowest top bars (without those: between the levels e from the bottom and the top face), not at those levels themselves, each at `axis_distance` (default as for the first row) from the face at its level.
+- **Perimeter.** Only in a round Section (the shape `circle`, or a geometry outline whose points lie on one circle). The bars lie on a circle at the axis distance from the face, at equal angles, the first at the bottom. In a round Section the bars of a `bottom` or `top` layer lie within the same circle.
+- **Stirrups.** A closed stirrup follows the outline at `cover` + half its diameter. Its area per length of the Beam is `legs` × π `diameter`²/4 / `spacing`.
+- For bending about y, the bars below mid-height are the bottom reinforcement and the bars above it the top reinforcement; the axis distance of each is that of their centroid to its face.
+
+Bars that do not fit (a layer outside the Section, a width less than twice e plus a bar) are invalid (`error`); a reader refuses the description and does not go on without it. A clear distance between bars that a code does not allow is for the application to report.
+
+A geometry Section MAY have both `reinforcement` and `bars`. The `bars` count in the stiffness; a design check takes the description. A writer that makes the bars from the description keeps them the same.
+
+*Example:* a beam of 400 × 1000 mm with four bars of 25 mm at the bottom, two of 16 mm at the top and stirrups of 10 mm every 200 mm with 40 mm cover. The bottom bars lie at 40 + 10 + 12.5 = 62.5 mm from the bottom, A_s = 1963 mm², and the stirrups give 785 mm²/m:
+
+```json
+"reinforcement": {
+  "material": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a03",
+  "cover": 0.04,
+  "layers": [
+    { "side": "bottom", "count": 4, "diameter": 0.025 },
+    { "side": "top", "count": 2, "diameter": 0.016 }
+  ],
+  "stirrups": { "diameter": 0.01, "spacing": 0.2, "legs": 2 }
+}
+```
+
+*Note:* reinforcement of Shells is not part of this. Prestressing steel is a Tendon ([`prestress.md`](prestress.md)).
+
 ## 4. Taper
 
 Taper rules are given in [`beams.md`](beams.md) §3.4 [B13].
 
 ## 5. Example
 
-The [`examples/materials-sections.example.json`](../examples/materials-sections.example.json) file shows a steel and a concrete Material, a library HEA300, a parametric rectangle, an explicit Section and a composite geometry Section.
+The [`examples/materials-sections.example.json`](../examples/materials-sections.example.json) file shows a steel and a concrete Material, a library HEA300, a parametric rectangle with its reinforcement, an explicit Section and a composite geometry Section.

@@ -674,6 +674,9 @@
         "provenance": {
           "$ref": "#/$defs/Provenance"
         },
+        "reinforcement": {
+          "$ref": "#/$defs/Reinforcement"
+        },
         "design_metadata": {
           "type": "object"
         }
@@ -772,6 +775,109 @@
           "additionalProperties": false
         }
       ]
+    },
+    "Reinforcement": {
+      "type": "object",
+      "description": "The reinforcement of a concrete Section as a drawing gives it [M27].",
+      "properties": {
+        "material": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "cover": {
+          "type": "number",
+          "minimum": 0
+        },
+        "row_gap": {
+          "$ref": "#/$defs/Positive"
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "side": {
+                "enum": [
+                  "bottom",
+                  "top",
+                  "left",
+                  "right",
+                  "perimeter"
+                ]
+              },
+              "diameter": {
+                "$ref": "#/$defs/Positive"
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "spacing": {
+                "$ref": "#/$defs/Positive"
+              },
+              "axis_distance": {
+                "$ref": "#/$defs/Positive"
+              }
+            },
+            "required": [
+              "side",
+              "diameter"
+            ],
+            "anyOf": [
+              {
+                "required": [
+                  "count"
+                ]
+              },
+              {
+                "required": [
+                  "spacing"
+                ]
+              }
+            ],
+            "if": {
+              "properties": {
+                "side": {
+                  "enum": [
+                    "left",
+                    "right"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "count"
+              ]
+            },
+            "additionalProperties": false
+          }
+        },
+        "stirrups": {
+          "type": "object",
+          "properties": {
+            "diameter": {
+              "$ref": "#/$defs/Positive"
+            },
+            "spacing": {
+              "$ref": "#/$defs/Positive"
+            },
+            "legs": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "diameter",
+            "spacing"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "material",
+        "cover"
+      ],
+      "additionalProperties": false
     }
   }
 }

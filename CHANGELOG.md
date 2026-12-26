@@ -23,6 +23,13 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Sections: a parametric or geometry Section may have `reinforcement`, the reinforcing
+  steel as a drawing gives it: bars per side (a count or a spacing), stirrups and cover,
+  with rules that place the bars the same for every reader [M27]. It is for design checks
+  and drawing; the Section Properties do not change, and steel in the stiffness stays
+  `bars` [M14]. The validator checks it (`REINFORCEMENT_SHAPE`, `REINFORCEMENT_MATERIAL`,
+  `REINFORCEMENT_PERIMETER`). Before this, OSMF-cad wrote the same object as
+  `design_metadata.reinforcement`; readers of the suite still accept that place.
 - Sections: `rectangular_hollow` may have `r_i`, the inner corner radius, for hot-finished
   sections (EN 10210-2); without it nothing changes [M26].
 - Workflow: new optional domain `workflow` with the task tree of a project in
