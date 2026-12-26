@@ -146,6 +146,7 @@ an earlier one, the entry states what it replaces.
 | M21 | A geometry Section may have `lines`: centre-line segments with a thickness, optional `material` and `active_from`. They are thin-walled: A, centroid and I are the sum over the segments (L·t), so overlaps at joints count twice; J follows from the open branches (Σ L·t³/3) and the closed cells (Bredt) of the line network. `lines` may be combined with `parts`. *Refines M14.* | Agreed |
 | M22 | Section `modifiers` change the stiffness only; self-weight and mass follow from the unmodified area. *Refines M18.* (Issue #39.) | Agreed |
 | M26 | `rectangular_hollow` may have `r_i`, the inner corner radius; without it the inner radius is `r` less the wall thickness (the mean of `t_w` and `t_f`), not less than 0. *Refines M13 and M19.* Text in [`proposals/2026-12-inner-corner-radius.md`](proposals/2026-12-inner-corner-radius.md). | Agreed |
+| M27 | A parametric or geometry Section may have `reinforcement`: the reinforcing steel as a drawing gives it (`material`, `cover`, `layers` with `side`, `diameter`, `count` or `spacing` and optional `axis_distance`, `stirrups`, `row_gap`), with rules that place the bars the same for every reader. It is for design checks and drawing and does not change the Section Properties; steel in the stiffness stays `bars` [M14]. Reinforcement of Shells is not part of it. | Agreed |
 
 ## 8. Mass
 

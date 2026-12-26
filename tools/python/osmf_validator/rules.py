@@ -664,6 +664,41 @@ def check_section_lines(model: Model, report: Report) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Reinforcement of a Section [M27]
+
+
+def check_reinforcement(model: Model, report: Report) -> None:
+    for sec in model.of_type("Section"):
+        r = sec.data.get("reinforcement")
+        if not isinstance(r, dict):
+            continue
+        where = dict(file=sec.file, path=f"{sec.path}/reinforcement", uuids=[sec.id])
+        if sec.data.get("definition") not in ("parametric", "geometry"):
+            report.error(
+                "REINFORCEMENT_SHAPE",
+                "a Section with reinforcement is parametric or geometry: an explicit or library Section has no outline to place the bars in [M27]",
+                **where,
+            )
+        steel = model.objects.get(r.get("material")) if isinstance(r.get("material"), str) else None
+        if steel is not None and steel.type == "Material":
+            category = (steel.data.get("general") or {}).get("category")
+            if category != "reinforcement":
+                report.warning(
+                    "REINFORCEMENT_MATERIAL",
+                    f"the Material of the reinforcement has the category {category}, not reinforcement [M27]",
+                    **where,
+                )
+        kind = (sec.data.get("shape") or {}).get("kind") if sec.data.get("definition") == "parametric" else None
+        for i, layer in enumerate(r.get("layers") or []):
+            if isinstance(layer, dict) and layer.get("side") == "perimeter" and kind is not None and kind != "circle":
+                report.error(
+                    "REINFORCEMENT_PERIMETER",
+                    f"a layer around the perimeter needs a round Section, not a {kind} [M27]",
+                    file=sec.file, path=f"{sec.path}/reinforcement/layers/{i}", uuids=[sec.id],
+                )
+
+
+# ---------------------------------------------------------------------------
 # Cables [B28, B29, AM16, T12]
 
 
@@ -1057,6 +1092,7 @@ RULES = (
     check_states,
     check_combination_models,
     check_section_lines,
+    check_reinforcement,
     check_path_following,
     check_cables,
     check_traffic,

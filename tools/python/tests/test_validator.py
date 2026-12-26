@@ -685,6 +685,55 @@ def test_section_modifiers_and_lines_are_clean(validator, tmp_path):
     assert report.findings == [], report.to_text()
 
 
+def _reinforced(data, **keys):
+    model = data["structural/model.json"]
+    sec = model["sections"][0]
+    sec.pop("properties", None)
+    sec.pop("provenance", None)
+    sec.update(definition="parametric", shape={"kind": "rectangle", "h": 0.5, "b": 0.3},
+               reinforcement={"material": model["materials"][0]["id"], "cover": 0.035,
+                              "layers": [{"side": "bottom", "count": 4, "diameter": 0.02},
+                                         {"side": "top", "spacing": 0.15, "diameter": 0.012}],
+                              "stirrups": {"diameter": 0.008, "spacing": 0.15}})
+    sec.update(keys)
+    return sec
+
+
+def test_section_reinforcement(validator, tmp_path):
+    # the Material of the minimal model is steel, not reinforcement: that is the only finding
+    report = run(validator, tmp_path, edited(lambda data: _reinforced(data)))
+    assert errors(report) == set(), report.to_text()
+    assert "REINFORCEMENT_MATERIAL" in warnings(report)
+
+    def category(data):
+        _reinforced(data)
+        data["structural/model.json"]["materials"][0].setdefault("general", {})["category"] = "reinforcement"
+
+    assert "REINFORCEMENT_MATERIAL" not in warnings(run(validator, tmp_path, edited(category)))
+
+
+def test_section_reinforcement_refused(validator, tmp_path):
+    def explicit(data):
+        _reinforced(data, definition="explicit", properties={"area": 0.15, "i_y": 3e-3, "i_z": 1e-3, "i_t": 2e-3}).pop("shape")
+
+    assert "REINFORCEMENT_SHAPE" in errors(run(validator, tmp_path, edited(explicit)))
+
+    def around(data):
+        _reinforced(data)["reinforcement"]["layers"] = [{"side": "perimeter", "count": 8, "diameter": 0.02}]
+
+    assert "REINFORCEMENT_PERIMETER" in errors(run(validator, tmp_path, edited(around)))
+
+    def no_count(data):
+        _reinforced(data)["reinforcement"]["layers"] = [{"side": "left", "spacing": 0.1, "diameter": 0.012}]
+
+    assert errors(run(validator, tmp_path, edited(no_count))), "bars at a side need a count (schema)"
+
+    def missing(data):
+        _reinforced(data)["reinforcement"]["material"] = "0198c0de-0000-7000-8000-00000000ffff"
+
+    assert errors(run(validator, tmp_path, edited(missing))), "the Material must exist"
+
+
 def test_section_line_zero_length(validator, tmp_path):
     def edit(data):
         sec = data["structural/model.json"]["sections"][0]

@@ -153,6 +153,17 @@
         "kind": "rectangle",
         "h": 0.8,
         "b": 0.4
+      },
+      "reinforcement": {
+        "material": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a03",
+        "cover": 0.04,
+        "layers": [
+          { "side": "bottom", "count": 4, "diameter": 0.025 },
+          { "side": "top", "count": 2, "diameter": 0.016 },
+          { "side": "left", "count": 1, "diameter": 0.012 },
+          { "side": "right", "count": 1, "diameter": 0.012 }
+        ],
+        "stirrups": { "diameter": 0.01, "spacing": 0.2, "legs": 2 }
       }
     },
     {
