@@ -188,6 +188,18 @@
             "minor_radius"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "patch"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
         }
       ]
     },
@@ -256,6 +268,31 @@
         },
         "surface": {
           "$ref": "#/$defs/Surface"
+        }
+      },
+      "if": {
+        "properties": {
+          "surface": {
+            "properties": {
+              "kind": {
+                "const": "patch"
+              }
+            }
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "nodes": {
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "openings": {
+            "maxItems": 0
+          }
         }
       },
       "required": [
@@ -376,6 +413,35 @@
         },
         "reinforcement": {
           "$ref": "#/$defs/ShellReinforcement"
+        }
+      },
+      "if": {
+        "properties": {
+          "surface": {
+            "properties": {
+              "kind": {
+                "const": "patch"
+              }
+            }
+          }
+        },
+        "required": [
+          "surface"
+        ]
+      },
+      "then": {
+        "properties": {
+          "outline": {
+            "properties": {
+              "nodes": {
+                "minItems": 4,
+                "maxItems": 4
+              }
+            }
+          },
+          "openings": {
+            "maxItems": 0
+          }
         }
       },
       "required": [

@@ -41,12 +41,18 @@ A Surface defines how the area between the edges runs [H3]. It has a `kind` and 
 | `sphere` | `centre`, `radius` | A sphere |
 | `cone` | `apex`, `axis_direction`, `half_angle` | A circular cone; `half_angle` in degrees, 0 < angle < 90 |
 | `torus` | `centre`, `axis_direction`, `major_radius`, `minor_radius` | A torus: the surface swept by a circle of `minor_radius`, in a plane through the axis, whose centre runs at `major_radius` from the axis, in the plane through `centre` normal to the axis. Both radii are greater than 0; `minor_radius` may be larger than `major_radius` |
+| `patch` | none | A free surface that its four edges fix (below) |
 
 Rules:
 
 - A corner Node or `arc_point` that lies more than 1e-6 m from the Surface is reported with a `warning`. The Node is not moved [H4].
 - Nodes that meshing adds are placed on the Surface [H4].
 - Whether an analysis element can represent the curvature depends on the element type and the solver. The format does not check this; the application that meshes or solves reports it [H4].
+- A `patch` has exactly four edges, straight or arcs, and no openings (`error`). It is the surface of Coons between them. With the corners *P1* to *P4* in
+  the order of the Loop, *a(u)* the edge from *P1* to *P2*, *b(u)* the edge from *P4* to *P3*, *c(v)* the edge from *P1* to *P4*, *d(v)* the edge from
+  *P2* to *P3*, and *u* and *v* the fraction of the length of the edge (0 to 1):
+  *S(u, v)* = (1 - *v*) *a(u)* + *v* *b(u)* + (1 - *u*) *c(v)* + *u* *d(v)* - [(1 - *u*)(1 - *v*) *P1* + *u* (1 - *v*) *P2* + *u v* *P3* + (1 - *u*) *v* *P4*].
+  Where another kind describes the surface, that kind SHOULD be used [H3].
 - NURBS and other free-form surfaces are outside the core [H3].
 
 ## 3. Shell
