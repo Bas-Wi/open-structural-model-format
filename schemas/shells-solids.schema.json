@@ -158,6 +158,36 @@
             "half_angle"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "torus"
+            },
+            "centre": {
+              "$ref": "#/$defs/Point"
+            },
+            "axis_direction": {
+              "$ref": "#/$defs/Point"
+            },
+            "major_radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "minor_radius": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "centre",
+            "axis_direction",
+            "major_radius",
+            "minor_radius"
+          ],
+          "additionalProperties": false
         }
       ]
     },

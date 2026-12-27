@@ -23,6 +23,10 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Shells and Solids: surface kind `torus` (`centre`, `axis_direction`,
+  `major_radius`, `minor_radius`) [H3], for a fillet that runs round a corner, such
+  as the notch of a weld round the rounded end of a plate. A reader of before this
+  change refuses it.
 - Shells: a Shell Property may have `reinforcement`, the reinforcing steel of a slab or wall
   as a drawing gives it: layers per face with their direction, the cover of both faces and
   links, with rules that place the layers the same for every reader; a Shell may have its own

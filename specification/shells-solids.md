@@ -40,6 +40,7 @@ A Surface defines how the area between the edges runs [H3]. It has a `kind` and 
 | `cylinder` | `axis_point`, `axis_direction`, `radius` | A circular cylinder |
 | `sphere` | `centre`, `radius` | A sphere |
 | `cone` | `apex`, `axis_direction`, `half_angle` | A circular cone; `half_angle` in degrees, 0 < angle < 90 |
+| `torus` | `centre`, `axis_direction`, `major_radius`, `minor_radius` | A torus: the surface swept by a circle of `minor_radius`, in a plane through the axis, whose centre runs at `major_radius` from the axis, in the plane through `centre` normal to the axis. Both radii are greater than 0; `minor_radius` may be larger than `major_radius` |
 
 Rules:
 
