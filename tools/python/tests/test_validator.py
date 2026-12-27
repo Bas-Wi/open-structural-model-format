@@ -1415,3 +1415,20 @@ def test_rectangular_hollow_with_an_inner_corner_radius(validator, tmp_path):
         sec.pop("properties")
 
     assert "SCHEMA" not in errors(run(validator, tmp_path, edited(edit)))
+
+
+def test_patch_has_four_edges_and_no_openings(validator, tmp_path):
+    def patch(corners, openings=None):
+        def edit(data):
+            shell = _reinforced_slab(data)["shells"][0]
+            nodes = shell["outline"]["nodes"]
+            shell["surface"] = {"kind": "patch"}
+            shell["outline"]["nodes"] = nodes[:corners]
+            if openings is not None:
+                shell["openings"] = [{"nodes": nodes[:3]}] * openings
+        return run(validator, tmp_path, edited(edit))
+
+    assert "SCHEMA" not in errors(patch(4))
+    assert "SCHEMA" not in errors(patch(4, 0))
+    assert "SCHEMA" in errors(patch(3))
+    assert "SCHEMA" in errors(patch(4, 1))
