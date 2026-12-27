@@ -734,6 +734,67 @@ def test_section_reinforcement_refused(validator, tmp_path):
     assert errors(run(validator, tmp_path, edited(missing))), "the Material must exist"
 
 
+def _reinforced_slab(data, own=None, thickness=0.3, **keys):
+    model = data["structural/model.json"]
+    steel = model["materials"][0]
+    steel.setdefault("general", {})["category"] = "reinforcement"
+    nodes = []
+    for k, (x, y) in enumerate(((0, 50), (4, 50), (4, 53), (0, 53))):
+        nodes.append(f"20000000-0000-4000-8000-0000000001{k:02d}")
+        model["nodes"].append({"id": nodes[-1], "type": "Node", "number": 101 + k, "position": [x, y, 0]})
+    r = {"material": steel["id"], "cover_top": 0.035, "cover_bottom": 0.035,
+         "layers": [{"face": "bottom", "diameter": 0.016, "spacing": 0.15}, {"face": "bottom", "angle": 90, "diameter": 0.012, "spacing": 0.15}]}
+    r.update(keys)
+    prop = "20000000-0000-4000-8000-000000000110"
+    model["shell_properties"] = [{"id": prop, "type": "ShellProperty", "number": 1, "element_type": "shell", "material": steel["id"],
+                                  "thickness": thickness, "reinforcement": r}]
+    shell = {"id": "20000000-0000-4000-8000-000000000111", "type": "Shell", "number": 900, "group": "G1", "outline": {"nodes": nodes}, "shell_property": prop}
+    if own:
+        shell["reinforcement"] = own | {"material": steel["id"]}
+    model["shells"] = [shell]
+    return model
+
+
+def test_shell_reinforcement(validator, tmp_path):
+    found = {"REINFORCEMENT_MATERIAL", "REINFORCEMENT_THICKNESS", "SCHEMA"}
+    report = run(validator, tmp_path, edited(lambda d: _reinforced_slab(d)))
+    assert not found & (errors(report) | warnings(report)), report.to_text()
+
+    def steel(data):
+        _reinforced_slab(data)["materials"][0]["general"]["category"] = "steel"
+
+    assert "REINFORCEMENT_MATERIAL" in warnings(run(validator, tmp_path, edited(steel)))
+    # 35 + 16 + 12 = 63 mm: it fits in 63 mm and not in 62
+    assert "REINFORCEMENT_THICKNESS" not in errors(run(validator, tmp_path, edited(lambda d: _reinforced_slab(d, thickness=0.063))))
+    assert "REINFORCEMENT_THICKNESS" in errors(run(validator, tmp_path, edited(lambda d: _reinforced_slab(d, thickness=0.062))))
+    own = {"cover_top": 0.03, "cover_bottom": 0.03, "layers": [{"face": "top", "diameter": 0.02, "spacing": 0.1, "axis_distance": 0.31}]}
+    assert "REINFORCEMENT_THICKNESS" in errors(run(validator, tmp_path, edited(lambda d: _reinforced_slab(d, own=own))))
+    assert "SCHEMA" in errors(run(validator, tmp_path, edited(lambda d: _reinforced_slab(d, layers=[{"face": "left", "diameter": 0.02, "spacing": 0.1}]))))
+
+
+def test_shell_reinforcement_on_a_thickness_field(validator, tmp_path):
+    def field(least):
+        def edit(data):
+            _reinforced_slab(data)["shells"][0]["thickness_field"] = [
+                {"point": [0, 50, 0], "thickness": 0.3}, {"point": [4, 50, 0], "thickness": least}, {"point": [0, 53, 0], "thickness": 0.3}]
+        return edited(edit)
+
+    assert "REINFORCEMENT_THICKNESS" not in errors(run(validator, tmp_path, field(0.07)))
+    assert "REINFORCEMENT_THICKNESS" in errors(run(validator, tmp_path, field(0.05)))
+
+
+def test_shell_layers_lie_as_the_specification_says():
+    from osmf_validator.rules import shell_layers
+
+    layers = shell_layers({"cover_top": 0.03, "cover_bottom": 0.035, "links": {"diameter": 0.008, "spacing_x": 0.3, "spacing_y": 0.3}, "layers": [
+        {"face": "bottom", "diameter": 0.016, "spacing": 0.15}, {"face": "bottom", "angle": 180, "diameter": 0.012, "spacing": 0.15},
+        {"face": "bottom", "angle": 90, "diameter": 0.012, "spacing": 0.15}, {"face": "bottom", "diameter": 0.02, "spacing": 0.15},
+        {"face": "top", "angle": 90, "diameter": 0.01, "spacing": 0.1, "axis_distance": 0.05}, {"face": "top", "diameter": 0.01, "spacing": 0.1}]})
+    axis = {x["index"]: round(1000 * x["axis"], 6) for x in layers}
+    # by hand: 35 + 8 = 43 mm to the first level; the second layer lies between the bars of the first
+    assert axis == {0: 51, 1: 49, 2: 65, 3: 81, 4: 50, 5: 60}
+
+
 def test_section_line_zero_length(validator, tmp_path):
     def edit(data):
         sec = data["structural/model.json"]["sections"][0]

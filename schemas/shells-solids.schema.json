@@ -343,6 +343,9 @@
         },
         "mesh": {
           "$ref": "#/$defs/Mesh"
+        },
+        "reinforcement": {
+          "$ref": "#/$defs/ShellReinforcement"
         }
       },
       "required": [
@@ -414,6 +417,9 @@
         },
         "stiffness": {
           "$ref": "#/$defs/PlateStiffness"
+        },
+        "reinforcement": {
+          "$ref": "#/$defs/ShellReinforcement"
         }
       },
       "required": [
@@ -499,6 +505,90 @@
         "material"
       ],
       "unevaluatedProperties": false
+    },
+    "ShellReinforcement": {
+      "type": "object",
+      "description": "The reinforcement of a concrete slab or wall as a drawing gives it [H16].",
+      "properties": {
+        "material": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "cover_top": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cover_bottom": {
+          "type": "number",
+          "minimum": 0
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "face": {
+                "enum": [
+                  "top",
+                  "bottom"
+                ]
+              },
+              "angle": {
+                "type": "number",
+                "exclusiveMinimum": -180,
+                "maximum": 180,
+                "default": 0
+              },
+              "diameter": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "spacing": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "axis_distance": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              }
+            },
+            "required": [
+              "face",
+              "diameter",
+              "spacing"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "links": {
+          "type": "object",
+          "properties": {
+            "diameter": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "spacing_x": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "spacing_y": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
+          },
+          "required": [
+            "diameter",
+            "spacing_x",
+            "spacing_y"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "material",
+        "cover_top",
+        "cover_bottom"
+      ],
+      "additionalProperties": false
     }
   }
 }

@@ -23,6 +23,11 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Shells: a Shell Property may have `reinforcement`, the reinforcing steel of a slab or wall
+  as a drawing gives it: layers per face with their direction, the cover of both faces and
+  links, with rules that place the layers the same for every reader; a Shell may have its own
+  in its place [H16]. It is for design checks and drawing; the stiffness does not change. The
+  validator checks it (`REINFORCEMENT_MATERIAL`, `REINFORCEMENT_THICKNESS`).
 - Sections: a parametric or geometry Section may have `reinforcement`, the reinforcing
   steel as a drawing gives it: bars per side (a count or a spacing), stirrups and cover,
   with rules that place the bars the same for every reader [M27]. It is for design checks

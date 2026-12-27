@@ -698,6 +698,79 @@ def check_reinforcement(model: Model, report: Report) -> None:
                 )
 
 
+def shell_layers(r: dict) -> list[dict]:
+    """The layers of a Shell reinforcement with the distance of their axis to their face (shells-solids.md §4.4)."""
+    out = []
+    links = float((r.get("links") or {}).get("diameter") or 0)
+    for face in ("top", "bottom"):
+        level = float(r.get(f"cover_{face}") or 0) + links
+        reach, angle = level, None
+        for i, layer in enumerate(r.get("layers") or []):
+            if layer.get("face") != face:
+                continue
+            a, d = float(layer.get("angle") or 0), float(layer["diameter"])
+            turn = None if angle is None else abs((a - angle + 90) % 180 - 90)
+            if turn is not None and turn > 1e-6:
+                level, reach = reach, 0.0
+            axis = float(layer.get("axis_distance") or level + d / 2)
+            reach, angle = max(reach, axis + d / 2), a
+            out.append({"index": i, "face": face, "angle": a, "diameter": d, "axis": axis})
+    return out
+
+
+def check_shell_reinforcement(model: Model, report: Report) -> None:
+    for kind in ("ShellProperty", "Shell"):
+        for obj in model.of_type(kind):
+            prop = obj if kind == "ShellProperty" else model.objects.get(obj.data.get("shell_property"))
+            field = kind == "Shell" and bool(obj.data.get("thickness_field"))
+            r = obj.data.get("reinforcement")
+            own = isinstance(r, dict)
+            if not own and field and prop is not None:
+                r = prop.data.get("reinforcement")  # that of its Shell Property, in the thickness of this Shell
+            if not isinstance(r, dict):
+                continue
+            where = dict(file=obj.file, path=f"{obj.path}/reinforcement", uuids=[obj.id])
+            steel = model.objects.get(r.get("material")) if own and isinstance(r.get("material"), str) else None
+            if steel is not None and steel.type == "Material":
+                category = (steel.data.get("general") or {}).get("category")
+                if category != "reinforcement":
+                    report.warning(
+                        "REINFORCEMENT_MATERIAL",
+                        f"the Material of the reinforcement has the category {category}, not reinforcement [H16]",
+                        **where,
+                    )
+            thickness = prop.data.get("thickness") if prop is not None else None
+            if field:
+                thickness = _least_thickness(model, obj)
+            if not isinstance(thickness, (int, float)):
+                continue
+            try:
+                layers = shell_layers(r)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue  # the schema reports it
+            for layer in layers:
+                if layer["axis"] + layer["diameter"] / 2 > thickness + 1e-9:
+                    report.error(
+                        "REINFORCEMENT_THICKNESS",
+                        f"a layer at the {layer['face']} lies {layer['axis']:.4g} m from its face, outside the thickness of {thickness:.4g} m [H16]",
+                        file=obj.file, path=f"{obj.path}/reinforcement/layers/{layer['index']}" if own else obj.path, uuids=[obj.id],
+                    )
+
+
+def _least_thickness(model: Model, shell):
+    """The smallest thickness of a Thickness Field at the corner Nodes of the outline; None when it cannot be found."""
+    try:
+        field = shell.data["thickness_field"]
+        p = np.array([f["point"] for f in field], float)
+        t = np.array([f["thickness"] for f in field], float)
+        a, b = p[1] - p[0], p[2] - p[0]
+        nodes = np.array([model.objects[n].data["position"] for n in shell.data["outline"]["nodes"]], float)
+        uv, *_ = np.linalg.lstsq(np.stack([a, b], axis=1), (nodes - p[0]).T, rcond=None)
+        return float((t[0] + uv[0] * (t[1] - t[0]) + uv[1] * (t[2] - t[0])).min())
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+
+
 # ---------------------------------------------------------------------------
 # Cables [B28, B29, AM16, T12]
 
@@ -1093,6 +1166,7 @@ RULES = (
     check_combination_models,
     check_section_lines,
     check_reinforcement,
+    check_shell_reinforcement,
     check_path_following,
     check_cables,
     check_traffic,
