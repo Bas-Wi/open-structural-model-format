@@ -304,7 +304,7 @@ A geometry Section MAY have both `reinforcement` and `bars`. The `bars` count in
 }
 ```
 
-*Note:* reinforcement of Shells is not part of this. Prestressing steel is a Tendon ([`prestress.md`](prestress.md)).
+*Note:* the reinforcement of Shells is in [`shells-solids.md`](shells-solids.md) §4.4 [H16]. Prestressing steel is a Tendon ([`prestress.md`](prestress.md)).
 
 ## 4. Taper
 

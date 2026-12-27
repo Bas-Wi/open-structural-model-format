@@ -60,6 +60,7 @@ Rules:
 | `thickness_field` | Thickness Field | no | Overrides the thickness of the Shell Property [H7]; see §3.2 |
 | `x_direction` | array of 3 numbers | no | Reference direction for local x [H10]; see §3.1 |
 | `material_angle` | number | no, default 0 | Angle in degrees about local z from local x to material axis 1, for an orthotropic Material or a `stiffness` [M17, H15] |
+| `reinforcement` | object | no | The reinforcement of this Shell, in place of that of its Shell Property [H16]; see §4.4 |
 | `mesh` | Mesh | no | Mesh instructions [H11]; see §5 |
 
 Rules:
@@ -101,6 +102,7 @@ A Shell Property is a shared definition referenced by Shells [O4, H6]. It has th
 | `membrane_factor`, `bending_factor`, `shear_factor` | number > 0 | no, default 1 | Factors on the membrane, bending and transverse shear stiffness [H9] |
 | `mass_factor` | number ≥ 0 | no, default 1 | Factor on the mass [H9] |
 | `stiffness` | Plate Stiffness | no | Explicit stiffness in place of Material and thickness [H15]; see §4.3 |
+| `reinforcement` | object | no | The reinforcement of a concrete slab or wall as a drawing gives it [H16]; see §4.4 |
 
 ### 4.1 Element types
 
@@ -144,6 +146,54 @@ Rules [H15]:
 - `membrane_factor`, `bending_factor` and `shear_factor` also apply to the matrices.
 - `alignment` has no effect with a stiffness and gives a `warning` when it is not `centre`.
 - With a stiffness, `shell_stress` results are not defined; `shell_force` is.
+
+### 4.4 Reinforcement
+
+`reinforcement` describes the reinforcing steel of a concrete slab or wall as a drawing does: the layers per face, their direction and the cover [H16]. A Shell Property holds it for all its Shells. A Shell may have a `reinforcement` of its own, for example over a support; it then replaces that of its Shell Property as a whole. As for a Section ([`materials-sections.md`](materials-sections.md) §3.8), it is for design checks and for drawing. It does not change the stiffness.
+
+| Key | Type | Required | Description |
+|---|---|---|---|
+| `material` | UUID → Material | yes | The reinforcing steel, a Material of the category `reinforcement` (another category gives a `warning`) |
+| `cover_top` | m, ≥ 0 | yes | The concrete cover at the +z face, on the outermost steel: on the links when there are any, else on the outermost bars |
+| `cover_bottom` | m, ≥ 0 | yes | The same at the −z face |
+| `layers` | array | no | The layers of bars, per face in the order from the face inwards |
+| `links` | object | no | Vertical links over the whole area: `diameter` (m), and `spacing_x` and `spacing_y` (m), the distances of the legs along local x and local y |
+
+Each layer has:
+
+| Key | Type | Required | Description |
+|---|---|---|---|
+| `face` | enum | yes | `top` (+z) or `bottom` (−z), by the local axes of §3.1 |
+| `angle` | number | no, default 0 | The direction of the bars: degrees about local z from local x, −180 < angle ≤ 180. 0 is along local x, 90 along local y. It does not depend on `material_angle` |
+| `diameter` | m, > 0 | yes | The diameter of the bars |
+| `spacing` | m, > 0 | yes | The centre distance of the bars, measured across them |
+| `axis_distance` | m, > 0 | no | The distance of the axis of the bars to the face, when the drawing gives that and not the cover |
+
+The description is exact: every reader finds the same places. With e = the cover of the face + the diameter of the links (0 without links):
+
+- **Levels.** The layers of a face lie in levels. The first layer starts the first level, at e from the face. A next layer in the same direction as the layer before it (the angles differ by a multiple of 180° within 1e-6) lies in the same level: extra bars between those of that layer. A layer in another direction starts a new level, against the bars of the level before it: at the largest distance that a bar of that level reaches from the face.
+- **Axis.** The axis of a layer lies at the start of its level + `diameter`/2 from the face, or at `axis_distance` when that is given.
+- **Area.** The area of a layer per metre across its bars is π `diameter`²/4 / `spacing`. The links have π `diameter`²/4 / (`spacing_x` · `spacing_y`) per square metre.
+
+Where the thickness varies (§3.2), the bars follow the faces. A layer that reaches beyond the opposite face, at the thickness of the Shell Property or the smallest thickness of the Thickness Field at the corner Nodes, is invalid (`error`). A clear distance between bars that a code does not allow is for the application to report.
+
+*Example:* a slab of 300 mm with 35 mm cover, at the bottom bars of 16 mm every 150 mm along x and inside them bars of 12 mm every 150 mm along y. The axes lie at 35 + 8 = 43 mm and 35 + 16 + 6 = 57 mm from the bottom, with 1340 and 754 mm²/m:
+
+```json
+"reinforcement": {
+  "material": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a03",
+  "cover_top": 0.035,
+  "cover_bottom": 0.035,
+  "layers": [
+    { "face": "bottom", "angle": 0, "diameter": 0.016, "spacing": 0.15 },
+    { "face": "bottom", "angle": 90, "diameter": 0.012, "spacing": 0.15 },
+    { "face": "top", "angle": 0, "diameter": 0.012, "spacing": 0.15 },
+    { "face": "top", "angle": 90, "diameter": 0.012, "spacing": 0.15 }
+  ]
+}
+```
+
+*Note:* a part of a slab with other bars, such as a strip over a support, is a Shell of its own.
 
 ## 5. Mesh
 
@@ -211,4 +261,4 @@ Shell and Solid loads are specified with the Loads. A varying face load on a She
 
 ## 9. Example
 
-The [`examples/shells-solids.example.json`](../examples/shells-solids.example.json) file shows a deck slab with an opening and a curved edge, a cylindrical tunnel wall, a Shell with a thickness field, three Shell Properties (one with a Plate Stiffness for a hollow-core slab), a block-shaped Solid and a Solid Property.
+The [`examples/shells-solids.example.json`](../examples/shells-solids.example.json) file shows a deck slab with its reinforcement, an opening and a curved edge, a cylindrical tunnel wall, a Shell with a thickness field, three Shell Properties (one with a Plate Stiffness for a hollow-core slab), a block-shaped Solid and a Solid Property.

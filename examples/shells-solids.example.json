@@ -151,7 +151,38 @@
       "material": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a02",
       "thickness": 0.3,
       "alignment": "top",
-      "bending_factor": 0.5
+      "bending_factor": 0.5,
+      "reinforcement": {
+        "material": "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a03",
+        "cover_top": 0.035,
+        "cover_bottom": 0.035,
+        "layers": [
+          {
+            "face": "bottom",
+            "angle": 0,
+            "diameter": 0.016,
+            "spacing": 0.15
+          },
+          {
+            "face": "bottom",
+            "angle": 90,
+            "diameter": 0.012,
+            "spacing": 0.15
+          },
+          {
+            "face": "top",
+            "angle": 0,
+            "diameter": 0.012,
+            "spacing": 0.15
+          },
+          {
+            "face": "top",
+            "angle": 90,
+            "diameter": 0.012,
+            "spacing": 0.15
+          }
+        ]
+      }
     },
     {
       "id": "6a5b4c3d-2e1f-4a0b-9c8d-7e6f5a4b3c02",
