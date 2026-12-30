@@ -339,6 +339,9 @@ an earlier one, the entry states what it replaces.
 | P28 | The root attributes of a `.smr` are `format_version`, `project`, `file`, `generator` and `created`. An entity list is one dataset `entities/<UUID>` of fixed-length 36-byte NUL-padded text; its order is the writer's and is always read through `entity_index`. *Refines G4 and P2.* (Issue #41.) | Agreed |
 | P29 | Optional result quantity `cable_geometry` (`sag length`, location `element`) for cable elements: largest distance between the cable and its chord, and stretched length, in m. (Issue #37.) | Agreed |
 | P34 | Derived stresses (`s1`, `s2`, `s3`, `von_mises`, `tmax`) of Combinations, Envelopes and stages follow from the summed components of one situation and are never added; their extremes are those over the situations; no value (NaN) where the components do not occur together. *Refines P15.* (Issue #68.) | Agreed |
+| P35 | Result quantity `beam_corner_stress` (`c1 c2 c3 c4`): the elastic normal stress from `n`, `my` and `mz` in the four corners of the rectangle around the Section (−y −z, +y −z, −y +z, +y +z). Not stored in a Case, where it follows from `beam_force`; stored for extremes, where it does not. A `traffic` Task may ask for it. | Agreed |
+| P36 | The extremes at one place of a Beam have the fixed numbers 1 to 20: the components `n vy vz mt my mz c1 c2 c3 c4`, each its maximum and then its minimum. A number keeps its meaning when others are left out. | Agreed |
+| P37 | The envelopes of connected members are a JSON file, an External File of kind `connection_envelopes`: per member the 20 extremes of P36 and the situation that governs each, and per situation its Cases with factors and the forces in all members. *Refines P16 for this file.* | Agreed |
 
 ## 16. Files, serialization and versioning
 

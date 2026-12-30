@@ -63,7 +63,7 @@ An External File is:
 | Key | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path relative to the folder that holds the package, with `/`; see the rules [G17] |
-| `kind` | enum | yes | `results` for an `.smr` file, `geometry_source` for an imported source file such as an IFC file [GM2], `input` for another file that a Task of the Workflow reads [W8]; other kinds may be added in a minor version |
+| `kind` | enum | yes | `results` for an `.smr` file, `geometry_source` for an imported source file such as an IFC file [GM2], `input` for another file that a Task of the Workflow reads [W8], `connection_envelopes` for the envelopes of connected members ([`results.md`](results.md) §6.2) [P37]; other kinds may be added in a minor version |
 | `sha256` | string | yes | SHA-256 checksum of the file [G12] |
 | `cases` | array of UUID | for `results` | The Cases, Combinations with choices, Envelopes and Scaled Modes in the file [G4a]. A plain Combination is never in a file [P15]. |
 

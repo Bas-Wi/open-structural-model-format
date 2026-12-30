@@ -90,7 +90,8 @@
           "enum": [
             "results",
             "geometry_source",
-            "input"
+            "input",
+            "connection_envelopes"
           ]
         },
         "sha256": {

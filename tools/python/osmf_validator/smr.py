@@ -24,6 +24,7 @@ QUANTITIES = {
     "node_displacement": ("ux uy uz rx ry rz", "node"),
     "node_reaction": ("fx fy fz mx my mz", "node"),
     "beam_force": ("n vy vz mt my mz", "beam_position"),
+    "beam_corner_stress": ("c1 c2 c3 c4", "beam_position"),  # only of extremes [P35]
     "beam_section": ("sx ex epl", "beam_position"),
     "spring_force": ("fx fy fz mx my mz", "element"),
     "spring_deformation": ("dx dy dz rx ry rz", "element"),
@@ -377,6 +378,13 @@ def _check_case(case_id, grp, report, name, model, entities):
         by_sub.setdefault(sub, {})[qname] = (q, values)
     for sub, quantities in by_sub.items():
         _check_same_positions(quantities, report, name)
+        if "beam_corner_stress" in quantities and analysis_type != "response_spectrum":
+            report.warning(
+                "SMR_CORNER_STRESS",
+                "beam_corner_stress of a Case follows from beam_force and MUST NOT be stored [P35]",
+                file=name,
+                path=quantities["beam_corner_stress"][0].name,
+            )
 
 
 def _number(v) -> float:

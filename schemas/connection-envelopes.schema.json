@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Bas-RWS/open-structural-model-format/schemas/connection-envelopes.schema.json",
+  "title": "OSMF Connection Envelopes",
+  "description": "External File of kind connection_envelopes. See specification/results.md §6.2. The number of rows and the places in 'situations' are checked by validators.",
+  "type": "object",
+  "properties": {
+    "format_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "project": {
+      "$ref": "core.schema.json#/$defs/Uuid"
+    },
+    "generator": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "name": {
+      "type": "string"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "core.schema.json#/$defs/Uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Connection"
+      }
+    }
+  },
+  "required": [
+    "format_version",
+    "project",
+    "name",
+    "sources",
+    "connections"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "Connection": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "analysis_model": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ConnectedMember"
+          },
+          "minItems": 1
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "minItems": 20,
+            "maxItems": 20
+          }
+        },
+        "governing": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "minItems": 20,
+            "maxItems": 20
+          }
+        },
+        "situations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Situation"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "analysis_model",
+        "members",
+        "values",
+        "governing",
+        "situations"
+      ],
+      "additionalProperties": false
+    },
+    "ConnectedMember": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "beam": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "element": {
+          "$ref": "core.schema.json#/$defs/Uuid"
+        },
+        "end": {
+          "enum": [
+            "I",
+            "J"
+          ]
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "name",
+        "element",
+        "end",
+        "position"
+      ],
+      "additionalProperties": false
+    },
+    "Situation": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "terms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "case": {
+                "$ref": "core.schema.json#/$defs/Uuid"
+              },
+              "factor": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "case",
+              "factor"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "forces": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 6,
+            "maxItems": 6
+          }
+        }
+      },
+      "required": [
+        "name",
+        "terms",
+        "forces"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
