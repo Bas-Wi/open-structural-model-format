@@ -501,6 +501,14 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
 
+### Couplings
+
+Text in [`proposals/2026-12-coupling-source-nodes.md`](proposals/2026-12-coupling-source-nodes.md). Not part of the specification files or the schemas.
+
+| # | Decision | Status |
+|---|---|---|
+| AM21 | `source_nodes` of a coupling has one or more nodes with weights that add up to 1, for rivets that pull at the plate around their hole and for points inside an element. *Extends AM10.* | Proposed |
+
 ### Project environment
 
 Presented with OSMF-studio; text in [`proposals/2026-12-workflow-actions.md`](proposals/2026-12-workflow-actions.md). Not part of the specification files or the schemas.
