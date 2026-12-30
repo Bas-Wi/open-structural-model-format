@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
 
@@ -1476,3 +1477,71 @@ def test_coupling_target_away_from_its_source_nodes(validator, tmp_path):
 def test_rigid_coupling_target_may_be_away_from_its_source_nodes(validator, tmp_path):
     report = run(validator, tmp_path, _coupled([0.25, 0.25, 0.25, 0.25], target=(2.0, 0.01, 0.0), coupling="rigid"))
     assert "COUPLING_POSITION" not in warnings(report) and not errors(report), report.to_text()
+
+
+# ---------------------------------------------------------------------------
+# Stresses in the corners of a Beam and envelopes of connected members [P35, P36, P37]
+
+
+def _connections(edit=None):
+    """The end of the Beam of the minimal package as a connection: N max is number 1, My min number 10."""
+    values, governing = [None] * 20, [None] * 20
+    values[0], governing[0] = 1000.0, 0
+    values[9], governing[9] = -500.0, 0
+    values[10] = 0.0
+    data = {
+        "format_version": "0.1.0", "project": mm.PROJECT, "name": "Joint envelopes", "sources": [{"id": mm.CASE, "name": "Case"}],
+        "connections": [{
+            "name": "Joint", "analysis_model": mm.AM,
+            "members": [{"name": "E1", "beam": mm.BEAM, "element": mm.AE2, "end": "J", "position": [4, 0, 0]}],
+            "values": [values], "governing": [governing],
+            "situations": [{"name": "E1-1", "terms": [{"case": mm.CASE, "factor": 1.35}], "forces": [[1000.0, 0, 0, 0, -500.0, 0]]}],
+        }],
+    }
+    if edit:
+        edit(data)
+    return data
+
+
+def _run_connections(validator, tmp_path, edit=None):
+    text = json.dumps(_connections(edit)).encode()
+    (tmp_path / "joint.json").write_bytes(text)
+
+    def add(manifest):
+        manifest["external"].append({"path": "joint.json", "kind": "connection_envelopes", "sha256": hashlib.sha256(text).hexdigest()})
+
+    return run(validator, tmp_path, manifest_edit=add)
+
+
+def test_connection_envelopes_are_clean(validator, tmp_path):
+    report = _run_connections(validator, tmp_path)
+    assert report.findings == [], report.to_text()
+
+
+def test_connection_envelopes_have_twenty_numbers(validator, tmp_path):
+    assert "SCHEMA" in errors(_run_connections(validator, tmp_path, lambda d: d["connections"][0]["values"][0].pop()))
+
+
+def test_connection_envelopes_rows_and_references(validator, tmp_path):
+    def edit(d):
+        c = d["connections"][0]
+        c["situations"][0]["terms"][0]["case"] = mm.COMB
+        c["governing"][0][1] = 0  # number 2 has no value
+
+    assert {"REF_WRONG_TYPE", "CONNECTION_GOVERNING"} <= errors(_run_connections(validator, tmp_path, edit))
+    assert "CONNECTION_ROWS" in errors(_run_connections(validator, tmp_path, lambda d: d["connections"][0]["values"].append([None] * 20)))
+
+
+def test_corner_stress_of_a_case(validator, tmp_path):
+    """It follows from beam_force, so that it is not stored in a Case."""
+    h5py = pytest.importorskip("h5py")
+    smf = mm.build_package(tmp_path)
+    with h5py.File(tmp_path / "minimal.smr", "a") as f:
+        case = f[f"cases/{mm.CASE}"]
+        q = case.create_group("beam_corner_stress")
+        for k, v in case["beam_force"].attrs.items():
+            q.attrs[k] = v
+        q.attrs["components"], q.attrs["units"] = "c1 c2 c3 c4", "Pa Pa Pa Pa"
+        q.create_dataset("values", data=case["beam_force/values"][()][..., :4], chunks=True, shuffle=True, compression="gzip")
+    codes = warnings(validator.validate_paths([smf]))
+    assert "SMR_CORNER_STRESS" in codes and "SMR_UNKNOWN_QUANTITY" not in codes

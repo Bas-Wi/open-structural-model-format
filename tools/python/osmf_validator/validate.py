@@ -322,6 +322,48 @@ class Validator:
                     manifest_cases=cases,
                     supported_major=SUPPORTED_MAJOR,
                 )
+            elif entry.get("kind") == "connection_envelopes":
+                self._check_connection_envelopes(target, manifest, model, report, ep)
+
+    def _check_connection_envelopes(self, target: Path, manifest: dict, model: m.Model, report: Report, name: str) -> None:
+        """The envelopes of connected members [results.md 6.2, P37]."""
+        try:
+            data = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            report.error("JSON_INVALID", f"not readable as JSON: {e}", file=name)
+            return
+        if self.schemas.check(report, data, "connection-envelopes", name):
+            return
+        if data["project"] != manifest.get("project"):
+            report.error("PROJECT_MISMATCH", "the file belongs to another project [P37]", file=name)
+
+        def known(uid, types, where):
+            obj = model.objects.get(uid)
+            if obj is None:
+                report.error("REF_UNRESOLVED", f"{where}: {uid} does not exist", file=name, uuids=[uid])
+            elif types and obj.type not in types:
+                report.error("REF_WRONG_TYPE", f"{where}: {uid} is a {obj.type}, not one of {', '.join(types)}", file=name, uuids=[uid])
+
+        for source in data["sources"]:
+            known(source["id"], ("Combination", "Envelope", "AnalysisCase"), "sources")
+        for c in data["connections"]:
+            where = f"connection {c['name']}"
+            known(c["analysis_model"], ("AnalysisModel",), where)
+            for member in c["members"]:
+                known(member["element"], (), where)
+                if "beam" in member:
+                    known(member["beam"], ("Beam",), where)
+            n = len(c["members"])
+            if len(c["values"]) != n or len(c["governing"]) != n or any(len(s["forces"]) != n for s in c["situations"]):
+                report.error("CONNECTION_ROWS", f"{where}: values, governing and forces need a row for each of the {n} members [P37]", file=name)
+                continue
+            for values, governing in zip(c["values"], c["governing"]):
+                for v, g in zip(values, governing):
+                    if g is not None and (v is None or g >= len(c["situations"])):
+                        report.error("CONNECTION_GOVERNING", f"{where}: governing {g} has no value or no situation [P37]", file=name)
+            for s in c["situations"]:
+                for t in s["terms"]:
+                    known(t["case"], ("AnalysisCase",), f"{where}, situation {s['name']}")
 
 
 def infer_domain(data) -> str:

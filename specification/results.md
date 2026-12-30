@@ -123,6 +123,7 @@ The names are short and follow the components of the Loads [P9, L17]:
 | `node_displacement` | `ux uy uz rx ry rz` | node | global [P5] |
 | `node_reaction` | `fx fy fz mx my mz` | node | global [P5] |
 | `beam_force` | `n vy vz mt my mz` | Beam positions | element local [P5] |
+| `beam_corner_stress` | `c1 c2 c3 c4` | Beam positions | element local [P35]; see §4.2 |
 | `beam_section` | `sx ex epl` | Beam positions × section points | section axes [P5a] |
 | `spring_force` | `fx fy fz mx my mz` | element | element local [P5, K6] |
 | `spring_deformation` | `dx dy dz rx ry rz` | element | element local [P5, K6] |
@@ -167,6 +168,27 @@ A reader computes the stresses at a layer position ζ (−1 bottom, +1 top, §5)
 
 *Note:* a program may recover its stresses in its own way, so its stress output can differ locally from the stresses computed here [P24]. GSA, for example, gives a membrane shear stress that is constant per element (the centroid value), while `nxy` varies over the element nodes. `shell_force` is leading. In a test with a GSA bridge deck, `sx` and `sy` matched to 1e-5, and the Von Mises stress differed by 0.3 % (median) to 7.7 % (95th percentile), more where the stress is low.
 
+### 4.2 Stresses in the corners of a Beam
+
+`beam_corner_stress` is the normal stress in Pa in the four corners of the rectangle around the Section of a Beam, positive for tension [P35]:
+
+| Component | Corner, in the axes of the Section |
+|---|---|
+| `c1` | −y, −z |
+| `c2` | +y, −z |
+| `c3` | −y, +z |
+| `c4` | +y, +z |
+
+- The rectangle has its sides parallel to the Section axes and touches the outline of the Section. A corner need not lie in the material: for a tube or a T-section it is a point of reference. The largest and the smallest of the four are never less severe than the stress in any point of the Section.
+- With y and z the distances from the centroid to the corner, and `n`, `my` and `mz` of `beam_force` at the same position:
+
+  `c` = `n`/A − y (`mz` I_y + `my` I_yz)/D + z (`my` I_z + `mz` I_yz)/D, with D = I_y I_z − I_yz².
+
+  A, I_y, I_z and I_yz are those of the Section at that position without `modifiers` ([`materials-sections.md`](materials-sections.md) §3.7, [`beams.md`](beams.md) §3.4). Shear, warping, plasticity and the self-equilibrating stress of a temperature profile are not in it.
+- A Section without an outline (`explicit`, or `library` without a `shape`) and a Section with parts of different Materials, with bars or with parts that become active later (`active_from`) have no corner stresses (NaN).
+- In a Case it follows exactly from `beam_force` and MUST NOT be stored (`warning` if it is); a reader computes it. The exceptions are a `traffic` Case and a `response_spectrum` Case, of which the largest `n`, `my` and `mz` do not occur together.
+- The extremes of Envelopes and of Combinations with choices (§6) do not follow from the extremes of `beam_force`. A program that stores the extremes of `beam_force` SHOULD store those of `beam_corner_stress` as well.
+
 ## 5. Positions
 
 - Beam positions are relative, 0 to 1 from Node I [P3, P5].
@@ -191,3 +213,48 @@ Envelopes, Combinations with choices and Scaled Modes are stored under `envelope
 For a nested Envelope, the row refers to the underlying Case or Combination situation, not to the nested Envelope.
 
 Accompanying values are not stored [P16]. A reader finds the values that occur together with an extreme from `governing` and `configurations`: it reads or computes, for that one entity and position, the governing Case, Combination or mode. This works across quantities, for example the Beam forces at the minimum `sx` of a section point (§4, [P17]). The member Cases must then be readable. When a Case is in a missing file, the reader gives no accompanying values and reports a `warning` [G12].
+
+### 6.1 Numbers of the extremes of a Beam
+
+The extremes at one place of a Beam have fixed numbers, the same in every file, report and program [P36]:
+
+| Number | Extreme | Number | Extreme |
+|---|---|---|---|
+| 1, 2 | `n` maximum, minimum | 11, 12 | `mz` maximum, minimum |
+| 3, 4 | `vy` maximum, minimum | 13, 14 | `c1` (−y, −z) maximum, minimum |
+| 5, 6 | `vz` maximum, minimum | 15, 16 | `c2` (+y, −z) maximum, minimum |
+| 7, 8 | `mt` maximum, minimum | 17, 18 | `c3` (−y, +z) maximum, minimum |
+| 9, 10 | `my` maximum, minimum | 19, 20 | `c4` (+y, +z) maximum, minimum |
+
+- The number is 2 *k* + *m*, with *k* the position (from 0) of the component in `n vy vz mt my mz c1 c2 c3 c4` and *m* = 1 for the maximum and 2 for the minimum. It follows from the order of the axes of `values` and is not stored.
+- A number keeps its meaning when an extreme is not calculated: its place then stays empty and the others do not move up.
+
+### 6.2 Envelopes of connected members
+
+A design of a joint, or a submodel of it, needs the extremes at the ends of the members that meet there, with the forces that act in all of them at the same moment. They are a JSON file next to the package, an External File of the kind `connection_envelopes` ([`package.md`](package.md) §2) [P37]. Its schema is [`schemas/connection-envelopes.schema.json`](../schemas/connection-envelopes.schema.json).
+
+| Key | Type | Required | Content |
+|---|---|---|---|
+| `format_version`, `project`, `generator`, `created` | | the first two | As in the manifest |
+| `name` | string | yes | |
+| `sources` | array of `{ "id": UUID, "name": string }` | yes | The Combinations, Envelopes and Cases that were looked at. They count together, as the members of one Envelope. |
+| `connections` | array of Connection | yes | |
+
+A Connection is:
+
+| Key | Type | Required | Content |
+|---|---|---|---|
+| `name` | string | yes | |
+| `analysis_model` | UUID → Analysis Model | yes | The model that the forces come from |
+| `members` | array of Connected Member | yes | `{ "name": string, "beam": UUID → Beam, "element": UUID, "end": "I" or "J", "position": [x, y, z] }`: the end of an analysis element at the connection. `beam` is absent for an element without a Beam. |
+| `values` | members × 20 numbers | yes | The extremes by their number of §6.1, the first at place 0. `null`: not asked for, or not available. |
+| `governing` | members × 20 integers | yes | The place (from 0) in `situations`. `null`: no situation, because the value was not asked for or is zero beside the other values of the connection. |
+| `situations` | array of Situation | yes | Each different situation once |
+
+A Situation is `{ "name", "terms", "forces" }`:
+
+- `name` is the name of the member, a hyphen and the number of §6.1, for example `E18-1` for the largest normal force of member E18. A situation that governs more than one value has the name of the first, in the order of members and numbers.
+- `terms` are `{ "case": UUID → Analysis Case, "factor": number }`, as in `configurations`. A Case of moving traffic is not a term; the ordinary Case with its governing placement is.
+- `forces` are members × 6 numbers: `n vy vz mt my mz` of every member in this situation, in the axes and with the signs of `beam_force`.
+
+The forces are stored here, other than for an Envelope [P16]: the reader of a joint design has no result files of the whole structure.

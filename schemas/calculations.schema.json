@@ -515,6 +515,7 @@
                   "node_displacement",
                   "node_reaction",
                   "beam_force",
+                  "beam_corner_stress",
                   "spring_force",
                   "spring_deformation",
                   "shell_force",

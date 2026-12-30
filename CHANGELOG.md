@@ -23,6 +23,13 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Results: quantity `beam_corner_stress`, the normal stress in the four corners of the
+  rectangle around the Section of a Beam, in Combinations, Envelopes and traffic Cases
+  [P35]. The extremes at the end of a member have fixed numbers from 1 (the largest `n`)
+  to 20 (the smallest stress in the last corner) [P36]. An External File of kind
+  `connection_envelopes` holds them for the members at a connection, with the forces that
+  act in all of them at the same moment [P37]. Existing files do not change. A reader of
+  before this change refuses a manifest with the new kind.
 - Analysis Model: a coupling may have more than two `source_nodes`, with weights that add
   up to 1 [AM21], for a rivet that pulls at the plate around its hole and for a point inside
   an element. Existing files do not change. The validator checks the weights

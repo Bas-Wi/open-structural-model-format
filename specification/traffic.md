@@ -162,7 +162,7 @@ An Analysis Task with `kind` = `traffic` finds, for each result, the most unfavo
 | `carriageways` | array of UUID → Carriageway | yes | At least one, all on the same Load Plane (`error`) |
 | `load_model` | UUID → Traffic Load Model | yes | |
 | `spacing` | array of 2 numbers > 0 | no, default `[1.0, 0.5]` | Grid of the influence surface along and across the axis, m. A program MAY use a finer grid. |
-| `quantities` | array of quantity names | no, default `["beam_force"]` | As §1 |
+| `quantities` | array of quantity names | no, default `["beam_force"]` | As §1, and `beam_corner_stress`, of which the extremes do not follow from those of `beam_force` [P35] |
 | `list` | UUID → List | no | As §1 |
 | `influence_case` | UUID → Analysis Case | no | The Case of an `influence` Task to use, on the same Load Plane and Carriageways (`error`). Without it, the program computes the influence surfaces itself. |
 
