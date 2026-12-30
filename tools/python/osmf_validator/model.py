@@ -698,12 +698,33 @@ def check_analysis_model(model: Model, report: Report) -> None:
         where = dict(file=c.file, path=c.path, uuids=[c.id])
         if len(weights) == 1 and abs(weights[0] - 1) > 1e-9:
             report.error("COUPLING_WEIGHTS", "one source node has weight 1 [AM10]", **where)
-        elif len(weights) == 2 and abs(sum(weights) - 1) > 1e-9:
-            report.error("COUPLING_WEIGHTS", f"the two weights add up to {sum(weights)}, not 1 [AM10]", **where)
+        elif len(weights) > 1 and abs(sum(weights) - 1) > 1e-9:
+            report.error("COUPLING_WEIGHTS", f"the {len(weights)} weights add up to {sum(weights)}, not 1 [AM10, AM21]", **where)
         elif len(weights) > 2:
-            report.error("COUPLING_WEIGHTS", "a coupling has one or two source nodes [AM10]", **where)
+            _check_coupling_position(model, report, c.data, where)
         if "x_axis" in c.data and "y_axis" in c.data:
             _check_axes(report, c.data["x_axis"], c.data["y_axis"], where)
+
+
+def _check_coupling_position(model, report, d, where):
+    """With `equal` the weighted mean of the source nodes is the target node, or the coupling is not in equilibrium [AM21]."""
+    if d.get("coupling") != "equal" or not any((d.get("dofs") or {}).get(k) == "coupled" for k in ("x", "y", "z")):
+        return
+    places = []
+    for ref in [d.get("target_node"), *(sn.get("node") for sn in d["source_nodes"])]:
+        node = model.objects.get(ref or "")
+        position = node.data.get("position") if node else None
+        if not isinstance(position, list) or len(position) != 3:
+            return  # reported elsewhere
+        places.append(position)
+    mean = [sum(sn["weight"] * p[k] for sn, p in zip(d["source_nodes"], places[1:])) for k in range(3)]
+    away = sum((mean[k] - places[0][k]) ** 2 for k in range(3)) ** 0.5
+    if away > 1e-3:
+        report.warning(
+            "COUPLING_POSITION",
+            f"the weighted mean of the source nodes is {away:.4f} m from the target node, so an equal coupling is not in equilibrium [AM21]",
+            **where,
+        )
 
 
 def _check_material_axes_from_source(model, report, d, kind, where):

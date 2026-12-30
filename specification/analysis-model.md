@@ -189,7 +189,7 @@ A Constraint is worked out into couplings between analysis nodes [AM6]. A solver
 | Property | Type | Required | Description |
 |---|---|---|---|
 | `id`, `type` = `"AnalysisCoupling"`, `number`, `name`, `extensions` | | | |
-| `source_nodes` | array of Weighted Node | yes | The master side: one node with weight 1, or two nodes with weights that add up to 1 for an interpolated point [C9, AM10] |
+| `source_nodes` | array of Weighted Node | yes | The master side: one node with weight 1, or more nodes with weights that add up to 1 (within 1e-9): two for an interpolated point on an edge, three or more for a point inside an element or for a rivet or bolt that pulls at the plate around its hole [C9, AM10, AM21] |
 | `target_node` | UUID → Analysis node | yes | The slave node |
 | `coupling` | enum | yes | `rigid` or `equal` [C3] |
 | `dofs` | object | yes | As [`constraints-mass.md`](constraints-mass.md) §1.2 [C11] |
@@ -197,6 +197,10 @@ A Constraint is worked out into couplings between analysis nodes [AM6]. A solver
 | `source` | UUID → Constraint | no | [AM1] |
 
 A Weighted Node is `{ "node": UUID, "weight": w }` with 0 < w ≤ 1.
+
+A coupled DOF of the target node is the sum over the source nodes of `weight` times the value that the coupling to that source node alone gives [AM21]: for `equal` its DOF, for `rigid` also its rotation times the distance. The force on the target node goes to the source nodes in the same proportion. A reader that supports fewer source nodes than a coupling has refuses the coupling; it does not leave nodes out.
+
+With `equal` and more than two source nodes the weighted mean of their positions is the position of the target node; otherwise the coupling is not in equilibrium for moments. A distance of more than 1e-3 m with a coupled translation gives a `warning`.
 
 ## 6. Mass
 
