@@ -1357,8 +1357,7 @@
           "items": {
             "$ref": "#/$defs/WeightedNode"
           },
-          "minItems": 1,
-          "maxItems": 2
+          "minItems": 1
         },
         "target_node": {
           "$ref": "core.schema.json#/$defs/Uuid"

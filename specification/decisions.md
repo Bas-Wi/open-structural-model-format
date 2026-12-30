@@ -417,6 +417,7 @@ an earlier one, the entry states what it replaces.
 | AM15 | The `releases_i`/`releases_j` columns are authoritative; without a value, the Beam Property releases apply at the ends that coincide with the source Beam ends (by `positions`; without `positions` or `source` both ends). *Refines AM8.* (Issue #40.) | Agreed |
 | AM16 | A cable Beam is exactly one `beam2`; a Node on it other than its ends is an error. The `beam2` has a `cable` column, copied from the Beam. (Issue #37.) | Agreed |
 | AM20 | Analysis Model shape `pyramid13`: the quadratic pyramid (VTK quadratic pyramid: corners 1 to 4 of the base, apex 5, mid-side nodes on the base edges 1-2, 2-3, 3-4, 4-1, then on 1-5, 2-5, 3-5, 4-5), with the faces of `pyramid5`. It joins `hex20` to `tet10` in a quadratic mesh. *Extends AM3.* | Agreed |
+| AM21 | `source_nodes` of a coupling has one or more nodes with weights that add up to 1, for rivets that pull at the plate around their hole and for points inside an element. A coupled DOF is the weighted sum of what each source node alone gives; with `equal` and more than two nodes their weighted mean lies on the target node (`warning`). *Extends AM10.* | Agreed |
 | AM19 | The faces of solid analysis shapes are numbered from 1 in the order of the VTK cell type (corners anticlockwise from outside), edges of a face from its corners as on a Loop. Solid Surface and Solid Edge Loads in the Analysis Model use these numbers; a number out of range is an error. *Refines AM3 and AM5.* | Agreed |
 
 ## 20. Geometry Model
@@ -500,14 +501,6 @@ Presented with the reference solver; text in [`proposals/2026-12-solver.md`](pro
 | B32 | `arc_segmentation` may have `element`: `beam2` (default) or `beam3`. | Proposed |
 | M25 | The `nonlinear` object of a Material may have `strain_measure` (`small`, `logarithmic`) and `fracture` (`rice_tracey` or `bao_wierzbicki` with their constants); the damage index is a result, elements are not removed. | Proposed |
 | P31 | Result `solid_damage`: stress triaxiality and damage index at the element nodes. | Proposed |
-
-### Couplings
-
-Text in [`proposals/2026-12-coupling-source-nodes.md`](proposals/2026-12-coupling-source-nodes.md). Not part of the specification files or the schemas.
-
-| # | Decision | Status |
-|---|---|---|
-| AM21 | `source_nodes` of a coupling has one or more nodes with weights that add up to 1, for rivets that pull at the plate around their hole and for points inside an element. *Extends AM10.* | Proposed |
 
 ### Project environment
 

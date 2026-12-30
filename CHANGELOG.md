@@ -23,6 +23,11 @@ Combinations and Envelopes).
 
 ### Specification and schemas
 
+- Analysis Model: a coupling may have more than two `source_nodes`, with weights that add
+  up to 1 [AM21], for a rivet that pulls at the plate around its hole and for a point inside
+  an element. Existing files do not change. The validator checks the weights
+  (`COUPLING_WEIGHTS`) and the place of the target node (`COUPLING_POSITION`, a warning). A
+  reader of before this change refuses such a coupling.
 - Shells and Solids: surface kind `torus` (`centre`, `axis_direction`,
   `major_radius`, `minor_radius`) [H3], for a fillet that runs round a corner, such
   as the notch of a weld round the rounded end of a plate. A reader of before this

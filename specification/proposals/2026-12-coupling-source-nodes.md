@@ -1,6 +1,7 @@
 # Proposal: a coupling with more than two source nodes, December 2026
 
-**Status:** Proposed as AM21 in [`../decisions.md`](../decisions.md). Not part of `analysis-model.md` or the schema.
+**Status:** Agreed on 30-12-2026 as AM21 in [`../decisions.md`](../decisions.md), and part of `analysis-model.md` §5, the
+schema and the validator.
 
 An `AnalysisCoupling` has one source node, or two with weights that add up to 1 for an interpolated point on an edge
 [AM10]. In a plate that is not enough for:
@@ -17,16 +18,17 @@ within 1e-10 m of the target, so they meet the rules below.
 
 **Proposal** [AM21, extends AM10].
 
-- `source_nodes` has one or more Weighted Nodes, each node once. Every weight is larger than 0 and at most 1, and together they are
+- `source_nodes` has one or more Weighted Nodes. Every weight is larger than 0 and at most 1, and together they are
   1 within 1e-9.
 - The meaning does not change: a coupled DOF of the target node is the sum of `weight` times what the source node alone would give
   it. For `equal` that is the DOF of the source node; for `rigid` it is with the rotation of the source node times the distance.
 - The force on the target node goes to the source nodes in the same proportion.
 - `equal` with the sources around the target is in equilibrium for moments only when the weighted mean of their positions is
-  the position of the target. A validator gives a `warning` when they are more than 1e-3 m apart and a translation is coupled.
+  the position of the target. A validator gives a `warning` when more than two source nodes have their mean more than 1e-3 m
+  from the target and a translation is coupled.
 - One or two source nodes keep their meaning; existing files stay valid.
 
-**What changes when it is agreed**
+**What changes**
 
 | Place | Change |
 |---|---|

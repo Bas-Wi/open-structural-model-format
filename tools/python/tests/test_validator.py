@@ -1432,3 +1432,47 @@ def test_patch_has_four_edges_and_no_openings(validator, tmp_path):
     assert "SCHEMA" not in errors(patch(4, 0))
     assert "SCHEMA" in errors(patch(3))
     assert "SCHEMA" in errors(patch(4, 1))
+
+
+# ---------------------------------------------------------------------------
+# Couplings with more than two source nodes [AM21]
+
+
+def _coupled(weights, target=(2.0, 0.0, 0.0), coupling="equal"):
+    """A node at `target`, coupled to four nodes around (2, 0, 0)."""
+
+    def edit(data):
+        a = data[f"analysis/{mm.AM}.json"]
+        nodes = a["analysis_nodes"]
+        ids = [f"0000aa21-0000-4000-8000-{k:012d}" for k in range(5)]
+        around = [[2.0, 1.0, 0.0], [2.0, -1.0, 0.0], [2.0, 0.0, 1.0], [2.0, 0.0, -1.0]]
+        for key, new in (("id", ids), ("number", list(range(901, 906))), ("position", [*around, list(target)])):
+            nodes[key].extend(new)
+        for key, values in nodes.items():
+            if isinstance(values, list):
+                values.extend([None] * (len(nodes["id"]) - len(values)))
+        a["analysis_couplings"] = [
+            {"id": "0000aa21-0000-4000-8000-000000000009", "type": "AnalysisCoupling", "number": 1, "target_node": ids[4], "coupling": coupling,
+             "dofs": {"x": "coupled", "y": "coupled", "z": "coupled"}, "source_nodes": [{"node": n, "weight": w} for n, w in zip(ids, weights)]}
+        ]
+
+    return edited(edit)
+
+
+def test_coupling_with_four_source_nodes(validator, tmp_path):
+    report = run(validator, tmp_path, _coupled([0.25, 0.25, 0.25, 0.25]))
+    assert not {f.code for f in report.findings if f.code.startswith("COUPLING")} and not errors(report), report.to_text()
+
+
+def test_coupling_weights_of_four_source_nodes(validator, tmp_path):
+    assert "COUPLING_WEIGHTS" in errors(run(validator, tmp_path, _coupled([0.25, 0.25, 0.25, 0.2])))
+
+
+def test_coupling_target_away_from_its_source_nodes(validator, tmp_path):
+    report = run(validator, tmp_path, _coupled([0.25, 0.25, 0.25, 0.25], target=(2.0, 0.01, 0.0)))
+    assert "COUPLING_POSITION" in warnings(report) and not errors(report), report.to_text()
+
+
+def test_rigid_coupling_target_may_be_away_from_its_source_nodes(validator, tmp_path):
+    report = run(validator, tmp_path, _coupled([0.25, 0.25, 0.25, 0.25], target=(2.0, 0.01, 0.0), coupling="rigid"))
+    assert "COUPLING_POSITION" not in warnings(report) and not errors(report), report.to_text()
